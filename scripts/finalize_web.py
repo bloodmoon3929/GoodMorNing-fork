@@ -7,7 +7,10 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent / 'app/build/web'
 main = (root / 'main.dart.js').read_bytes()
 release = hashlib.sha256(main)
-for name in ('reference/index.html', 'reference/diary_bridge.js', 'scene/scene.js', 'auth/callback.js'):
+for name in (
+    'reference/index.html', 'reference/diary_bridge.js', 'scene/scene.js', 'auth/callback.js',
+    'nearby/index.html', 'nearby/nearby-map.js', 'nearby/nearby-map.css',
+):
     source = root / name
     if source.exists():
         release.update(source.read_bytes())
@@ -20,6 +23,15 @@ bootstrap_name = f'flutter_bootstrap.{hashlib.sha256(bootstrap.encode()).hexdige
 (root / bootstrap_name).write_text(bootstrap, encoding='utf-8')
 index = (root / 'index.html').read_text(encoding='utf-8')
 index = index.replace("'flutter_bootstrap.js'", repr(bootstrap_name))
+map_page = root / 'nearby/index.html'
+map_index = map_page.read_text(encoding='utf-8')
+for filename in ('nearby-map.js', 'nearby-map.css'):
+    asset = map_page.with_name(filename)
+    content = asset.read_bytes()
+    name = f'{asset.stem}.{hashlib.sha256(content).hexdigest()[:16]}{asset.suffix}'
+    asset.with_name(name).write_bytes(content)
+    map_index = map_index.replace(f'"{filename}"', f'"{name}"')
+map_page.write_text(map_index, encoding='utf-8')
 index = index.replace('<html lang="ko">', f'<html lang="ko" data-build="{revision}">')
 (root / 'index.html').write_text(index, encoding='utf-8')
 (root / 'build-info.json').write_text(json.dumps({'revision': revision, 'commit': os.getenv('GITHUB_SHA', 'local')}), encoding='utf-8')

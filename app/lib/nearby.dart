@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 import 'api.dart';
+import 'nearby_map.dart';
 
 /// Session-only consent. Coordinates are never written to browser storage.
 class NearbyController extends ChangeNotifier {
@@ -27,6 +28,7 @@ class NearbyController extends ChangeNotifier {
   int alertSerial = 0, _epoch = 0;
   List<RadarGroup> groups = [];
   DateTime? updatedAt;
+  ({double latitude, double longitude})? mapCenter;
   int remainingSeconds = 0;
   int get count => groups.fold(0, (sum, group) => sum + group.count);
   String? _lease;
@@ -167,11 +169,15 @@ class NearbyController extends ChangeNotifier {
         stop('현재 위치가 정확하지 않아 공유하지 않았어요. 위치 설정을 확인한 뒤 다시 켜 주세요.');
         return;
       }
+      // Use the same approximate center for the API and for the local map.
+      final center = (
+        latitude: double.parse(coords.latitude.toStringAsFixed(3)),
+        longitude: double.parse(coords.longitude.toStringAsFixed(3)),
+      );
       final result = await _request(_origin, _token, 'update', {
         'lease': _lease,
-        // Roughly 100m resolution before the coordinates leave the device.
-        'latitude': double.parse(coords.latitude.toStringAsFixed(3)),
-        'longitude': double.parse(coords.longitude.toStringAsFixed(3)),
+        'latitude': center.latitude,
+        'longitude': center.longitude,
         'accuracy': coords.accuracy,
       });
       if (epoch != _epoch || !active) return;
@@ -179,6 +185,7 @@ class NearbyController extends ChangeNotifier {
           .map((value) => RadarGroup.fromJson(Map<String, dynamic>.from(value)))
           .toList();
       updatedAt = DateTime.now();
+      mapCenter = center;
       remainingSeconds = result['remaining_seconds'] as int;
       message = result['nearby'] == true
           ? '약 1km 안에서 위치 공유를 켠 사용자가 있어요.'
@@ -213,6 +220,7 @@ class NearbyController extends ChangeNotifier {
     _sampling = false;
     groups = [];
     updatedAt = null;
+    mapCenter = null;
     remainingSeconds = 0;
     message = reason;
     notifyListeners();
@@ -247,6 +255,7 @@ class _NearbyPageState extends State<NearbyPage> {
   final controller = NearbyController.instance;
   bool? member;
   bool agreed = false;
+  int? mapSession, failedMapSession;
   String? selected, error;
   Uint8List? photo;
   static const ink = Color(0xff294653), muted = Color(0xff6d8795);
@@ -271,13 +280,14 @@ class _NearbyPageState extends State<NearbyPage> {
           /* The default avatar is always available. */
         }
       }
-      if (mounted)
+      if (mounted) {
         setState(() {
           member =
               account['kind'] == 'member' && account['profile_ready'] == true;
           photo = bytes;
           error = null;
         });
+      }
     } catch (_) {
       if (mounted) setState(() => error = '서버에 연결하지 못했어요. 연결 후 다시 시도해 주세요.');
     }
@@ -338,6 +348,11 @@ class _NearbyPageState extends State<NearbyPage> {
     listenable: controller,
     builder: (_, _) {
       final active = controller.active;
+      final center = controller.mapCenter;
+      final session = controller._epoch;
+      final mapAvailable =
+          active && center != null && center.latitude.abs() <= 85;
+      final showingMap = mapAvailable && mapSession == session;
       final chosen = controller.groups
           .where((group) => group.key == selected)
           .firstOrNull;
@@ -418,13 +433,67 @@ class _NearbyPageState extends State<NearbyPage> {
                     style: const TextStyle(color: muted, height: 1.5),
                   ),
                   const SizedBox(height: 16),
-                  RadarChart(
-                    groups: controller.groups,
-                    photo: photo,
-                    selected: selected,
-                    onSelect: select,
-                    active: active,
-                  ),
+                  if (mapAvailable) ...[
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        icon: Icon(
+                          showingMap ? Icons.radar : Icons.map_outlined,
+                        ),
+                        label: Text(showingMap ? '레이더 보기' : '지도 보기'),
+                        onPressed: () {
+                          if (showingMap) {
+                            setState(() => mapSession = null);
+                          } else {
+                            showMap(session);
+                          }
+                        },
+                      ),
+                    ),
+                    if (!showingMap && failedMapSession == session)
+                      const Text(
+                        '지도를 불러오지 못해 레이더를 표시해요.',
+                        style: TextStyle(fontSize: 12, color: muted),
+                      ),
+                  ],
+                  if (showingMap)
+                    NearbyMap(
+                      latitude: center.latitude,
+                      longitude: center.longitude,
+                      groups: [
+                        for (final group in controller.groups)
+                          if (group.direction != null)
+                            {
+                              'key': group.key,
+                              'band': group.band,
+                              'direction': group.direction,
+                              'count': group.count,
+                              'label': group.label,
+                            },
+                      ],
+                      selected: chosen?.key,
+                      onSelect: (key) {
+                        final group = controller.groups
+                            .where((group) => group.key == key)
+                            .firstOrNull;
+                        if (group != null) select(group);
+                      },
+                      onFailure: () {
+                        if (mapSession != session) return;
+                        setState(() {
+                          mapSession = null;
+                          failedMapSession = session;
+                        });
+                      },
+                    )
+                  else
+                    RadarChart(
+                      groups: controller.groups,
+                      photo: photo,
+                      selected: selected,
+                      onSelect: select,
+                      active: active,
+                    ),
                   const Center(
                     child: Text(
                       '안쪽부터 약 300m · 600m · 1km',
@@ -629,6 +698,37 @@ class _NearbyPageState extends State<NearbyPage> {
       );
     },
   );
+
+  Future<void> showMap(int session) async {
+    if (failedMapSession == session) {
+      setState(() {
+        mapSession = session;
+        failedMapSession = null;
+      });
+      return;
+    }
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('근처 수집가를 지도로 보기'),
+        content: const Text(
+          '지도에 필요한 주변 지역 타일을 OpenStreetMap에서 불러와요. 이 요청으로 지도 제공자가 표시 지역을 알 수 있어요. 수집가는 거리·방향별 영역과 인원수로만 표시해요.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('레이더 유지'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('지도 열기'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true || controller._epoch != session) return;
+    setState(() => mapSession = session);
+  }
 }
 
 class RadarChart extends StatelessWidget {
