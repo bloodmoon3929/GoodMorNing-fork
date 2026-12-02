@@ -25,6 +25,7 @@ from .gpu import Segmenter
 from .depth import DepthEstimator
 from .stickers import generate, normalized_image
 from . import notebook, asset_trash, admin, social_auth, nearby, accounts, account_policy
+from .admin_approval import REMOTE_PATHS
 from .db import Jsonb, connection, owner_scope, current_owner
 from .goods import api as goods_api
 from .goods import catalog
@@ -169,6 +170,10 @@ async def same_origin(request: Request, call_next):
         parsed = urlsplit(origin)
         if origin not in ALLOWED_ORIGINS and (parsed.scheme not in ('http', 'https') or parsed.netloc != request.headers.get('host')):
             return JSONResponse({'detail': '다른 사이트에서 보낸 요청은 허용되지 않습니다.'}, 403)
+    if request.url.path in REMOTE_PATHS:
+        reply = await call_next(request)
+        reply.headers['Cache-Control'] = 'no-store'
+        return reply
     external_frontend = origin in ALLOWED_ORIGINS and urlsplit(origin).netloc != request.headers.get('host')
     request.state.owner, request.state.member = social_auth.identify(request, app.state.access_key, external_frontend)
     if request.url.path not in ({'/connect','/auth/login','/auth/guest'} | social_auth.PUBLIC_PATHS) and not request.state.owner:
@@ -190,7 +195,7 @@ async def same_origin(request: Request, call_next):
         async with accounts.owner_lock(request.state.owner):
             response=await dispatch()
     else:response=await dispatch()
-    if request.url.path.startswith('/api/nearby/'):
+    if request.url.path.startswith(('/api/nearby/', '/api/admin/')):
         response.headers['Cache-Control']='no-store'
     response.headers['Referrer-Policy']='no-referrer'
     response.headers['X-Content-Type-Options']='nosniff'
@@ -388,7 +393,7 @@ def file(ident: str, filename: str, request: Request):
 notebook.register(app, DATA, connection, accessible, normalized_image, now)
 goods_api.register(app, connection, uploaded_image)
 asset_trash.register(app, connection, accessible, asset_dict, now, SAMPLES)
-admin.register(app)
+admin.register(app, ALLOWED_ORIGINS)
 social_auth.register(app)
 
 app.mount('/scene', StaticFiles(directory=ROOT / 'server' / 'scene', html=True), name='scene')
