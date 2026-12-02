@@ -122,9 +122,25 @@
     } finally { clearTimeout(timer); }
   }
 
+  // Bound attachment concurrency while allowing independent photos/models to overlap.
+  let activeResources = 0;
+  const resourceQueue = [];
+  async function withResourceSlot(task) {
+    await new Promise(resolve => {
+      if (activeResources < 4) { activeResources++; resolve(); }
+      else resourceQueue.push(resolve);
+    });
+    try { return await task(); }
+    finally {
+      const next = resourceQueue.shift();
+      if (next) next();
+      else activeResources--;
+    }
+  }
+
   async function resource(ref) {
     const key=JSON.stringify(ref);
-    if(!files.has(key)) files.set(key,(async()=>{
+    if(!files.has(key)) files.set(key,withResourceSlot(async()=>{
       const path=ref.__gmAsset
         ? `/files/${encodeURIComponent(ref.__gmAsset)}/${ref.part==='model'?'sticker.glb':'sticker.png'}`
         : `/api/notebook/files/${encodeURIComponent(ref.__gmFile)}`;
@@ -133,7 +149,7 @@
       const file=new File([blob],ref.name||(ref.part==='model'?'sticker.glb':'photo.png'),{type:ref.type||blob.type});
       binaryRefs.set(file,ref);
       return file;
-    })().catch(error=>{files.delete(key);throw error;}));
+    }).catch(error=>{files.delete(key);throw error;}));
     return files.get(key);
   }
 
@@ -154,13 +170,16 @@
     return value;
   }
 
-  async function decode(value) {
+  async function decode(value, onResource) {
     if(!value || typeof value!=='object') return value;
-    if(value.__gmFile || value.__gmAsset) return resource(value);
-    if(Array.isArray(value)) return Promise.all(value.map(decode));
-    const result={};
-    for(const [key,child]of Object.entries(value)) result[key]=await decode(child);
-    return result;
+    if(value.__gmFile || value.__gmAsset) {
+      const file = await resource(value);
+      onResource?.(value, file);
+      return file;
+    }
+    if(Array.isArray(value)) return Promise.all(value.map(child => decode(child, onResource)));
+    return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([key, child]) =>
+      [key, await decode(child, onResource)])));
   }
 
   async function assetRows(includeDeleted=false) { return (await api('/api/assets'+(includeDeleted?'?include_deleted=true':''))).json(); }
@@ -230,9 +249,13 @@
   }
 
   window.goodmorningBridge={
-    async readPost(key) {
+    async readPost(key, {onLayout, onResource} = {}) {
       const body=await (await api('/api/notebook/pages/'+encodeURIComponent(key))).json();
-      return body ? decode(body) : key==='story:chiikawa' ? migrateLegacy() : null;
+      if (body) {
+        onLayout?.(body);
+        return decode(body, onResource);
+      }
+      return key==='story:chiikawa' ? migrateLegacy() : null;
     },
     async writePost(key,entry) {
       const body=JSON.stringify(await encode(entry));

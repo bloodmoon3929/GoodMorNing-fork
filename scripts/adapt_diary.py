@@ -42,7 +42,7 @@ def adapt(html):
     html = html.replace('const homeLayoutVersion = 3;', motion + '\nconst homeLayoutVersion = 3;', 1)
     html = html.replace('</head>', '<script src="./diary_bridge.js"></script>\n</head>')
     html = html.replace('async function readPost() {', '''async function readPost() {
-  if (demo && !visitingDiary) return window.goodmorningBridge.readPost(postKey);''')
+  if (demo && !visitingDiary) return window.goodmorningBridge.readPost(postKey, {onLayout: previewDiaryLayout, onResource: previewDiaryResource});''')
     html = html.replace('async function writePost(items, photo, diaryLayout) {', '''async function writePost(items, photo, diaryLayout) {
   if (demo && !visitingDiary) return window.goodmorningBridge.writePost(postKey, {items, photo, diaryLayout, diaryLayoutVersion});''')
     start = html.index('async function renderDiaryPages() {')
