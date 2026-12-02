@@ -1,0 +1,56 @@
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+.gm-nearby-map {
+  width: 100%;
+  height: 100%;
+  background: #e2eef1;
+}
+
+.gm-nearby-map .gm-nearby-group,
+.gm-nearby-self,
+.gm-nearby-recenter {
+  box-sizing: border-box;
+  color: #294653;
+  background: #fff;
+  border: 1px solid #567680;
+  box-shadow: 0 1px 4px #29465333;
+  font: 600 13px system-ui, sans-serif;
+}
+
+.gm-nearby-map .gm-nearby-group,
+.gm-nearby-self {
+  display: grid;
+  place-items: center;
+  min-width: 27px;
+  min-height: 27px;
+  padding: 0 4px;
+  border-radius: 16px;
+  white-space: nowrap;
+}
+
+.gm-nearby-group,
+.gm-nearby-recenter {
+  cursor: pointer;
+}
+
+.gm-nearby-map .gm-nearby-group[aria-pressed="true"],
+.gm-nearby-self {
+  color: #fff;
+  background: #294653;
+}
+
+.gm-nearby-recenter {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+}
+
+.gm-nearby-map .maplibregl-ctrl-attrib {
+  font-size: 11px;
+}
