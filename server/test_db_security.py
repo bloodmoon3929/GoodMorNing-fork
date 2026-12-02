@@ -198,8 +198,9 @@ def test_barcode_links_are_reusable_only_by_the_asset_owner(secured):
     with psycopg.connect(urls['api'], row_factory=dict_row) as con:
         con.execute("SELECT set_config('goodmorning.owner','guest-a',true)")
         assert barcode.lookup(con, 'guest-a', code) is None
-        goods = api.selection(con, 'guest-a', '', '', 'https://www.amiami.com/eng/detail/?gcode=TEST',
-                              '개인 연결 테스트', raw)
+        link = 'https://gashapon.jp/products/detail.php?jan_code=4570118183835000'
+        goods = api.selection(con, 'guest-a', '', '', link, '개인 연결 테스트', raw)
+        assert goods['url'] == link
         con.execute("INSERT INTO ownership VALUES('asset','barcode-asset','guest-a')")
         con.execute("INSERT INTO assets VALUES('barcode-asset','test','sticker','test',now(),'{}')")
         catalog.link_asset(con, 'barcode-asset', 'guest-a', goods)
@@ -217,3 +218,60 @@ def test_barcode_links_are_reusable_only_by_the_asset_owner(secured):
         with pytest.raises(HTTPException) as error:
             api.selection(con, 'guest-b', '', '', '', '', raw)
         assert error.value.status_code == 422
+
+
+def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secured, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from server.goods import api, barcode
+
+    _, urls = secured
+    monkeypatch.setenv('GOODMORNING_API_DATABASE_URL', urls['api'])
+    db.initialize()
+    raw = '4002293401102'
+    code = barcode.normalize(raw)
+    calls = []
+
+    def external(digits):
+        calls.append(digits)
+        if digits != raw:
+            return {'state': 'rate_limited'}
+        return {'state': 'found', 'item': {'barcode': code, 'title': '상품 후보',
+                'url': 'https://www.upcitemdb.com/upc/'+raw}}
+
+    monkeypatch.setattr(api, 'external_barcode', external)
+    app = FastAPI()
+
+    @app.middleware('http')
+    async def owner(request, call_next):
+        request.state.owner = request.headers['x-test-owner']
+        with db.owner_scope(request.state.owner):
+            return await call_next(request)
+
+    api.register(app, db.connection, None)
+    with TestClient(app, headers={'x-test-owner': 'guest-a'}) as client:
+        seed = client.get('/api/goods/barcodes/4580416905367').json()
+        assert seed['item'] and not calls
+        assert client.get('/api/goods/barcodes/4002293401103').status_code == 422
+        assert not calls
+        candidate = client.get('/api/goods/barcodes/'+raw).json()
+        search_id, candidate_id = candidate['confirmation_search_id'], candidate['item']['id']
+        assert client.get('/api/goods/barcodes/'+code).json() == candidate
+        assert calls == [raw]
+        with db.owner_scope('guest-b'), db.connection() as con:
+            assert api.stored_barcode_candidate(con, 'guest-a', code) is None
+            with pytest.raises(HTTPException) as error:
+                api.selection(con, 'guest-b', search_id, candidate_id, '', '')
+            assert error.value.status_code == 422
+        with db.owner_scope('guest-a'), db.connection() as con:
+            assert barcode.lookup(con, 'guest-a', code) is None
+            goods = api.selection(con, 'guest-a', search_id, candidate_id, '', '')
+            assert goods['barcode'] == code and goods['confirmed_by_user']
+            con.execute("INSERT INTO ownership VALUES('asset','upc-asset','guest-a')")
+            con.execute("INSERT INTO assets VALUES('upc-asset','test','sticker','test',now(),'{}')")
+            catalog.link_asset(con, 'upc-asset', 'guest-a', goods)
+        linked = client.get('/api/goods/barcodes/'+raw).json()
+        assert linked['item']['title'] == goods['title']
+        assert 'confirmation_search_id' not in linked and calls == [raw]
+        missed = client.get('/api/goods/barcodes/6978312625515').json()
+        assert missed['item'] is None and missed['external_lookup'] == 'rate_limited'

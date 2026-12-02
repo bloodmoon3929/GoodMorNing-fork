@@ -23,6 +23,44 @@ def checked_barcode(raw):
         raise HTTPException(422, str(error)) from error
 
 
+def external_barcode(digits):
+    try:
+        key = (DATA/'search-service.key').read_text(encoding='utf-8').strip()
+        response = httpx.get(
+            'http://127.0.0.1:8788/barcode', params={'code': digits},
+            headers={'Authorization': 'Bearer '+key}, timeout=10, trust_env=False,
+        )
+        response.raise_for_status()
+        answer = response.json()
+        if isinstance(answer, dict):
+            return answer
+    except (httpx.HTTPError, OSError, ValueError):
+        pass
+    return {'state': 'unavailable'}
+
+
+def stored_barcode_candidate(con, owner, code):
+    row = con.execute(f"""
+        SELECT id,body FROM goods_searches
+        WHERE owner=%s AND state='completed' AND created>={DAY}
+          AND body->>'provider'='upcitemdb' AND body->>'barcode'=%s
+        ORDER BY created DESC LIMIT 1
+    """, (owner, code)).fetchone()
+    if row:
+        return {'barcode': code, 'item': row['body']['items'][0],
+                'confirmation_search_id': row['id']}
+
+
+def save_barcode_candidate(con, owner, code, title, url):
+    ident = uuid.uuid4().hex
+    pending = {'id': 'upcitemdb-'+code, 'barcode': code, 'title': title,
+               'url': url, 'source': 'UPCitemdb'}
+    con.execute(f"DELETE FROM goods_searches WHERE owner=%s AND created<{DAY}", (owner,))
+    con.execute("INSERT INTO goods_searches VALUES(%s,%s,'completed',%s,now())",
+                (ident, owner, Jsonb({'provider': 'upcitemdb', 'barcode': code, 'items': [pending]})))
+    return {'barcode': code, 'item': pending, 'confirmation_search_id': ident}
+
+
 def selection(con,owner,search_id,candidate_id,manual_url,manual_title,goods_barcode=''):
     code = checked_barcode(goods_barcode) if goods_barcode else ''
     if code and (search_id or candidate_id):
@@ -71,10 +109,29 @@ def register(app,connection,uploaded_image):
     @app.get('/api/goods/barcodes/{code}')
     def barcode_result(code:str, request:Request, response:Response):
         response.headers['Cache-Control'] = 'no-store'
+        digits = code.strip()
         code = checked_barcode(code)
+        owner = request.state.owner
         with connection() as con:
-            match = barcode.lookup(con, request.state.owner, code)
-        return {'barcode':code, 'item':match}
+            match = barcode.lookup(con, owner, code)
+            if match is not None:
+                return {'barcode': code, 'item': match}
+            existing = stored_barcode_candidate(con, owner, code)
+        if existing is not None:
+            return existing
+
+        answer = external_barcode(digits)
+        state, item = answer.get('state'), answer.get('item')
+        if state == 'found' and isinstance(item, dict) and item.get('barcode') == code:
+            title, url = item.get('title'), item.get('url')
+            if (isinstance(title, str) and title.strip() and isinstance(url, str)
+                    and url.startswith('https://www.upcitemdb.com/upc/')):
+                with connection() as con:
+                    return stored_barcode_candidate(con, owner, code) or save_barcode_candidate(
+                        con, owner, code, title.strip()[:300], url,
+                    )
+        return {'barcode': code, 'item': None,
+                'external_lookup': state if state in ('not_found', 'rate_limited') else 'unavailable'}
 
     @app.post('/api/goods/searches',status_code=202)
     async def begin(request:Request,photo:UploadFile=File(),query:str=Form('',max_length=80),box:str=Form('[0,0,1,1]')):

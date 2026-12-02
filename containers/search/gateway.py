@@ -3,7 +3,7 @@ import asyncio
 import ipaddress
 import socket
 
-EXACT = {'api-gateway.coupang.com','fonts.googleapis.com','fonts.gstatic.com'}
+EXACT = {'api.upcitemdb.com','api-gateway.coupang.com','fonts.googleapis.com','fonts.gstatic.com'}
 SUFFIXES = ('coupangcdn.com','pstatic.net','pokemonstore.co.kr','daewonshop.com',
     'cdn-nhncommerce.com','nhncommerce.com','shopby.co.kr','shopby-api.com','naver.net','jsdelivr.net')
 MAX_BYTES = 32 * 1024 * 1024
