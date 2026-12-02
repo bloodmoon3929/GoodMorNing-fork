@@ -1,0 +1,19 @@
+/* The paper/cover stay visible while saved contents hydrate out of sight. */
+html[data-gm-diary-entry="loading"] .solid-diary :is(.diary figure, .polaroid, #layers),
+html[data-gm-diary-entry="error"] .solid-diary :is(.diary figure, .polaroid, #layers) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+html[data-gm-diary-entry="ready"] .solid-diary .diary-content-plane {
+  animation: gm-diary-entry 180ms ease-out both;
+}
+.gm-diary-entry-status {
+  position: absolute; inset: 44% 10% auto; z-index: 5;
+  padding: 14px 18px; border-radius: 12px;
+  color: #47616a; background: #fffdf7e8; text-align: center;
+  font-size: 13px; line-height: 1.6; pointer-events: none;
+}
+@keyframes gm-diary-entry { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-gm-diary-entry="ready"] .solid-diary .diary-content-plane { animation: none; }
+}

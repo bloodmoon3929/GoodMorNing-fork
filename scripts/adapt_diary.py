@@ -8,7 +8,7 @@ def adapt(html):
     if html.count(initial) != 1:
         raise ValueError('Review pinned diary initial cover state.')
     html = html.replace(initial, 'let diaryOpen = demo;')
-    html = html.replace('</head>', '<script>if(new URLSearchParams(location.search).has("magnets"))document.documentElement.setAttribute("data-gm-diary-boot", "");</script></head>', 1)
+    html = html.replace('</head>', '<script>if(new URLSearchParams(location.search).has("magnets")){document.documentElement.setAttribute("data-gm-diary-boot", "");document.documentElement.setAttribute("data-gm-diary-entry", "loading");}</script></head>', 1)
     # Re-enable transitions only after the initial pose has been painted.
     initial_sync = 'let saving = false;\nsyncDiaryBinder();'
     if html.count(initial_sync) != 1:
@@ -22,7 +22,9 @@ def adapt(html):
     } : null) ?? productCatalog[key] ?? {''')
     reference = Path(__file__).resolve().parent.parent / 'server/reference'
     photos = (reference / 'diary_photos.js').read_text(encoding='utf-8')
+    photos += '\n' + (reference / 'diary_entry.js').read_text(encoding='utf-8')
     photo_css = (reference / 'diary_photos.css').read_text(encoding='utf-8')
+    photo_css += '\n' + (reference / 'diary_entry.css').read_text(encoding='utf-8')
     photo_css += '\n' + (reference / 'diary_permissions.css').read_text(encoding='utf-8')
     photo_css += '\n' + (reference / 'diary_controls.css').read_text(encoding='utf-8')
     html = html.replace('</head>', '<style>' + photo_css + '</style>\n</head>', 1)
@@ -83,6 +85,18 @@ def adapt(html):
     html = html.replace('  elements.edit.disabled = false;\n  if (newDiaryPage && !pageExists) elements.edit.click();', '''  elements.edit.disabled = Boolean(window.goodmorningReadFailed);
   if (newDiaryPage && !pageExists && !window.goodmorningReadFailed) elements.edit.click();
   if (demo && !visitingDiary && !window.goodmorningReadFailed) window.goodmorningBridge.markReady();''')
+    # Reveal only after updateMode has restored the complete saved photo layout.
+    entry_hooks = {
+        "}).finally(() => {\n  if (home) {": "}).finally(async () => {\n  if (home) {",
+        "  updateMode();\n  elements.edit.disabled = Boolean(window.goodmorningReadFailed);":
+            "  updateMode();\n  await revealDiaryEntry(Boolean(window.goodmorningReadFailed));\n  elements.edit.disabled = Boolean(window.goodmorningReadFailed);",
+        "  updateMode();\n} else {\nif (homePreview)":
+            "  updateMode();\n  void revealDiaryEntry();\n} else {\nif (homePreview)",
+    }
+    for before, after in entry_hooks.items():
+        if html.count(before) != 1:
+            raise ValueError('Review pinned diary hydration hook.')
+        html = html.replace(before, after, 1)
     # App-owned controls; the pinned prototype is unchanged.
     import re
     def icon_button(match):
