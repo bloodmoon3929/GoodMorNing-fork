@@ -23,7 +23,7 @@ class NearbyController extends ChangeNotifier {
     web.window.addEventListener('pagehide', _pagehide);
   }
   late final JSFunction _visibility, _pagehide;
-  bool active = false, starting = false, _sampling = false;
+  bool active = false, starting = false;
   String message = '위치 공유가 꺼져 있어요.';
   int alertSerial = 0, _epoch = 0;
   List<RadarGroup> groups = [];
@@ -83,6 +83,67 @@ class NearbyController extends ChangeNotifier {
     }
   }
 
+  Future<web.GeolocationPosition> _readPosition({required bool precise}) {
+    final pending = Completer<web.GeolocationPosition>();
+    final timeout = precise ? 15000 : 7000;
+    web.window.navigator.geolocation.getCurrentPosition(
+      ((web.GeolocationPosition position) {
+        if (!pending.isCompleted) pending.complete(position);
+      }).toJS,
+      ((web.GeolocationPositionError error) {
+        if (!pending.isCompleted) pending.completeError(error.code);
+      }).toJS,
+      web.PositionOptions(
+        enableHighAccuracy: precise,
+        timeout: timeout,
+        maximumAge: precise ? 0 : 15000,
+      ),
+    );
+    // The Geolocation timeout applies after the permission prompt.
+    return pending.future;
+  }
+
+  bool _usable(web.GeolocationPosition position) {
+    final coords = position.coords;
+    return coords.accuracy.isFinite &&
+        coords.accuracy >= 0 &&
+        coords.accuracy <= 250 &&
+        (DateTime.now().millisecondsSinceEpoch - position.timestamp).abs() <=
+            30000;
+  }
+
+  Future<web.GeolocationPosition?> _locate(int epoch) async {
+    try {
+      final position = await _readPosition(precise: false);
+      if (_usable(position)) return position;
+    } catch (error) {
+      if (error != 2 && error != 3) rethrow;
+    }
+    if (epoch != _epoch) return null;
+    message = '위치가 부정확해 더 정확한 위치를 확인하고 있어요.';
+    notifyListeners();
+    final position = await _readPosition(precise: true);
+    if (!_usable(position)) {
+      throw const FormatException(
+        '위치 오차가 250m보다 크거나 측정 시간이 오래됐어요. 기기의 정확한 위치를 허용한 뒤 다시 켜 주세요.',
+      );
+    }
+    return position;
+  }
+
+  String _positionError(Object error) => switch (error) {
+    1 => '위치 권한이 거부됐어요. 브라우저에서 이 사이트의 위치를 허용해 주세요.',
+    2 => '기기가 위치를 찾지 못했어요. 기기의 위치 서비스가 켜져 있는지 확인해 주세요.',
+    3 => '위치를 제시간에 확인하지 못했어요. 위치를 확인할 수 있는 곳에서 다시 켜 주세요.',
+    FormatException(:final message) => message,
+    _ => '이 브라우저에서 위치를 확인할 수 없어요. 브라우저와 기기의 위치 설정을 확인해 주세요.',
+  };
+
+  bool _currentContext(String origin, String token) =>
+      web.document.visibilityState == 'visible' &&
+      Api.token == token &&
+      Api.uri('/').origin == origin;
+
   Future<void> start() async {
     if (active || starting) return;
     if (!web.window.isSecureContext ||
@@ -94,7 +155,24 @@ class NearbyController extends ChangeNotifier {
     final epoch = ++_epoch;
     final origin = Api.uri('/').origin, token = Api.token;
     starting = true;
-    message = '위치 공유를 준비하고 있어요.';
+    message = '브라우저가 위치 접근을 요청하면 허용해 주세요.';
+    notifyListeners();
+
+    final web.GeolocationPosition? position;
+    try {
+      // Request the permission during the action that opened location sharing.
+      position = await _locate(epoch);
+    } catch (error) {
+      if (epoch == _epoch) stop(_positionError(error));
+      return;
+    }
+    if (epoch != _epoch || position == null) return;
+    if (!_currentContext(origin, token)) {
+      stop('화면이나 계정 연결이 바뀌어 위치 공유를 껐어요.');
+      return;
+    }
+
+    message = '확인된 위치로 공유를 시작하고 있어요.';
     notifyListeners();
     try {
       final result = await _request(origin, token, 'start', {
@@ -102,107 +180,98 @@ class NearbyController extends ChangeNotifier {
         'radar': true,
       });
       final lease = result['lease'] as String;
-      if (epoch != _epoch) {
+      if (epoch != _epoch || !_currentContext(origin, token)) {
         unawaited(_closeLease(origin, token, lease));
+        if (epoch == _epoch) stop('화면이나 계정 연결이 바뀌어 위치 공유를 껐어요.');
         return;
       }
       _origin = origin;
       _token = token;
       _lease = lease;
-      active = true;
-      starting = false;
       _expiry = Timer(
         Duration(seconds: result['duration_seconds'] as int),
         () => stop('15분이 지나 위치 공유를 껐어요. 원하면 다시 켜 주세요.'),
       );
-      _poll = Timer.periodic(
-        const Duration(seconds: 30),
-        (_) => _sample(epoch),
-      );
-      message = '브라우저에서 위치 접근을 허용해 주세요.';
+      await _publish(epoch, position);
+      if (epoch != _epoch) return;
+      active = true;
+      starting = false;
+      _schedule(epoch);
       notifyListeners();
-      unawaited(_sample(epoch));
     } catch (error) {
-      if (epoch == _epoch) {
-        stop(
-          error is Exception && error is! TimeoutException
-              ? error.toString().replaceFirst('Exception: ', '')
-              : '위치 공유를 시작하지 못했어요. 로그인과 서버 연결을 확인해 주세요.',
-        );
-      }
+      if (epoch == _epoch) stop(_requestError(error));
     }
   }
 
+  String _requestError(Object error) =>
+      error is Exception &&
+          error is! TimeoutException &&
+          error is! http.ClientException &&
+          error is! FormatException
+      ? error.toString().replaceFirst('Exception: ', '')
+      : '위치 공유 서버에 연결하지 못했어요. 잠시 후 다시 켜 주세요.';
+
+  void _schedule(int epoch) {
+    // Count from the last completed update so a slow fix cannot cause a 429.
+    _poll = Timer(const Duration(seconds: 30), () => _sample(epoch));
+  }
+
   Future<void> _sample(int epoch) async {
-    if (epoch != _epoch || !active || _sampling) return;
-    if (web.document.visibilityState != 'visible' ||
-        Api.token != _token ||
-        Api.uri('/').origin != _origin) {
+    if (epoch != _epoch || !active) return;
+    if (!_currentContext(_origin, _token)) {
       stop('화면이나 계정 연결이 바뀌어 위치 공유를 껐어요.');
       return;
     }
-    _sampling = true;
+    final web.GeolocationPosition? position;
     try {
-      final pending = Completer<web.GeolocationPosition>();
-      web.window.navigator.geolocation.getCurrentPosition(
-        ((web.GeolocationPosition position) {
-          if (!pending.isCompleted) pending.complete(position);
-        }).toJS,
-        ((web.GeolocationPositionError error) {
-          if (!pending.isCompleted) pending.completeError(error.code);
-        }).toJS,
-        web.PositionOptions(
-          enableHighAccuracy: false,
-          timeout: 12000,
-          maximumAge: 15000,
-        ),
-      );
-      final position = await pending.future.timeout(
-        const Duration(seconds: 20),
-      );
-      if (epoch != _epoch || !active) return;
-      final coords = position.coords;
-      if (!coords.accuracy.isFinite ||
-          coords.accuracy > 250 ||
-          (DateTime.now().millisecondsSinceEpoch - position.timestamp).abs() >
-              30000) {
-        stop('현재 위치가 정확하지 않아 공유하지 않았어요. 위치 설정을 확인한 뒤 다시 켜 주세요.');
-        return;
-      }
-      // Use the same approximate center for the API and for the local map.
-      final center = (
-        latitude: double.parse(coords.latitude.toStringAsFixed(3)),
-        longitude: double.parse(coords.longitude.toStringAsFixed(3)),
-      );
-      final result = await _request(_origin, _token, 'update', {
-        'lease': _lease,
-        'latitude': center.latitude,
-        'longitude': center.longitude,
-        'accuracy': coords.accuracy,
-      });
-      if (epoch != _epoch || !active) return;
-      groups = (result['clusters'] as List? ?? [])
-          .map((value) => RadarGroup.fromJson(Map<String, dynamic>.from(value)))
-          .toList();
-      updatedAt = DateTime.now();
-      mapCenter = center;
-      remainingSeconds = result['remaining_seconds'] as int;
-      message = result['nearby'] == true
-          ? '약 1km 안에서 위치 공유를 켠 사용자가 있어요.'
-          : '근처에서 위치 공유를 켠 사용자를 기다리고 있어요.';
-      if (result['notify'] == true) alertSerial++;
+      position = await _locate(epoch);
+    } catch (error) {
+      if (epoch == _epoch) stop(_positionError(error));
+      return;
+    }
+    if (epoch != _epoch || position == null) return;
+    try {
+      await _publish(epoch, position);
+      if (epoch != _epoch) return;
+      _schedule(epoch);
       notifyListeners();
     } catch (error) {
-      if (epoch == _epoch) {
-        stop(
-          error is int && error == 1
-              ? '위치 권한이 허용되지 않아 공유를 껐어요. 브라우저 설정에서 허용한 뒤 다시 켜 주세요.'
-              : '위치 또는 서버 연결을 확인하지 못해 공유를 껐어요. 잠시 후 다시 켜 주세요.',
-        );
-      }
-    } finally {
-      if (epoch == _epoch) _sampling = false;
+      if (epoch == _epoch) stop(_requestError(error));
     }
+  }
+
+  Future<void> _publish(int epoch, web.GeolocationPosition position) async {
+    if (!_currentContext(_origin, _token)) {
+      stop('화면이나 계정 연결이 바뀌어 위치 공유를 껐어요.');
+      return;
+    }
+    final coords = position.coords;
+    // Use the same approximate center for the API and for the local map.
+    final center = (
+      latitude: double.parse(coords.latitude.toStringAsFixed(3)),
+      longitude: double.parse(coords.longitude.toStringAsFixed(3)),
+    );
+    final result = await _request(_origin, _token, 'update', {
+      'lease': _lease,
+      'latitude': center.latitude,
+      'longitude': center.longitude,
+      'accuracy': coords.accuracy,
+    });
+    if (epoch != _epoch) return;
+    if (!_currentContext(_origin, _token)) {
+      stop('화면이나 계정 연결이 바뀌어 위치 공유를 껐어요.');
+      return;
+    }
+    groups = (result['clusters'] as List? ?? [])
+        .map((value) => RadarGroup.fromJson(Map<String, dynamic>.from(value)))
+        .toList();
+    updatedAt = DateTime.now();
+    mapCenter = center;
+    remainingSeconds = result['remaining_seconds'] as int;
+    message = result['nearby'] == true
+        ? '약 1km 안에서 위치 공유를 켠 사용자가 있어요.'
+        : '근처에서 위치 공유를 켠 사용자를 기다리고 있어요.';
+    if (result['notify'] == true) alertSerial++;
   }
 
   void stop([String reason = '위치 공유를 껐어요. 연결이 끊긴 경우에도 서버에서 90초 안에 만료돼요.']) {
@@ -217,7 +286,6 @@ class NearbyController extends ChangeNotifier {
     _expiry = null;
     active = false;
     starting = false;
-    _sampling = false;
     groups = [];
     updatedAt = null;
     mapCenter = null;
@@ -402,7 +470,11 @@ class _NearbyPageState extends State<NearbyPage> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        active ? '위치 공유 중' : '위치 공유 꺼짐',
+                        active
+                            ? '위치 공유 중'
+                            : controller.starting
+                            ? '위치 확인 중'
+                            : '위치 공유 꺼짐',
                         style: const TextStyle(color: muted),
                       ),
                       const Spacer(),
@@ -433,6 +505,52 @@ class _NearbyPageState extends State<NearbyPage> {
                     style: const TextStyle(color: muted, height: 1.5),
                   ),
                   const SizedBox(height: 16),
+                  if (!active && !controller.starting) ...[
+                    if (member == null && error == null)
+                      const LinearProgressIndicator(),
+                    if (member == false)
+                      const Text(
+                        '로그인과 첫 프로필 설정을 마치면 사용할 수 있어요.',
+                        style: TextStyle(color: muted),
+                      ),
+                    if (member == true) ...[
+                      const Text(
+                        '이번 15분 동안 내 대략적인 거리·방향도 공유 중인 사람들에게 표시돼요. 앱을 벗어나면 꺼지고 위치는 DB에 저장하지 않아요.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.6,
+                          color: muted,
+                        ),
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: agreed,
+                        onChanged: (value) =>
+                            setState(() => agreed = value ?? false),
+                        title: const Text(
+                          '이번 위치·거리·방향 공유에 동의해요.',
+                          style: TextStyle(fontSize: 14),
+                        ),
+                      ),
+                    ],
+                    Text(
+                      controller.message,
+                      style: const TextStyle(fontSize: 12, color: muted),
+                    ),
+                  ],
+                  if (controller.starting) ...[
+                    Text(
+                      controller.message,
+                      style: const TextStyle(color: muted),
+                    ),
+                    const SizedBox(height: 8),
+                    const LinearProgressIndicator(),
+                  ],
+                  const SizedBox(height: 12),
+                  if (error != null) ...[
+                    Text(error!, style: const TextStyle(color: Colors.red)),
+                    TextButton(onPressed: load, child: const Text('연결 다시 확인')),
+                  ],
                   if (mapAvailable) ...[
                     Align(
                       alignment: Alignment.centerRight,
@@ -599,49 +717,6 @@ class _NearbyPageState extends State<NearbyPage> {
                       '대략적인 구간이에요. 실제 거리·방향은 GPS 오차에 따라 달라질 수 있어요.',
                       style: TextStyle(fontSize: 12, color: muted, height: 1.5),
                     ),
-                  ],
-                  if (!active && !controller.starting) ...[
-                    const SizedBox(height: 18),
-                    if (member == null && error == null)
-                      const LinearProgressIndicator(),
-                    if (member == false)
-                      const Text(
-                        '로그인과 첫 프로필 설정을 마치면 사용할 수 있어요.',
-                        style: TextStyle(color: muted),
-                      ),
-                    if (member == true) ...[
-                      const Text(
-                        '이번 15분 동안 내 대략적인 거리·방향도 공유 중인 사람들에게 표시돼요. 앱을 벗어나면 꺼지고 위치는 DB에 저장하지 않아요.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.6,
-                          color: muted,
-                        ),
-                      ),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: agreed,
-                        onChanged: (value) =>
-                            setState(() => agreed = value ?? false),
-                        title: const Text(
-                          '이번 위치·거리·방향 공유에 동의해요.',
-                          style: TextStyle(fontSize: 14),
-                        ),
-                      ),
-                    ],
-                    Text(
-                      controller.message,
-                      style: const TextStyle(fontSize: 12, color: muted),
-                    ),
-                  ],
-                  if (controller.starting)
-                    const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: LinearProgressIndicator(),
-                    ),
-                  if (error != null) ...[
-                    Text(error!, style: const TextStyle(color: Colors.red)),
-                    TextButton(onPressed: load, child: const Text('연결 다시 확인')),
                   ],
                 ],
               ),
