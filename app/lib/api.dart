@@ -281,11 +281,14 @@ class Api {
     return data;
   }
 
-  static Future<dynamic> get(String path) async => check(
-    await http
+  static Future<dynamic> get(String path, {bool allowMissing = false}) async {
+    final response = await http
         .get(uri(path), headers: headers)
-        .timeout(const Duration(seconds: 20)),
-  );
+        .timeout(const Duration(seconds: 20));
+    if (allowMissing && response.statusCode == 404) return null;
+    return check(response);
+  }
+
   static Future<dynamic> save(Map<String, dynamic> diary) async => check(
     await http
         .put(

@@ -30,6 +30,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
       barcodeText = TextEditingController();
   bool busy = false, finished = false;
   bool barcodeBusy = false, readingText = false;
+  bool barcodeLookupUnavailable = false;
   int generation = 0;
   String? searchId, selected, error, linkError;
   String? barcodeCode, barcodeError;
@@ -128,12 +129,13 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         readingPhoto = false;
       }
       setState(() {
-        if (barcodeCode != null) {
+        if (barcodeCode != null || barcodeLookupUnavailable) {
           manualUrl.clear();
           manualTitle.clear();
         }
         barcodeCode = null;
         barcodeItem = null;
+        barcodeLookupUnavailable = false;
         linkError = null;
         error = null;
       });
@@ -142,9 +144,25 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         setState(() => barcodeError = '바코드 숫자 8자리 또는 12~14자리를 입력해 주세요.');
         return;
       }
-      final response = await Api.get('/api/goods/barcodes/$digits');
+      var checksum = 0;
+      for (var i = 0; i < digits.length; i++) {
+        final digit = digits.codeUnitAt(digits.length - 1 - i) - 48;
+        checksum += digit * (i.isEven ? 1 : 3);
+      }
+      if (checksum == 0 || checksum % 10 != 0) {
+        setState(() => barcodeError = '바코드 확인 숫자가 맞지 않아요. 다시 읽거나 입력해 주세요.');
+        return;
+      }
+      final response = await Api.get(
+        '/api/goods/barcodes/$digits',
+        allowMissing: true,
+      );
       if (!mounted) return;
       setState(() {
+        if (response == null) {
+          barcodeLookupUnavailable = true;
+          return;
+        }
         barcodeCode = response['barcode'] as String;
         final item = response['item'];
         barcodeItem = item is Map ? Map<String, dynamic>.from(item) : null;
@@ -160,6 +178,9 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
       if (mounted) setState(() => barcodeBusy = false);
     }
   }
+
+  bool get showBarcodeLink =>
+      barcodeLookupUnavailable || (barcodeCode != null && barcodeItem == null);
 
   Future<void> readPackageText() async {
     if (readingText || barcodeBusy || busy) return;
@@ -271,12 +292,13 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           keyboardType: TextInputType.number,
           onSubmitted: (_) => findBarcode(),
           onChanged: (_) => setState(() {
-            if (barcodeCode != null) {
+            if (barcodeCode != null || barcodeLookupUnavailable) {
               manualUrl.clear();
               manualTitle.clear();
             }
             barcodeCode = null;
             barcodeItem = null;
+            barcodeLookupUnavailable = false;
             barcodeError = null;
           }),
           decoration: InputDecoration(
@@ -300,8 +322,12 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           ],
         ),
         if (barcodeBusy) const LinearProgressIndicator(),
-        if (code != null && item == null) ...[
-          const Text('아직 등록되지 않은 번호예요. 웹에서 상품을 찾은 뒤 아래에 이름과 링크를 연결해 주세요.'),
+        if (showBarcodeLink) ...[
+          Text(
+            barcodeLookupUnavailable
+                ? '자동 조회를 사용할 수 없어요. 웹에서 바코드 번호로 검색하거나 상품 링크를 연결할 수 있어요.'
+                : '아직 등록되지 않은 번호예요. 웹에서 상품을 찾은 뒤 아래에 이름과 링크를 연결해 주세요.',
+          ),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
@@ -539,7 +565,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
               icon: const Icon(Icons.add_a_photo_outlined),
               label: const Text('사진 다시 선택'),
             ),
-            if (barcodeCode == null || barcodeItem != null)
+            if (!showBarcodeLink)
               ExpansionTile(
                 title: const Text('상품 링크 직접 연결'),
                 tilePadding: EdgeInsets.zero,
