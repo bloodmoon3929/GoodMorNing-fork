@@ -95,7 +95,7 @@ def candidates(query, limit=32):
     # Previously found results survive a source outage. A bounded pool keeps CPU work predictable.
     words = normalized(query).split()[:8]
     escaped = [word.replace('\\','\\\\').replace('%','\\%').replace('_','\\_') for word in words]
-    conditions = ' OR '.join("o.title_search LIKE %s ESCAPE '\\'" for _ in words) or 'false'
+    conditions = ' OR '.join("o.title_search LIKE %s ESCAPE '\\'" for _ in words) or 'o.image_url IS NOT NULL'
     with connection() as con:
         rows = con.execute(f'''SELECT o.*, m.name AS source FROM catalog_offers o
             JOIN catalog_malls m ON m.id=o.mall_id
@@ -147,7 +147,7 @@ def link_asset(con, asset_id, owner, goods):
     offer=con.execute('SELECT id,variant_id FROM catalog_offers WHERE id=%s',(offer_id,)).fetchone() if offer_id else None
     method=goods.get('match_method')
     if method not in ('manual','user_selected_recommendation'): return
-    snapshot={k:goods[k] for k in ('title','url','source','affiliate','price','observed_at','match_method','confirmed_at') if k in goods}
+    snapshot={k:goods[k] for k in ('title','url','source','affiliate','price','observed_at','match_method','confirmed_at','barcode','offer_id','variant_id') if k in goods}
     con.execute('''INSERT INTO asset_product_links VALUES(%s,%s,%s,%s,%s,%s,to_timestamp(%s)) ON CONFLICT DO NOTHING''',
                 (asset_id,owner,offer['id'] if offer else None,offer['variant_id'] if offer else None,
                  method,Jsonb(snapshot),goods.get('confirmed_at') or time.time()))

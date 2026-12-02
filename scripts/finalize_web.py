@@ -7,7 +7,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent / 'app/build/web'
 main = (root / 'main.dart.js').read_bytes()
 release = hashlib.sha256(main)
-for name in ('reference/index.html', 'reference/diary_bridge.js', 'scene/scene.js', 'auth/callback.js'):
+for name in ('reference/index.html', 'reference/diary_bridge.js', 'scene/scene.js', 'auth/callback.js', 'goods-input.js'):
     source = root / name
     if source.exists():
         release.update(source.read_bytes())
@@ -20,6 +20,10 @@ bootstrap_name = f'flutter_bootstrap.{hashlib.sha256(bootstrap.encode()).hexdige
 (root / bootstrap_name).write_text(bootstrap, encoding='utf-8')
 index = (root / 'index.html').read_text(encoding='utf-8')
 index = index.replace("'flutter_bootstrap.js'", repr(bootstrap_name))
+goods_input = (root / 'goods-input.js').read_bytes()
+goods_input_name = f'goods-input.{hashlib.sha256(goods_input).hexdigest()[:16]}.js'
+(root / goods_input_name).write_bytes(goods_input)
+index = index.replace('"goods-input.js"', f'"{goods_input_name}"')
 index = index.replace('<html lang="ko">', f'<html lang="ko" data-build="{revision}">')
 (root / 'index.html').write_text(index, encoding='utf-8')
 (root / 'build-info.json').write_text(json.dumps({'revision': revision, 'commit': os.getenv('GITHUB_SHA', 'local')}), encoding='utf-8')

@@ -175,3 +175,45 @@ def test_legacy_migration_keeps_security_marker_and_binds_implicit_ownership(sec
     db_security.provision(admin,passwords)
     row=admin.execute("SELECT owner FROM ownership WHERE kind='asset' AND ident='legacy'").fetchone()
     assert row['owner']=='private'
+
+
+def test_barcode_seed_and_retail_code_validation():
+    from server.goods import barcode
+
+    code = barcode.normalize('4580416905367')
+    assert code == '04580416905367'
+    assert barcode.normalize('036000291452') == barcode.normalize('0036000291452')
+    assert barcode.normalize('96385074') == '00000096385074'
+    assert '릴리에' in barcode.seed_products()[code]['title']
+    with pytest.raises(ValueError):
+        barcode.normalize('4580416905368')
+
+
+def test_barcode_links_are_reusable_only_by_the_asset_owner(secured):
+    from server.goods import api, barcode
+
+    _, urls = secured
+    raw = '036000291452'
+    code = barcode.normalize(raw)
+    with psycopg.connect(urls['api'], row_factory=dict_row) as con:
+        con.execute("SELECT set_config('goodmorning.owner','guest-a',true)")
+        assert barcode.lookup(con, 'guest-a', code) is None
+        goods = api.selection(con, 'guest-a', '', '', 'https://www.amiami.com/eng/detail/?gcode=TEST',
+                              '개인 연결 테스트', raw)
+        con.execute("INSERT INTO ownership VALUES('asset','barcode-asset','guest-a')")
+        con.execute("INSERT INTO assets VALUES('barcode-asset','test','sticker','test',now(),'{}')")
+        catalog.link_asset(con, 'barcode-asset', 'guest-a', goods)
+        assert barcode.lookup(con, 'guest-a', code)['title'] == goods['title']
+        assert api.selection(con, 'guest-a', '', '', '', '', raw)['barcode'] == code
+        con.execute("INSERT INTO asset_trash VALUES('guest-a','barcode-asset',now())")
+        assert barcode.lookup(con, 'guest-a', code) is None
+        con.execute("DELETE FROM asset_trash WHERE asset_id='barcode-asset'")
+        con.commit()
+
+        con.execute("SELECT set_config('goodmorning.owner','guest-b',true)")
+        assert barcode.lookup(con, 'guest-b', code) is None
+        assert barcode.lookup(con, 'guest-a', code) is None
+        assert '릴리에' in barcode.lookup(con, 'guest-b', barcode.normalize('4580416905367'))['title']
+        with pytest.raises(HTTPException) as error:
+            api.selection(con, 'guest-b', '', '', '', '', raw)
+        assert error.value.status_code == 422

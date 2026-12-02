@@ -6,22 +6,42 @@ import threading
 import time
 import uuid
 import httpx
-from fastapi import Request, UploadFile, File, Form, HTTPException
+from fastapi import Request, Response, UploadFile, File, Form, HTTPException
 from ..db import Jsonb, owner_scope
 from .config import DATA, GUIDANCE, product_url
+from . import barcode
 
 DAY = "now() - interval '1 day'"
 
 def initialize(con):
     pass  # Fixed startup recovery runs through gm_recover_jobs(), not broad SQL rights.
 
-def selection(con,owner,search_id,candidate_id,manual_url,manual_title):
+def checked_barcode(raw):
+    try:
+        return barcode.normalize(raw)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+def selection(con,owner,search_id,candidate_id,manual_url,manual_title,goods_barcode=''):
+    code = checked_barcode(goods_barcode) if goods_barcode else ''
+    if code and (search_id or candidate_id):
+        raise HTTPException(422,'바코드 상품과 사진 후보 중 하나를 선택해 주세요.')
     if manual_url:
         try: url=product_url(manual_url)
         except ValueError as error: raise HTTPException(422,str(error))
         if search_id or candidate_id:raise HTTPException(422,'추천 상품과 직접 링크 중 하나를 선택해 주세요.')
+        if code and not manual_title.strip():
+            raise HTTPException(422,'바코드와 함께 저장할 상품명을 입력해 주세요.')
         return {'title':manual_title.strip() or '직접 연결한 굿즈','url':url,'source':'직접 연결',
-                'confirmed_by_user':True,'match_method':'manual','confirmed_at':int(time.time())}
+                'confirmed_by_user':True,'match_method':'manual','confirmed_at':int(time.time()),
+                **({'barcode':code} if code else {})}
+    if code:
+        match = barcode.lookup(con, owner, code)
+        if match is None:
+            raise HTTPException(422,'이 바코드에 연결된 상품을 다시 확인해 주세요.')
+        return {**match, 'barcode':code, 'confirmed_by_user':True,
+                'match_method':'manual','confirmed_at':int(time.time())}
     if not search_id and not candidate_id:return None
     row=con.execute(f"SELECT * FROM goods_searches WHERE id=%s AND owner=%s AND state='completed' AND created>={DAY}",(search_id,owner)).fetchone()
     if not row:raise HTTPException(422,'검색 결과가 만료됐어요. 다시 검색해 주세요.')
@@ -48,9 +68,16 @@ def register(app,connection,uploaded_image):
         with owner_scope(owner), connection() as con:
             con.execute('UPDATE goods_searches SET state=%s,body=%s WHERE id=%s',(state,Jsonb(body),ident))
 
+    @app.get('/api/goods/barcodes/{code}')
+    def barcode_result(code:str, request:Request, response:Response):
+        response.headers['Cache-Control'] = 'no-store'
+        code = checked_barcode(code)
+        with connection() as con:
+            match = barcode.lookup(con, request.state.owner, code)
+        return {'barcode':code, 'item':match}
+
     @app.post('/api/goods/searches',status_code=202)
-    async def begin(request:Request,photo:UploadFile=File(),query:str=Form(min_length=1,max_length=80),box:str=Form('[0,0,1,1]')):
-        if not query.strip():raise HTTPException(422,'상품명이나 캐릭터명을 입력해 주세요.')
+    async def begin(request:Request,photo:UploadFile=File(),query:str=Form('',max_length=80),box:str=Form('[0,0,1,1]')):
         try:
             bounds=json.loads(box)
             if len(bounds)!=4 or any(type(x) not in (int,float) or not 0<=x<=1 for x in bounds) or bounds[2]-bounds[0]<.02 or bounds[3]-bounds[1]<.02:raise ValueError()

@@ -1,8 +1,15 @@
 import 'dart:convert';
+import 'dart:js_interop';
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 import 'api.dart';
+
+@JS('readGoodmorningBarcode')
+external JSPromise<JSString?> _readBarcode();
+
+@JS('readGoodmorningPackageText')
+external JSPromise<JSString?> _readPackageText();
 
 const goodsGuidance =
     '찾는 굿즈가 없다면 아직 검색 목록에 없거나 사진에서 특징이 잘 보이지 않았을 수 있어요. '
@@ -19,17 +26,24 @@ class GoodsMatchDialog extends StatefulWidget {
 class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
   late final TextEditingController query;
   final manualUrl = TextEditingController(),
-      manualTitle = TextEditingController();
+      manualTitle = TextEditingController(),
+      barcodeText = TextEditingController();
   bool busy = false, finished = false;
+  bool barcodeBusy = false, readingText = false;
   int generation = 0;
-  String? searchId, selected, error;
+  String? searchId, selected, error, linkError;
+  String? barcodeCode, barcodeError;
+  Map<String, dynamic>? barcodeItem;
   List<Map<String, dynamic>> items = [], sources = [];
-  String status = '사진과 비슷한 굿즈를 찾아볼게요.';
+  String status = '';
   @override
   void initState() {
     super.initState();
-    query = TextEditingController(text: widget.draft['name']);
-    search();
+    final name = widget.draft['name'] as String;
+    final filename = widget.draft['filename'] as String;
+    query = TextEditingController(
+      text: name == filename.split('.').first ? '' : name,
+    );
   }
 
   @override
@@ -38,15 +52,12 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
     query.dispose();
     manualUrl.dispose();
     manualTitle.dispose();
+    barcodeText.dispose();
     super.dispose();
   }
 
   Future<void> search() async {
-    if (busy) return;
-    if (query.text.trim().isEmpty) {
-      setState(() => error = '상품명이나 캐릭터명을 입력해 주세요.');
-      return;
-    }
+    if (busy || readingText) return;
     final token = ++generation;
     setState(() {
       busy = true;
@@ -92,12 +103,86 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
       }
       throw Exception('검색이 오래 걸리고 있어요. 잠시 후 다시 시도해 주세요.');
     } catch (e) {
-      if (mounted && token == generation)
+      if (mounted && token == generation) {
         setState(() {
           busy = false;
           status = '지금은 추천을 불러오지 못했어요. 링크를 직접 연결하거나 연결 없이 만들 수 있어요.';
           error = e.toString().replaceFirst('Exception: ', '');
         });
+      }
+    }
+  }
+
+  Future<void> findBarcode({bool scan = false}) async {
+    if (barcodeBusy || readingText) return;
+    setState(() {
+      barcodeBusy = true;
+      barcodeError = null;
+    });
+    var readingPhoto = scan;
+    try {
+      if (scan) {
+        final digits = (await _readBarcode().toDart)?.toDart;
+        if (!mounted || digits == null) return;
+        barcodeText.text = digits;
+        readingPhoto = false;
+      }
+      setState(() {
+        if (barcodeCode != null) {
+          manualUrl.clear();
+          manualTitle.clear();
+        }
+        barcodeCode = null;
+        barcodeItem = null;
+        linkError = null;
+        error = null;
+      });
+      final digits = barcodeText.text.trim();
+      if (!RegExp(r'^(?:[0-9]{8}|[0-9]{12,14})$').hasMatch(digits)) {
+        setState(() => barcodeError = '바코드 숫자 8자리 또는 12~14자리를 입력해 주세요.');
+        return;
+      }
+      final response = await Api.get('/api/goods/barcodes/$digits');
+      if (!mounted) return;
+      setState(() {
+        barcodeCode = response['barcode'] as String;
+        final item = response['item'];
+        barcodeItem = item is Map ? Map<String, dynamic>.from(item) : null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        barcodeError = readingPhoto
+            ? '사진에서 바코드를 읽지 못했어요. 다시 찍거나 번호를 입력해 주세요.'
+            : e.toString().replaceFirst('Exception: ', '');
+      });
+    } finally {
+      if (mounted) setState(() => barcodeBusy = false);
+    }
+  }
+
+  Future<void> readPackageText() async {
+    if (readingText || barcodeBusy || busy) return;
+    setState(() {
+      readingText = true;
+      error = null;
+    });
+    try {
+      final text = (await _readPackageText().toDart)?.toDart;
+      if (!mounted || text == null) return;
+      if (text.isEmpty) {
+        setState(() => error = '읽을 수 있는 글자가 없어요. 포장이나 태그를 가까이 찍어 주세요.');
+        return;
+      }
+      final words = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      query.text = String.fromCharCodes(words.runes.take(80));
+      setState(() => status = '읽은 글자를 확인하고 사진 검색에 쓸 시리즈명이나 품번을 남겨 주세요.');
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = '포장 글자를 읽지 못했어요. 사진 검색을 이용해 주세요.');
+      }
+    } finally {
+      if (mounted) setState(() => readingText = false);
     }
   }
 
@@ -117,18 +202,148 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
       'coupa.ng',
       'pokemonstore.co.kr',
       'daewonshop.com',
+      'apppokemon.com',
+      'amiami.com',
+      'goodsmile.com',
+      'suruga-ya.jp',
+      'pokemoncenter-online.com',
     ];
     if (link == null ||
         link.scheme != 'https' ||
         link.userInfo.isNotEmpty ||
+        (link.hasPort && link.port != 443) ||
         !domains.any((d) => link.host == d || link.host.endsWith('.$d'))) {
-      setState(() => error = '네이버·쿠팡·포켓몬스토어·대원샵의 HTTPS 상품 링크를 입력해 주세요.');
+      setState(
+        () =>
+            linkError = '네이버·쿠팡·포켓몬스토어·대원샵·AmiAmi 등 지원 판매처의 HTTPS 링크를 입력해 주세요.',
+      );
+      return;
+    }
+    if (barcodeCode != null && manualTitle.text.trim().isEmpty) {
+      setState(() => linkError = '다음에 이 바코드를 찾을 수 있도록 상품명을 입력해 주세요.');
       return;
     }
     close({
       'goods_manual_url': link.toString(),
       'goods_manual_title': manualTitle.text.trim(),
+      'goods_barcode': ?barcodeCode,
     });
+  }
+
+  List<Widget> linkFields() => [
+    TextField(
+      controller: manualTitle,
+      maxLength: 300,
+      decoration: InputDecoration(
+        labelText: barcodeCode == null ? '상품명 (선택)' : '상품명',
+      ),
+    ),
+    TextField(
+      controller: manualUrl,
+      maxLength: 2048,
+      onChanged: (_) {
+        if (linkError != null) setState(() => linkError = null);
+      },
+      keyboardType: TextInputType.url,
+      decoration: const InputDecoration(
+        labelText: '판매처 상품 링크',
+        hintText: 'https://…',
+      ),
+    ),
+    if (linkError != null)
+      Text(linkError!, style: const TextStyle(color: Color(0xffa3483b))),
+    TextButton(
+      onPressed: barcodeBusy ? null : useLink,
+      child: const Text('이 링크로 연결하고 만들기'),
+    ),
+  ];
+
+  Widget barcodeSearch() {
+    final item = barcodeItem;
+    final code = barcodeCode;
+    final loading = barcodeBusy || readingText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: barcodeText,
+          enabled: !loading,
+          keyboardType: TextInputType.number,
+          onSubmitted: (_) => findBarcode(),
+          onChanged: (_) => setState(() {
+            if (barcodeCode != null) {
+              manualUrl.clear();
+              manualTitle.clear();
+            }
+            barcodeCode = null;
+            barcodeItem = null;
+            barcodeError = null;
+          }),
+          decoration: InputDecoration(
+            labelText: '바코드 번호',
+            errorText: barcodeError,
+            errorMaxLines: 3,
+          ),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: loading ? null : () => findBarcode(scan: true),
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('바코드 스캔'),
+            ),
+            OutlinedButton(
+              onPressed: loading ? null : () => findBarcode(),
+              child: const Text('번호로 찾기'),
+            ),
+          ],
+        ),
+        if (barcodeBusy) const LinearProgressIndicator(),
+        if (code != null && item == null) ...[
+          const Text('아직 등록되지 않은 번호예요. 웹에서 상품을 찾은 뒤 아래에 이름과 링크를 연결해 주세요.'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.open_in_new),
+              label: const Text('바코드 번호로 웹 검색'),
+              onPressed: () => web.window.open(
+                Uri.https('www.google.com', '/search', {
+                  'q': '"${barcodeText.text.trim()}"',
+                }).toString(),
+                '_blank',
+                'noopener,noreferrer',
+              ),
+            ),
+          ),
+          ...linkFields(),
+        ],
+        if (code != null && item != null)
+          Card(
+            child: ListTile(
+              title: Text(item['title'] as String),
+              subtitle: Text('바코드 일치 · ${item['source']}'),
+              trailing: IconButton(
+                tooltip: '상품 출처 보기',
+                icon: const Icon(Icons.open_in_new),
+                onPressed: () => web.window.open(
+                  item['url'],
+                  '_blank',
+                  'noopener,noreferrer',
+                ),
+              ),
+            ),
+          ),
+        if (code != null && item != null)
+          FilledButton(
+            onPressed: barcodeBusy
+                ? null
+                : () => close({'goods_barcode': code}),
+            child: const Text('이 바코드 상품으로 만들기'),
+          ),
+        const Divider(height: 24),
+      ],
+    );
   }
 
   Widget candidate(Map<String, dynamic> item) {
@@ -238,31 +453,40 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'AI가 추천한 상품을 고르면 정보와 링크가 연결돼요. 상품 링크를 직접 입력할 필요는 없어요.',
-              style: TextStyle(fontSize: 12, height: 1.6),
-            ),
-            const SizedBox(height: 12),
+            barcodeSearch(),
             TextField(
               controller: query,
               maxLength: 80,
-              enabled: !busy,
+              enabled: !busy && !readingText,
               decoration: const InputDecoration(
-                labelText: '상품명·캐릭터명',
+                labelText: '상품명·캐릭터명 (선택)',
                 hintText: '예: 치이카와 하치와레 키링',
               ),
             ),
-            OutlinedButton.icon(
-              onPressed: busy ? null : search,
-              icon: const Icon(Icons.search),
-              label: const Text('사진으로 후보 다시 찾기'),
+            Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: busy || readingText ? null : search,
+                  icon: const Icon(Icons.search),
+                  label: const Text('사진으로 후보 찾기'),
+                ),
+                TextButton.icon(
+                  onPressed: busy || readingText || barcodeBusy
+                      ? null
+                      : readPackageText,
+                  icon: const Icon(Icons.text_fields),
+                  label: Text(readingText ? '포장 글자 읽는 중…' : '포장 글자 읽기'),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             if (busy) ...[
               const LinearProgressIndicator(),
               const SizedBox(height: 10),
             ],
-            Text(status, style: const TextStyle(fontSize: 12, height: 1.6)),
+            if (status.isNotEmpty)
+              Text(status, style: const TextStyle(fontSize: 12, height: 1.6)),
             if (error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -315,35 +539,12 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
               icon: const Icon(Icons.add_a_photo_outlined),
               label: const Text('사진 다시 선택'),
             ),
-            ExpansionTile(
-              title: const Text(
-                '선택 사항 · 알고 있는 상품 링크 직접 연결',
-                style: TextStyle(fontSize: 12),
+            if (barcodeCode == null || barcodeItem != null)
+              ExpansionTile(
+                title: const Text('상품 링크 직접 연결'),
+                tilePadding: EdgeInsets.zero,
+                children: linkFields(),
               ),
-              tilePadding: EdgeInsets.zero,
-              children: [
-                TextField(
-                  controller: manualTitle,
-                  maxLength: 300,
-                  decoration: const InputDecoration(
-                    labelText: '직접 연결할 상품명 (선택)',
-                  ),
-                ),
-                TextField(
-                  controller: manualUrl,
-                  maxLength: 2048,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    labelText: '네이버·쿠팡·공식몰 상품 링크',
-                    hintText: 'https://…',
-                  ),
-                ),
-                TextButton(
-                  onPressed: useLink,
-                  child: const Text('이 링크로 연결하고 만들기'),
-                ),
-              ],
-            ),
           ],
         ),
       ),
