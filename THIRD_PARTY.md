@@ -25,3 +25,4 @@ This repository does not replace or relicense the upstream projects. Their notic
 네이버 로그인 버튼: NAVER 공식 한국어 Light green narrow H48 PNG를 수정 없이 사용합니다. NAVER 상표 및 로그인 버튼 사용 가이드를 따릅니다. 출처: https://developers.naver.com/docs/login/bi/bi.md (2026-11-27 다운로드).
 
 - Goods input uses [ZXing Browser 0.1.5](https://github.com/zxing-js/browser) (MIT) and [Tesseract.js 6.0.1](https://github.com/naptha/tesseract.js) (Apache-2.0). The browser downloads these libraries when used and processes the selected photo locally. Seed GTIN entries cite the corresponding [Pokémon catalog](https://www.apppokemon.com/info/20210319/list.pdf) or [AmiAmi listing](https://www.amiami.com/eng/detail/?gcode=FIGURE-039039).
+- Unregistered barcodes use the [UPCitemdb Explorer API](https://www.upcitemdb.com/wp/docs/main/development/plan/). The app displays the matched product title and links to UPCitemdb. [API terms of service](https://devs.upcitemdb.com/termsofservice)

@@ -6,9 +6,10 @@ from pathlib import Path
 import socket
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from server.goods import config, crawler_service
+from server.goods import config, crawler_service, upcitemdb
 
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('egress_gateway',ROOT/'containers/search/gateway.py')
@@ -26,6 +27,66 @@ def test_denied_gateway_destination(target):
 def test_allowed_gateway_destination():
     assert gateway.authority('API-GATEWAY.COUPANG.COM:443')=='api-gateway.coupang.com'
     assert gateway.authority('img.pokemonstore.co.kr:443')=='img.pokemonstore.co.kr'
+    assert gateway.authority('api.upcitemdb.com:443')=='api.upcitemdb.com'
+
+
+def test_upcitemdb_selects_only_matching_gtin(monkeypatch):
+    digits, code = '4002293401102', '04002293401102'
+
+    def upstream(request):
+        assert request.method == 'GET'
+        assert str(request.url) == upcitemdb.ENDPOINT+'?upc='+digits
+        assert 'authorization' not in request.headers
+        return httpx.Response(200, json={'code': 'OK', 'items': [
+            {'ean': '4580416905367', 'title': 'Different product'},
+            {'ean': digits, 'title': ' Matching product ', 'offers': [{'link': 'ignored'}]},
+        ]})
+
+    with httpx.Client(transport=httpx.MockTransport(upstream)) as client:
+        def stream(method, url, *, params, headers, proxy, trust_env, follow_redirects, timeout):
+            assert proxy == 'http://gateway:8080'
+            assert not trust_env and not follow_redirects
+            return client.stream(method, url, params=params, headers=headers, timeout=timeout)
+
+        monkeypatch.setattr(upcitemdb, 'egress_proxy', lambda: 'http://gateway:8080')
+        monkeypatch.setattr(upcitemdb.httpx, 'stream', stream)
+        assert upcitemdb.fetch(digits, code) == {'state': 'found', 'item': {
+            'barcode': code, 'title': 'Matching product', 'source': 'UPCitemdb',
+            'url': 'https://www.upcitemdb.com/upc/'+digits,
+        }}
+        assert upcitemdb.fetch(digits, '06978312625515')['state'] == 'not_found'
+
+
+def test_upcitemdb_reuses_results_and_respects_provider_limits():
+    now = 0
+    calls = []
+
+    def upstream(digits, code):
+        calls.append((digits, code))
+        return upcitemdb.result('rate_limited' if len(calls) == 2 else 'not_found')
+
+    explorer = upcitemdb.Explorer(transport=upstream, clock=lambda: now)
+    first, second = '4002293401102', '6978312625515'
+    assert explorer.lookup(first)['state'] == 'not_found'
+    assert explorer.lookup('0'+first)['state'] == 'not_found'
+    assert explorer.lookup(second)['state'] == 'rate_limited'
+    assert calls == [(first, '0'+first)]
+    now = 10
+    assert explorer.lookup(second)['state'] == 'rate_limited'
+    now = 69
+    assert explorer.lookup(second)['state'] == 'rate_limited'
+    assert len(calls) == 2
+    now = 70
+    assert explorer.lookup(second)['state'] == 'not_found'
+    for _ in range(97):
+        now += 601
+        assert explorer.lookup(second)['state'] == 'not_found'
+    now += 601
+    assert explorer.lookup(second)['state'] == 'rate_limited'
+    assert len(calls) == 100
+    now = 86400
+    assert explorer.lookup(second)['state'] == 'not_found'
+    assert len(calls) == 101
 
 
 @pytest.mark.parametrize('address',['127.0.0.1','10.1.2.3','172.30.74.10','192.168.1.1',

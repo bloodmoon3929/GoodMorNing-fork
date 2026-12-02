@@ -19,7 +19,7 @@ from fastapi import FastAPI, Request, HTTPException
 from pydantic import BaseModel, Field
 from .config import ROOT, DATA, MODEL_REVISION, settings, egress_proxy
 from .coupang import search as coupang_search
-from . import catalog
+from . import catalog, upcitemdb
 from .. import db
 db.select_service('search')
 
@@ -27,6 +27,7 @@ log=logging.getLogger('goods-search')
 cache=DATA/'goods-cache'; cache.mkdir(parents=True,exist_ok=True)
 model=None; model_error=None
 model_lock=threading.Lock(); search_lock=threading.Lock()
+barcode_explorer=upcitemdb.Explorer()
 image_cache=DATA/'catalog-images'; image_cache.mkdir(parents=True,exist_ok=True)
 
 def load_model():
@@ -77,6 +78,14 @@ def health():
         'model_loaded':model is not None,'model_error':model_error,'device':config.get('EMBEDDING_DEVICE','cpu'),
         'coupang_configured':bool(config.get('COUPANG_ACCESS_KEY') and config.get('COUPANG_SECRET_KEY')),
         'naver':'api_retired_manual_links_only','official_shops':config.get('official_shops',True)}
+
+@app.get('/barcode')
+def barcode_search(code: str):
+    try:
+        return barcode_explorer.lookup(code)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
 
 class Search(BaseModel):
     query:str=Field(max_length=80)

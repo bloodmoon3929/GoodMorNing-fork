@@ -34,6 +34,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
   int generation = 0;
   String? searchId, selected, error, linkError;
   String? barcodeCode, barcodeError;
+  String? barcodeConfirmationId, externalLookup;
   Map<String, dynamic>? barcodeItem;
   List<Map<String, dynamic>> items = [], sources = [];
   String status = '';
@@ -135,6 +136,8 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         }
         barcodeCode = null;
         barcodeItem = null;
+        barcodeConfirmationId = null;
+        externalLookup = null;
         barcodeLookupUnavailable = false;
         linkError = null;
         error = null;
@@ -164,6 +167,8 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           return;
         }
         barcodeCode = response['barcode'] as String;
+        barcodeConfirmationId = response['confirmation_search_id'] as String?;
+        externalLookup = response['external_lookup'] as String?;
         final item = response['item'];
         barcodeItem = item is Map ? Map<String, dynamic>.from(item) : null;
       });
@@ -181,6 +186,19 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
 
   bool get showBarcodeLink =>
       barcodeLookupUnavailable || (barcodeCode != null && barcodeItem == null);
+
+  String get barcodeLinkMessage {
+    if (barcodeLookupUnavailable) {
+      return '자동 조회를 사용할 수 없어요. 웹에서 바코드 번호로 검색하거나 상품 링크를 연결할 수 있어요.';
+    }
+    return switch (externalLookup) {
+      'not_found' =>
+        '등록된 상품과 UPCitemdb에서 이 번호를 찾지 못했어요. 웹에서 찾은 상품 링크를 연결할 수 있어요.',
+      'rate_limited' => '외부 조회 한도에 도달했어요. 잠시 후 다시 시도하거나 바코드 번호로 웹에서 검색해 주세요.',
+      'unavailable' => '외부 상품 DB에 연결하지 못했어요. 바코드 번호로 웹에서 검색하거나 상품 링크를 연결해 주세요.',
+      _ => '아직 등록되지 않은 번호예요. 웹에서 상품을 찾은 뒤 아래에 이름과 링크를 연결해 주세요.',
+    };
+  }
 
   Future<void> readPackageText() async {
     if (readingText || barcodeBusy || busy) return;
@@ -228,6 +246,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
       'goodsmile.com',
       'suruga-ya.jp',
       'pokemoncenter-online.com',
+      'gashapon.jp',
     ];
     if (link == null ||
         link.scheme != 'https' ||
@@ -235,8 +254,8 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         (link.hasPort && link.port != 443) ||
         !domains.any((d) => link.host == d || link.host.endsWith('.$d'))) {
       setState(
-        () =>
-            linkError = '네이버·쿠팡·포켓몬스토어·대원샵·AmiAmi 등 지원 판매처의 HTTPS 링크를 입력해 주세요.',
+        () => linkError =
+            '네이버·쿠팡·포켓몬스토어·AmiAmi·가샤폰 등 지원 사이트의 HTTPS 상품 링크를 입력해 주세요.',
       );
       return;
     }
@@ -298,6 +317,8 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
             }
             barcodeCode = null;
             barcodeItem = null;
+            barcodeConfirmationId = null;
+            externalLookup = null;
             barcodeLookupUnavailable = false;
             barcodeError = null;
           }),
@@ -323,11 +344,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         ),
         if (barcodeBusy) const LinearProgressIndicator(),
         if (showBarcodeLink) ...[
-          Text(
-            barcodeLookupUnavailable
-                ? '자동 조회를 사용할 수 없어요. 웹에서 바코드 번호로 검색하거나 상품 링크를 연결할 수 있어요.'
-                : '아직 등록되지 않은 번호예요. 웹에서 상품을 찾은 뒤 아래에 이름과 링크를 연결해 주세요.',
-          ),
+          Text(barcodeLinkMessage),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
@@ -348,7 +365,11 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           Card(
             child: ListTile(
               title: Text(item['title'] as String),
-              subtitle: Text('바코드 일치 · ${item['source']}'),
+              subtitle: Text(
+                barcodeConfirmationId != null
+                    ? 'UPCitemdb 후보 · 실물과 같은지 확인해 주세요.'
+                    : '바코드 일치 · ${item['source']}',
+              ),
               trailing: IconButton(
                 tooltip: '상품 출처 보기',
                 icon: const Icon(Icons.open_in_new),
@@ -364,7 +385,14 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           FilledButton(
             onPressed: barcodeBusy
                 ? null
-                : () => close({'goods_barcode': code}),
+                : () => close(
+                    barcodeConfirmationId == null
+                        ? {'goods_barcode': code}
+                        : {
+                            'goods_search_id': barcodeConfirmationId!,
+                            'goods_candidate_id': item['id'] as String,
+                          },
+                  ),
             child: const Text('이 바코드 상품으로 만들기'),
           ),
         const Divider(height: 24),
