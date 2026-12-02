@@ -41,7 +41,7 @@ def lookup(con, owner, code):
         ORDER BY l.confirmed_at DESC, l.asset_id DESC LIMIT 1
     """, (owner, code)).fetchone()
     if personal:
-        return {**personal['snapshot'], 'source': '내가 연결한 굿즈'}
+        return 'personal', {**personal['snapshot'], 'source': '내가 연결한 굿즈'}
 
     row = con.execute("""
         SELECT v.id AS variant_id, o.id AS offer_id, o.title, o.url, m.name AS source,
@@ -53,4 +53,8 @@ def lookup(con, owner, code):
         WHERE v.barcode = ANY(%s)
         ORDER BY o.observed_at DESC, o.id LIMIT 1
     """, (aliases,)).fetchone()
-    return row or seed_products().get(code)
+    if row:
+        return 'catalog', row
+    seed = seed_products().get(code)
+    if seed:
+        return 'seed', seed

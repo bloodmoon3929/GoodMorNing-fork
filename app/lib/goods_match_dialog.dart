@@ -34,7 +34,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
   int generation = 0;
   String? searchId, selected, error, linkError;
   String? barcodeCode, barcodeError;
-  String? barcodeConfirmationId, externalLookup;
+  String? barcodeConfirmationId, barcodeLookupSource, externalLookup;
   Map<String, dynamic>? barcodeItem;
   List<Map<String, dynamic>> items = [], sources = [];
   String status = '';
@@ -137,6 +137,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         barcodeCode = null;
         barcodeItem = null;
         barcodeConfirmationId = null;
+        barcodeLookupSource = null;
         externalLookup = null;
         barcodeLookupUnavailable = false;
         linkError = null;
@@ -168,6 +169,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         }
         barcodeCode = response['barcode'] as String;
         barcodeConfirmationId = response['confirmation_search_id'] as String?;
+        barcodeLookupSource = response['lookup_source'] as String?;
         externalLookup = response['external_lookup'] as String?;
         final item = response['item'];
         barcodeItem = item is Map ? Map<String, dynamic>.from(item) : null;
@@ -186,6 +188,16 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
 
   bool get showBarcodeLink =>
       barcodeLookupUnavailable || (barcodeCode != null && barcodeItem == null);
+
+  String get barcodeSourceLabel => switch (barcodeLookupSource) {
+    'personal' => '내 스티커 연결 기록',
+    'catalog' => '굿모닝 상품 DB',
+    'seed' => '굿모닝 기본 상품 목록',
+    'upcitemdb_live' => 'UPCitemdb 실시간 조회',
+    'upcitemdb_cached' => 'UPCitemdb 이전 조회 기록',
+    'upcitemdb' => 'UPCitemdb 검색 결과',
+    _ => barcodeConfirmationId != null ? 'UPCitemdb 검색 결과' : '굿모닝 등록 상품',
+  };
 
   String get barcodeLinkMessage {
     if (barcodeLookupUnavailable) {
@@ -318,6 +330,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
             barcodeCode = null;
             barcodeItem = null;
             barcodeConfirmationId = null;
+            barcodeLookupSource = null;
             externalLookup = null;
             barcodeLookupUnavailable = false;
             barcodeError = null;
@@ -365,10 +378,19 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           Card(
             child: ListTile(
               title: Text(item['title'] as String),
-              subtitle: Text(
-                barcodeConfirmationId != null
-                    ? 'UPCitemdb 후보 · 실물과 같은지 확인해 주세요.'
-                    : '바코드 일치 · ${item['source']}',
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    barcodeSourceLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  if (barcodeConfirmationId != null)
+                    const Text('실물과 같은 상품인지 확인해 주세요.'),
+                  if (barcodeConfirmationId == null &&
+                      barcodeLookupSource != 'personal')
+                    Text(item['source'] as String),
+                ],
               ),
               trailing: IconButton(
                 tooltip: '상품 출처 보기',
