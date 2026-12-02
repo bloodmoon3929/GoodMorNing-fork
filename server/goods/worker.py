@@ -79,7 +79,7 @@ def health():
         'naver':'api_retired_manual_links_only','official_shops':config.get('official_shops',True)}
 
 class Search(BaseModel):
-    query:str=Field(min_length=1,max_length=80)
+    query:str=Field(max_length=80)
     photo:str=Field(max_length=3_000_000)
 
 def collect(query):
@@ -191,7 +191,8 @@ def search(body:Search):
             if photo.width*photo.height>4_000_000:raise ValueError()
             photo=photo.convert('RGB')
         except (ValueError,OSError):raise HTTPException(422,'사진을 읽지 못했어요.')
-        products,sources=collect(body.query)
+        query = body.query.strip()
+        products, sources = collect(query) if query else (catalog.candidates(''), [])
         if not products:return {'items':[],'sources':sources,'ranking':'no_candidates'}
         try: query_vector=embedding({'image':photo})
         except Exception:raise HTTPException(503,'사진 비교 모델을 준비 중이에요. 잠시 후 다시 시도하거나 상품 링크를 직접 연결해 주세요.')
@@ -199,6 +200,8 @@ def search(body:Search):
         with ThreadPoolExecutor(max_workers=4) as downloads:
             images=list(downloads.map(product_image,products))
         for product,image in zip(products,images):
+            if image is None and not query:
+                continue
             item=dict(product)
             if image is not None:
                 output=io.BytesIO();image.save(output,format='JPEG',quality=80);raw=output.getvalue()

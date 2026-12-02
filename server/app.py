@@ -256,7 +256,8 @@ async def create_sticker(request: Request, photo: UploadFile = File(), name: str
                          engine: Literal['sam2-gaussian'] = Form('sam2-gaussian'),
                          background: Literal['auto', 'keep'] = Form('auto'), box: str = Form('[0.05,0.05,0.95,0.95]'),
                          goods_search_id: str = Form('',max_length=64), goods_candidate_id: str = Form('',max_length=100),
-                         goods_manual_url: str = Form('',max_length=2048), goods_manual_title: str = Form('',max_length=300)):
+                         goods_manual_url: str = Form('',max_length=2048), goods_manual_title: str = Form('',max_length=300),
+                         goods_barcode: str = Form('',max_length=14)):
     if not name.strip():
         raise HTTPException(422, '스티커 이름을 입력해 주세요.')
     try:
@@ -269,7 +270,7 @@ async def create_sticker(request: Request, photo: UploadFile = File(), name: str
         raise HTTPException(429, '만드는 중인 스티커가 많아요. 잠시 후 다시 시도해 주세요.')
     image = await uploaded_image(photo)
     with connection() as con:
-        goods = goods_api.selection(con,request.state.owner,goods_search_id,goods_candidate_id,goods_manual_url,goods_manual_title)
+        goods = goods_api.selection(con,request.state.owner,goods_search_id,goods_candidate_id,goods_manual_url,goods_manual_title,goods_barcode)
     ident = uuid.uuid4().hex
     dest = DATA / 'assets' / ident
     dest.mkdir()

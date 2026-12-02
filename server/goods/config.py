@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(os.getenv('GOODMORNING_DATA', str(ROOT / 'data')))
 MODEL_REVISION = 'f9972ac22e696a105c482202646979e33e4b5a1e'
 USER_AGENT = 'GoodMorNing-Collector/1.0 (+https://github.com/niraaah/GoodMorNing)'
-PRODUCT_HOSTS = ('naver.com', 'coupang.com', 'coupa.ng', 'pokemonstore.co.kr', 'daewonshop.com')
+PRODUCT_HOSTS = ('naver.com', 'coupang.com', 'coupa.ng', 'pokemonstore.co.kr', 'daewonshop.com',
+                 'apppokemon.com', 'amiami.com', 'goodsmile.com', 'suruga-ya.jp', 'pokemoncenter-online.com')
 
 def egress_proxy():
     # Runtime isolation must fail closed, not silently use a direct host connection.
@@ -33,5 +34,5 @@ def product_url(value):
     if url.scheme != 'https' or url.username or url.password or url.port not in (None,443):
         raise ValueError('HTTPS 상품 링크를 입력해 주세요.')
     if not any(host == domain or host.endswith('.'+domain) for domain in PRODUCT_HOSTS):
-        raise ValueError('네이버·쿠팡·포켓몬스토어·대원샵의 상품 링크를 입력해 주세요.')
+        raise ValueError('지원하는 판매처의 상품 링크를 입력해 주세요. 네이버·쿠팡·포켓몬스토어·대원샵·AmiAmi 등에서 확인할 수 있어요.')
     return value.strip()

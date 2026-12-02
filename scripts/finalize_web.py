@@ -10,6 +10,7 @@ release = hashlib.sha256(main)
 for name in (
     'reference/index.html', 'reference/diary_bridge.js', 'scene/scene.js', 'auth/callback.js',
     'nearby/index.html', 'nearby/nearby-map.js', 'nearby/nearby-map.css',
+    'goods-input.js',
 ):
     source = root / name
     if source.exists():
@@ -23,6 +24,10 @@ bootstrap_name = f'flutter_bootstrap.{hashlib.sha256(bootstrap.encode()).hexdige
 (root / bootstrap_name).write_text(bootstrap, encoding='utf-8')
 index = (root / 'index.html').read_text(encoding='utf-8')
 index = index.replace("'flutter_bootstrap.js'", repr(bootstrap_name))
+goods_input = (root / 'goods-input.js').read_bytes()
+goods_input_name = f'goods-input.{hashlib.sha256(goods_input).hexdigest()[:16]}.js'
+(root / goods_input_name).write_bytes(goods_input)
+index = index.replace('"goods-input.js"', f'"{goods_input_name}"')
 map_page = root / 'nearby/index.html'
 map_index = map_page.read_text(encoding='utf-8')
 for filename in ('nearby-map.js', 'nearby-map.css'):
