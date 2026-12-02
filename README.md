@@ -162,7 +162,7 @@ GoodMorNing/
 │  ├─ diary_schema.sql        사용자·소유권 연결·다이어리·페이지·배치 구조
 │  ├─ diary_store.py          기존 JSON과 페이지·배치의 원자적 저장
 │  ├─ schema.sql              앱 표(에셋·작업·다이어리·페이지·휴지통·검색) 명세
-│  ├─ admin.py                /admin 조회 API (로컬 소유자 전용·읽기 전용)
+│  ├─ admin.py                /admin DB 조회와 외부 브라우저 승인 API
 │  ├─ gpu.py                  GPU 선택·SAM 2 encoder/decoder 추론
 │  ├─ stickers.py             누끼 → 깊이 → 볼록 스티커 생성
 │  ├─ depth.py                YOLO26n-depth ONNX 깊이 추정
@@ -277,11 +277,11 @@ DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/p
 
 ### DB 조회 (/admin)
 
-앱에는 버튼이 없고 서버 PC에서 `http://127.0.0.1:8787/admin` 주소로 엽니다. Pages·공개 터널에서는 소유자 키가 있어도 DB 조회 API가 거부됩니다. 공개 관리자 페이지에는 로컬 주소 안내만 표시합니다.
-
-- 모든 방문자의 자료가 들어 있으므로 로컬 PC 소유자 요청만 조회할 수 있습니다. 방문자·외부 연결은 403입니다. 인증 ID·회원 프로필·세션·OAuth 시도 테이블은 조회 계정에 공개하지 않습니다.
-- 조회는 SELECT 권한만 있는 `goodmorning_reader` 계정으로, 읽기 전용 트랜잭션에서 한 문장씩, 5초·300행 제한으로 실행합니다. 바꾸는 문장, 여러 문장, 서버 파일 읽기는 막힙니다.
-- 표별 행 수, 에셋(미리보기·소유자·연결한 굿즈), 소유자별 개수, 스티커 작업, 다이어리 페이지, 굿즈 후보, 임베딩, 에셋-상품 연결, 표 구조를 바로 볼 수 있고, 결과는 CSV로 내려받을 수 있습니다.
+- **Windows PC에서 열기**. 서버 PC에서 `http://127.0.0.1:8787/admin/`으로 접속합니다.
+- **외부 기기에서 요청**. [공개 관리자 화면](https://niraaah.github.io/GoodMorNing/admin/)의 **Windows PC에 조회 요청**을 누릅니다. Windows PC의 로컬 관리자 화면에서 그 브라우저에 표시된 확인 코드를 입력하고 승인합니다. 화면을 열어 두면 대기 요청 수가 표시됩니다.
+- 요청은 5분, 승인된 조회는 10분 동안 유효합니다. 외부 브라우저에서 조회를 끝내거나 Windows PC에서 모든 외부 조회를 종료할 수 있습니다. 관리자 키는 로컬에서 사용하고, 외부 브라우저에는 승인받을 요청의 임시 토큰을 보관합니다.
+- 승인받은 브라우저에서는 표별 행 수, 조회용 SQL과 CSV를 사용할 수 있습니다. SQL은 읽기 전용 연결에서 한 문장씩 5초·300행으로 제한합니다. 인증 테이블과 스티커 파일 미리보기는 각각 조회 역할과 로컬 파일 권한에 따릅니다.
+- 운영에 적용할 때는 **Windows PC API와 로컬 관리자 화면 빌드**를 함께 갱신합니다. 공개 관리자 화면은 GitHub Pages 배포로 갱신됩니다.
 
 ## 휴대폰·외부에서 접속
 
@@ -333,6 +333,8 @@ DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/p
 | `GET /files/{id}/sticker.ply` | Gaussian PLY |
 | `GET /api/admin/summary` | 로컬 소유자 전용: 허용된 표의 행 수·PostgreSQL/pgvector 버전·DB 크기 |
 | `POST /api/admin/query` | 로컬 소유자 전용: `sql` 한 문장을 읽기 전용으로 실행 (300행·5초 제한) |
+| `/api/admin/remote/*` | 공개 앱에서 외부 조회 요청·상태·승인받은 조회·종료 |
+| `/api/admin/approvals/*` | Windows PC의 로컬 승인·대기 상태·외부 조회 종료 |
 
 `box`는 `[left, top, right, bottom]` JSON 문자열이며 각 좌표는 0~1입니다. 사진 크기는 최대 16MB, 2,400만 화소이고 처리용으로 축소됩니다. 생성은 GPU 작업 한 개씩 순차 처리합니다.
 

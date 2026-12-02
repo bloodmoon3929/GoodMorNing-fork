@@ -275,3 +275,87 @@ def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secur
         assert 'confirmation_search_id' not in linked and calls == [raw]
         missed = client.get('/api/goods/barcodes/6978312625515').json()
         assert missed['item'] is None and missed['external_lookup'] == 'rate_limited'
+def test_external_admin_requires_matching_local_approval(secured, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from server import admin
+    from server.admin_approval import APPROVED_SECONDS, Approvals
+
+    _, urls = secured
+    monkeypatch.setenv('GOODMORNING_READER_DATABASE_URL', urls['reader'])
+    app = FastAPI()
+    pages = 'https://niraaah.github.io'
+    now = [1000.]
+    approvals = Approvals(lambda: now[0])
+
+    @app.middleware('http')
+    async def identity(request, call_next):
+        request.state.owner = 'private'
+        return await call_next(request)
+
+    admin.register(app, [pages], approvals)
+    device = TestClient(app, base_url='https://tunnel.example')
+    local = TestClient(app, base_url='http://127.0.0.1:8787', client=('127.0.0.1', 50001))
+    foreign_peer = TestClient(app, base_url='http://127.0.0.1:8787', client=('192.0.2.10', 50002))
+    root = '/api/admin/remote'
+    site = {'Origin': pages}
+    assert device.post(root+'/request').status_code == 403
+    request = device.post(root+'/request', headers=site)
+    assert request.status_code == 201
+    request = request.json()
+    key = {**site, 'Authorization': 'Bearer '+request['access']}
+    assert device.get(root+'/status', headers=key).json()['state'] == 'pending'
+    assert local.get('/api/admin/approvals/status').json() == {'pending':1, 'active':0}
+    assert foreign_peer.get('/api/admin/approvals/status').status_code == 403
+    assert device.get(root+'/summary', headers=key).status_code == 403
+    assert device.post(root+'/query', headers=key, json={'sql':'SELECT 42'}).status_code == 403
+    assert device.get('/api/admin/summary', headers=key).status_code == 403
+    grant = {'code':request['code']}
+    grant_path = '/api/admin/approvals/grant'
+    assert device.post(grant_path, headers=key, json=grant).status_code == 403
+    assert foreign_peer.post(grant_path, json=grant).status_code == 403
+    assert local.post(grant_path, headers={'Origin': pages}, json=grant).status_code == 403
+    assert local.post(grant_path, json=grant).status_code == 200
+    assert local.post(grant_path, json=grant).status_code == 404
+    assert device.get(root+'/status', headers=key).json()['state'] == 'approved'
+    assert local.get('/api/admin/approvals/status').json() == {'pending':0, 'active':1}
+    assert device.get(root+'/summary', headers=key).status_code == 200
+    assert device.get(root+'/summary', headers=site).status_code == 403
+    assert device.get(root+'/summary', headers={**key, 'Origin':'https://untrusted.example'}).status_code == 403
+    assert device.post(root+'/query', headers=key, json={'sql':'SELECT 42'}).json()['rows'] == [[42]]
+    assert device.post(root+'/query', headers=key, json={'sql':'DELETE FROM assets'}).status_code == 400
+    assert device.post(root+'/query', headers=key, json={'sql':'SELECT * FROM auth_identities'}).status_code == 400
+
+    other = device.post(root+'/request', headers=site).json()
+    other_key = {**site, 'Authorization':'Bearer '+other['access']}
+    assert device.get(root+'/summary', headers=other_key).status_code == 403
+    assert local.post(grant_path, json={'code':other['code']}).status_code == 200
+    assert device.post(root+'/close', headers=other_key).status_code == 200
+    assert device.get(root+'/status', headers=other_key).json()['state'] == 'expired'
+    assert device.get(root+'/status', headers=key).json()['state'] == 'approved'
+
+    now[0] += APPROVED_SECONDS
+    assert device.get(root+'/status', headers=key).json()['state'] == 'expired'
+    pending = device.post(root+'/request', headers=site).json()
+    pending_key = {**site, 'Authorization':'Bearer '+pending['access']}
+    assert local.post('/api/admin/approvals/revoke').status_code == 200
+    assert device.get(root+'/status', headers=pending_key).json()['state'] == 'expired'
+
+
+def test_admin_approval_pending_cap_and_expiry():
+    from server.admin_approval import Approvals, PENDING_SECONDS
+
+    now = [1000.]
+    approvals = Approvals(lambda: now[0])
+    first = approvals.create('source')
+    approvals.create('source')
+    approvals.create('source')
+    with pytest.raises(HTTPException) as error:
+        approvals.create('source')
+    assert error.value.status_code == 429
+    now[0] += PENDING_SECONDS
+    assert approvals.status(first['access'])['state'] == 'expired'
+    with pytest.raises(HTTPException) as error:
+        approvals.approve(first['code'])
+    assert error.value.status_code == 404
+    assert approvals.create('source')['code']
