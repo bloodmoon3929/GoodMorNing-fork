@@ -5,10 +5,12 @@
 //!   signed with `data/access.key` over `guest:<issued>:<id>`, valid 30 days.
 //! * Member: `member.<43 url-safe chars>`; only its SHA-256 is stored.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
-use crate::constant::{Limit, SECONDS_PER_DAY, TokenPart};
+use crate::constant::{AccountLimit, Limit, SECONDS_PER_DAY, TokenPart};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -45,6 +47,31 @@ pub fn issueVisitorToken(accessKey: &str, visitorIdentifier: &str, nowSeconds: i
 /// SHA-256 of a member token, the value stored in `sessions.token_hash`.
 pub fn hashSecret(secretText: &str) -> Vec<u8> {
     Sha256::digest(secretText.as_bytes()).to_vec()
+}
+
+/// 32 random bytes as 43 url-safe characters (Python `token_urlsafe(32)`).
+pub fn createUrlSafeSecret() -> String {
+    let mut secretBytes = vec![0u8; AccountLimit::SecretBytes.getCount()];
+    getrandom::fill(&mut secretBytes).expect("the operating system provides random bytes");
+    URL_SAFE_NO_PAD.encode(secretBytes)
+}
+
+/// A new member session token, `member.<43 url-safe characters>`.
+pub fn issueMemberToken() -> String {
+    format!("{}{}", TokenPart::MemberPrefix.getText(), createUrlSafeSecret())
+}
+
+/// The rate-limit key of a client address: HMAC-SHA256 with the access key,
+/// so addresses are never stored.
+pub fn signClientAddress(accessKey: &str, clientAddress: &str) -> Vec<u8> {
+    let mut mac = HmacSha256::new_from_slice(accessKey.as_bytes()).expect("HMAC accepts any key length");
+    mac.update(clientAddress.as_bytes());
+    mac.finalize().into_bytes().to_vec()
+}
+
+/// A signup ticket or OAuth secret: 43 url-safe characters.
+pub fn isUrlSafeSecret(secret: &str) -> bool {
+    isMemberSecret(secret)
 }
 
 pub fn isMemberToken(bearerToken: &str) -> bool {
@@ -112,6 +139,15 @@ mod tests {
         assert!(verifyVisitorToken(ACCESS_KEY, &visitorToken, NOW_SECONDS + thirtyDays).is_none());
         assert!(verifyVisitorToken("another-key", &visitorToken, NOW_SECONDS).is_none());
         assert!(verifyVisitorToken(ACCESS_KEY, &visitorToken, NOW_SECONDS - 120).is_none());
+    }
+
+    #[test]
+    fn issuedSecretsAreUrlSafeAndUnique() {
+        let memberToken = issueMemberToken();
+        assert!(isMemberToken(&memberToken));
+        assert_ne!(createUrlSafeSecret(), createUrlSafeSecret());
+        assert_eq!(signClientAddress("k", "127.0.0.1"), signClientAddress("k", "127.0.0.1"));
+        assert_ne!(signClientAddress("k", "127.0.0.1"), signClientAddress("k", "127.0.0.2"));
     }
 
     #[test]

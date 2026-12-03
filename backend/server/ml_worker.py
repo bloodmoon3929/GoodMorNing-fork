@@ -4,7 +4,9 @@ The Rust API queues sticker jobs in `ml_jobs` and sends `NOTIFY ml_jobs`.
 This worker claims one job at a time with `FOR UPDATE SKIP LOCKED` (several
 workers never take the same job), runs the existing SAM 2.1 → YOLO depth →
 GLB pipeline (`stickers.generate`), reports progress in the job row, and on
-success stores the sticker and its ownership. It also serves the PC-local
+success stores the sticker and its ownership, and the goods the collector
+confirmed when queuing (resolved by the Rust API into `input.goods`) as
+`metadata.goods` and a `sticker_goods` row. It also serves the PC-local
 HTTP the Rust API calls: `GET /health` and `POST /preview` (one at a time).
 
 Run from `backend/`:  python -m server.ml_worker
@@ -17,6 +19,7 @@ import os
 import re
 import socket
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -59,16 +62,46 @@ def report_progress(con, job_id, progress, message):
                 (progress, message, job_id))
 
 
+GTIN = re.compile(r'^[0-9]{14}$')
+MATCH_METHODS = ('manual', 'user_selected_recommendation', 'barcode')
+
+
+def confirmed_goods(options):
+    """The goods resolved at queue time, or None (older jobs kept raw form fields)."""
+    goods = options.get('goods')
+    if not isinstance(goods, dict) or goods.get('match_method') not in MATCH_METHODS or not goods.get('title'):
+        return None
+    return goods
+
+
+def link_goods(con, sticker_id, user_id, goods):
+    barcode = goods.get('barcode') if isinstance(goods.get('barcode'), str) and GTIN.fullmatch(goods['barcode']) else None
+    try:
+        product = str(uuid.UUID(str(goods['product_id']))) if goods.get('product_id') else None
+    except ValueError:
+        product = None
+    if product and not con.execute('SELECT 1 FROM products WHERE id = %s', (product,)).fetchone():
+        product = None
+    con.execute("""INSERT INTO sticker_goods(sticker_id, user_id, product_id, gtin, match_method, snapshot)
+                   VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (sticker_id, user_id) DO NOTHING""",
+                (sticker_id, user_id, product, barcode, goods['match_method'], Jsonb(goods)))
+
+
 def complete_job(con, job, info):
-    """Stores the sticker, gives it to the job's owner and closes the job."""
+    """Stores the sticker (with its goods), gives it to the job's owner and closes the job."""
     options = job['input']
     sticker_id = options['asset_id']
+    goods = confirmed_goods(options)
+    if goods is not None:
+        info = {**info, 'goods': goods}
     with con.transaction():
         con.execute("""INSERT INTO stickers(id, kind, name, engine, creator_id, metadata)
                        VALUES (%s, 'sticker', %s, %s, %s, %s)""",
                     (sticker_id, options['name'], options.get('engine', 'sam2-gaussian'), job['user_id'], Jsonb(info)))
         con.execute("INSERT INTO sticker_ownership(sticker_id, user_id, origin) VALUES (%s, %s, 'created')",
                     (sticker_id, job['user_id']))
+        if goods is not None:
+            link_goods(con, sticker_id, job['user_id'], goods)
         con.execute("""UPDATE ml_jobs SET state = 'completed', progress = 100, message = %s, sticker_id = %s,
                        finished_at = now() WHERE id = %s""", (COMPLETED, sticker_id, job['id']))
 

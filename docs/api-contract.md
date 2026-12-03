@@ -148,3 +148,11 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 **관리 화면(`/admin/`, `/db/`)**
 - `/api/presentation/catalog`(공개): 확인된 상품 목록
 - 상품 관리 `/api/admin/catalog/{access,list,save,retire}`: 상품 관리자 회원만 쓸 수 있습니다.
+
+**Rust API에서 의도적으로 달라진 점 (4단계)**
+- [변경] 상품 관리의 `version`은 날짜·시각이 아니라 정수(저장할 때마다 1 증가)입니다. 화면은 받은 값을 그대로 돌려보내므로 바꿀 것이 없습니다. `variant_id`는 상품 id(UUID)이고, 한 상품에 바코드 하나를 저장합니다.
+- [변경] 상품 관리자 등록은 PC의 CLI `goodmorning-api grant-catalog-admin <public_id>`로 합니다. `/api/admin/catalog/enroll`, `/api/admin/catalog-enrollment/*`는 410입니다.
+- [변경] 원격 SQL 콘솔·승인(`/api/admin/remote/*`, `/api/admin/approvals/*`, `/api/admin/summary`, `/api/admin/query`)은 410 `이 관리 기능은 서버 PC의 DB 도구를 사용해 주세요.`입니다.
+- [변경] 탈퇴 409는 그 회원의 대기·진행 중 스티커 작업과 진행 중 검색만 봅니다(Python은 서버 전체 작업을 봤음).
+- [변경] `GET /auth/avatar`의 404 본문은 `{"detail": "프로필 사진이 없어요."}`입니다. 검색 id·`confirmation_search_id`는 32자 hex(UUID)입니다.
+- [변경] `/api/assets`의 `metadata.goods`는 요청한 사람이 연결한 굿즈입니다(스티커를 공유한 다른 소유자의 연결은 보이지 않음).

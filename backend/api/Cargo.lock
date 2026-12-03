@@ -637,6 +637,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "chrono",
+ "getrandom 0.4.3",
  "hex",
  "hmac",
  "http-body-util",
@@ -650,6 +651,9 @@ dependencies = [
  "tokio",
  "tower",
  "tower-http 0.7.1",
+ "unicode-normalization",
+ "unicode-properties",
+ "url",
  "uuid",
 ]
 

@@ -72,10 +72,57 @@ pub enum ErrorMessage {
     RadarUpdateTooSoon,
     RadarBodyTooLarge,
     RadarLocationInvalid,
+    ProviderUnsupported,
+    LoginSettingsInvalid,
+    SocialLoginNotReady,
+    SocialLoginPreparing,
+    PublicWebRequired,
+    LoginRateLimited,
+    LoginAttemptExpired,
+    SocialLoginFailed,
+    SignupBusy,
+    SignupExpired,
+    LoginSettingsChanged,
+    MemberDeleting,
+    ProfileBodyTooLarge,
+    InputInvalid,
+    NicknameInvalid,
+    ConsentRequired,
+    PhotoChoiceConflict,
+    AvatarInvalid,
+    SocialMembersOnly,
+    AvatarMissing,
+    DeletionConfirmationMismatch,
+    DeletionBlockedByWork,
+    BarcodeShapeInvalid,
+    BarcodeCheckDigitInvalid,
+    GoodsBarcodeOrCandidate,
+    ProductLinkInvalid,
+    ProductLinkNeedsHttps,
+    ProductLinkHostUnsupported,
+    GoodsLinkOrRecommendation,
+    GoodsBarcodeTitleRequired,
+    GoodsBarcodeUnknown,
+    GoodsSearchExpired,
+    GoodsCandidateMissing,
+    EditableStickerMissing,
+    GoodsSearchBoxInvalid,
+    GoodsSearchBusy,
+    GoodsSearchRunning,
+    GoodsSearchMissing,
+    CatalogMembersOnly,
+    CatalogOriginRequired,
+    CatalogAdminOnly,
+    CatalogProductMissing,
+    CatalogVersionConflict,
+    CatalogNewWithVersion,
+    CatalogBarcodeTaken,
+    CatalogRetireNameMismatch,
+    AdminConsoleRemoved,
 }
 
 /// Texts in the same order as the variants above.
-const MESSAGE_TEXTS: [&str; 69] = [
+const MESSAGE_TEXTS: [&str; 116] = [
     "접속 링크로 먼저 로그인해 주세요.", // LoginRequired
     "앱에서 연결해 주세요.", // AppOriginRequired
     "다이어리 페이지 주소를 확인해 주세요.", // InvalidPageAddress
@@ -145,6 +192,53 @@ const MESSAGE_TEXTS: [&str; 69] = [
     "위치는 30초마다 확인해 주세요.", // RadarUpdateTooSoon
     "요청 크기를 확인해 주세요.", // RadarBodyTooLarge
     "위치를 확인하지 못했어요. 위치 정확도와 권한을 확인해 주세요.", // RadarLocationInvalid
+    "지원하지 않는 로그인 방식이에요.", // ProviderUnsupported
+    "로그인 연결 설정을 확인하고 있어요.", // LoginSettingsInvalid
+    "소셜 로그인 연결을 준비 중이에요. 잠시 후 다시 이용해 주세요.", // SocialLoginNotReady
+    "소셜 로그인 연결을 준비 중이에요.", // SocialLoginPreparing
+    "공개 웹 주소에서 소셜 로그인을 이용해 주세요.", // PublicWebRequired
+    "로그인 요청이 많아요. 10분 뒤 다시 시도해 주세요.", // LoginRateLimited
+    "로그인 요청이 만료되었어요. 앱에서 다시 시작해 주세요.", // LoginAttemptExpired
+    "소셜 로그인을 확인하지 못했어요. 앱에서 다시 시도해 주세요.", // SocialLoginFailed
+    "가입 요청이 많아요. 잠시 후 다시 시도해 주세요.", // SignupBusy
+    "가입 요청이 만료되었어요. 다시 로그인해 주세요.", // SignupExpired
+    "로그인 설정이 변경되었어요. 다시 로그인해 주세요.", // LoginSettingsChanged
+    "탈퇴 자료를 정리 중이에요. 잠시 후 다시 시도해 주세요.", // MemberDeleting
+    "사진은 2MB 이하로 선택해 주세요.", // ProfileBodyTooLarge
+    "입력한 내용을 확인해 주세요.", // InputInvalid
+    "닉네임은 글자·숫자·공백·._-를 사용해 2~20자로 정해 주세요.", // NicknameInvalid
+    "현재 약관·개인정보 안내와 만 14세 이상 여부를 확인해 주세요.", // ConsentRequired
+    "사진 변경 방법을 하나만 선택해 주세요.", // PhotoChoiceConflict
+    "2MB 이하의 JPG·PNG·WebP 정지 사진을 선택해 주세요.", // AvatarInvalid
+    "소셜 로그인 후 이용해 주세요.", // SocialMembersOnly
+    "프로필 사진이 없어요.", // AvatarMissing
+    "삭제 안내를 확인하고 확인 문구를 정확히 입력해 주세요.", // DeletionConfirmationMismatch
+    "진행 중인 스티커·검색 작업이 끝난 뒤 탈퇴해 주세요.", // DeletionBlockedByWork
+    "바코드 숫자 8자리 또는 12~14자리를 확인해 주세요.", // BarcodeShapeInvalid
+    "바코드 확인 숫자가 맞지 않아요. 다시 읽거나 입력해 주세요.", // BarcodeCheckDigitInvalid
+    "바코드 상품과 사진 후보 중 하나를 선택해 주세요.", // GoodsBarcodeOrCandidate
+    "상품 링크를 확인해 주세요.", // ProductLinkInvalid
+    "HTTPS 상품 링크를 입력해 주세요.", // ProductLinkNeedsHttps
+    "네이버·쿠팡·포켓몬스토어·AmiAmi·가샤폰 등 지원 사이트의 HTTPS 상품 링크를 입력해 주세요.", // ProductLinkHostUnsupported
+    "추천 상품과 직접 링크 중 하나를 선택해 주세요.", // GoodsLinkOrRecommendation
+    "바코드와 함께 저장할 상품명을 입력해 주세요.", // GoodsBarcodeTitleRequired
+    "이 바코드에 연결된 상품을 다시 확인해 주세요.", // GoodsBarcodeUnknown
+    "검색 결과가 만료됐어요. 다시 검색해 주세요.", // GoodsSearchExpired
+    "추천 목록에서 상품을 다시 선택해 주세요.", // GoodsCandidateMissing
+    "수정할 수 있는 스티커를 찾지 못했어요.", // EditableStickerMissing
+    "사진에서 굿즈 영역을 선택해 주세요.", // GoodsSearchBoxInvalid
+    "검색 중인 사진이 많아요. 잠시 후 다시 시도해 주세요.", // GoodsSearchBusy
+    "이전에 올린 사진을 검색 중이에요. 결과를 기다려 주세요.", // GoodsSearchRunning
+    "검색 결과를 찾지 못했어요.", // GoodsSearchMissing
+    "소셜 로그인 후 상품 관리를 이용해 주세요.", // CatalogMembersOnly
+    "등록된 굿모닝 웹에서 요청해 주세요.", // CatalogOriginRequired
+    "이 계정에는 상품 관리 권한이 없어요.", // CatalogAdminOnly
+    "상품을 찾을 수 없어요.", // CatalogProductMissing
+    "다른 곳에서 수정되었어요. 목록을 새로 불러온 뒤 다시 수정해 주세요.", // CatalogVersionConflict
+    "신규 상품에는 이전 버전을 지정할 수 없어요.", // CatalogNewWithVersion
+    "이미 등록된 바코드예요. 삭제된 상품도 검색해 확인해 주세요.", // CatalogBarcodeTaken
+    "삭제할 상품명을 정확히 입력해 주세요.", // CatalogRetireNameMismatch
+    "이 관리 기능은 서버 PC의 DB 도구를 사용해 주세요.", // AdminConsoleRemoved
 ];
 
 impl ErrorMessage {

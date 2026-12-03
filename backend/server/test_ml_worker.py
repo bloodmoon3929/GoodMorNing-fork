@@ -47,11 +47,11 @@ def con(database):
         yield connection
 
 
-def queue_job(con, name='포치타 키링', background='auto'):
+def queue_job(con, name='포치타 키링', background='auto', goods=None):
     user = con.execute("INSERT INTO users(kind) VALUES ('visitor') RETURNING id").fetchone()['id']
     job_id = uuid.uuid4()
     options = {'asset_id': job_id.hex, 'name': name, 'engine': 'sam2-gaussian', 'background': background,
-               'box': [0.1, 0.1, 0.9, 0.9], 'source': f'assets/{job_id.hex}/source.png', 'goods': {}}
+               'box': [0.1, 0.1, 0.9, 0.9], 'source': f'assets/{job_id.hex}/source.png', 'goods': goods or {}}
     con.execute("""INSERT INTO ml_jobs(id, user_id, kind, state, progress, message, input)
                    VALUES (%s, %s, 'sticker', 'queued', 0, '차례를 기다리고 있어요', %s)""", (job_id, user, Jsonb(options)))
     return job_id, user
@@ -83,6 +83,28 @@ def test_completed_job_stores_sticker_and_ownership(con, tmp_path):
     owner = con.execute('SELECT user_id, origin, trashed_at FROM sticker_ownership WHERE sticker_id = %s', (job_id.hex,)).fetchone()
     assert owner == {'user_id': user, 'origin': 'created', 'trashed_at': None}
     assert ml_worker.run_pending(con, 'test-worker', tmp_path, make_sticker) == 0
+
+
+def test_completed_job_stores_confirmed_goods(con, tmp_path):
+    goods = {'title': '등신대 피카츄 인형 스마일', 'url': 'https://www.apppokemon.com/info/20210319/list.pdf',
+             'source': '포켓몬 공식 상품 목록', 'barcode': '04521329188485', 'confirmed_by_user': True,
+             'match_method': 'manual', 'confirmed_at': 1800000000}
+    job_id, user = queue_job(con, goods=goods)
+    assert ml_worker.run_pending(con, 'w', tmp_path, lambda *args: {'engine': 'sam2-gaussian'}) == 1
+    sticker = con.execute('SELECT metadata FROM stickers WHERE id = %s', (job_id.hex,)).fetchone()
+    assert sticker['metadata'] == {'engine': 'sam2-gaussian', 'goods': goods}
+    linked = con.execute('SELECT * FROM sticker_goods WHERE sticker_id = %s', (job_id.hex,)).fetchone()
+    assert (linked['user_id'], linked['gtin'], linked['match_method'], linked['product_id'], linked['snapshot']) == (
+        user, '04521329188485', 'manual', None, goods)
+
+
+def test_raw_or_empty_goods_are_not_linked(con, tmp_path):
+    raw, _ = queue_job(con, goods={'goods_search_id': 'abc'})
+    empty, _ = queue_job(con)
+    assert ml_worker.run_pending(con, 'w', tmp_path, lambda *args: {}) == 2
+    assert con.execute('SELECT count(*) AS n FROM sticker_goods').fetchone()['n'] == 0
+    for job_id in (raw, empty):
+        assert 'goods' not in con.execute('SELECT metadata FROM stickers WHERE id = %s', (job_id.hex,)).fetchone()['metadata']
 
 
 @pytest.mark.parametrize('error, message', [

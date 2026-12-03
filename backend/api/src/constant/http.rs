@@ -23,12 +23,15 @@ impl SecurityHeaderValue {
     }
 }
 
-/// Path prefixes whose responses get `Cache-Control: no-store`.
-pub const UNCACHED_PATH_PREFIXES: [&str; 3] = ["/api/nearby/", "/api/admin/", "/api/collectors/"];
+/// Path prefixes whose responses get `Cache-Control: no-store` (accounts,
+/// goods and the catalog as in the Python API too).
+pub const UNCACHED_PATH_PREFIXES: [&str; 6] = [
+    "/api/nearby/", "/api/admin/", "/api/collectors/", "/auth/", "/api/goods/", "/api/presentation/",
+];
 
 /// Path prefixes whose responses also get `Pragma: no-cache` (the Python
-/// radar and collectors responses carried it).
-pub const PRAGMA_PATH_PREFIXES: [&str; 2] = ["/api/nearby/", "/api/collectors/"];
+/// radar, collectors and social login responses carried it).
+pub const PRAGMA_PATH_PREFIXES: [&str; 3] = ["/api/nearby/", "/api/collectors/", "/auth/"];
 
 /// The long-poll that must not wait for the member's other requests.
 pub const UNSERIALIZED_PATH: &str = "/api/nearby/watch";

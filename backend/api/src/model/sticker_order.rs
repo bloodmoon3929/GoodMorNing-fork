@@ -3,7 +3,8 @@ use serde_json::{Map, Value, json};
 use crate::constant::{BackgroundMode, StickerEngine, StoredField};
 
 /// A checked `POST /api/stickers` request: what the worker needs to make the
-/// sticker. Goods fields are kept as sent; stage 4 resolves them.
+/// sticker. The goods start as the sent fields and are replaced by the
+/// confirmed goods (empty when none) before the job is queued.
 #[derive(Clone, Debug)]
 pub struct StickerOrder {
     stickerName: String,
@@ -31,6 +32,11 @@ impl StickerOrder {
 
     pub fn getGoodsSelection(&self) -> &Map<String, Value> {
         &self.goodsSelection
+    }
+
+    /// The goods the collector confirmed, stored for the worker.
+    pub fn confirmGoods(&mut self, confirmedGoods: Map<String, Value>) {
+        self.goodsSelection = confirmedGoods;
     }
 
     /// The `ml_jobs.input` document the worker reads.

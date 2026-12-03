@@ -63,6 +63,15 @@ impl<'config> FileStore<'config> {
         tokio::fs::write(folder.join(fileId), fileBytes).await
     }
 
+    /// Removes a notebook file; a missing file is fine.
+    pub async fn removeNotebookFile(&self, fileId: &str) -> std::io::Result<()> {
+        let filePath = self.dataDirectory.join(StorageFolder::NotebookFiles.getText()).join(fileId);
+        match tokio::fs::remove_file(filePath).await {
+            Err(failure) if failure.kind() != ErrorKind::NotFound => Err(failure),
+            _ => Ok(()),
+        }
+    }
+
     pub async fn readNotebookFile(&self, fileId: &str) -> std::io::Result<Option<Vec<u8>>> {
         readOptionalFile(&self.dataDirectory.join(StorageFolder::NotebookFiles.getText()).join(fileId)).await
     }

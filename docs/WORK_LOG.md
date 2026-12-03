@@ -520,3 +520,20 @@ Rust API는 아직 운영에 연결하지 않았습니다(포트 8790·별도 DB
 - 빌드 경고 0, `check_rust_style.py` 통과, 민감정보 검사 0건
 
 앱 화면에서의 확인, 여러 API 프로세스를 함께 띄운 확인, 실제 소셜 로그인 회원으로의 확인(회원은 테스트에서 DB에 직접 넣음)은 하지 않았습니다. `presence` 표 사용은 `docs/PRIVACY.md`를 고친 뒤 운영에 적용합니다. Rust API는 아직 운영에 연결하지 않았습니다.
+
+## 2026-12-04 Rust 백엔드 4단계: 소셜 로그인·탈퇴·상품
+
+**바꾼 것(`backend/api`, `backend/server/ml_worker.py`):**
+- 소셜 로그인(Google·카카오·네이버): `/auth/providers`, `/auth/legal`, `/auth/{p}/start|complete`, `/auth/register`, `/auth/register/cancel`. Python과 같은 흐름(해시만 저장, 10분·1회·클라이언트당 30개, 콜백 출처 확인, 가입 티켓 메모리 600초). 방문자 승격 시 자료 유지와 옛 방문자 토큰 차단
+- 계정: `/auth/me` 회원 정보 전체, `/auth/profile`(NFKC 닉네임, 동의, 256×256 JPEG 아바타), `/auth/avatar`, `/auth/logout`(세션 폐기·레이더 종료), `/auth/delete`(확인 문구, 작업 중 409, 파일·행 삭제, 제공자 연결 해제, 200/202). 1분마다 계정 정리(만료 행·백업 7일·미완료 탈퇴 재시도)
+- 상품: 바코드 검사·조회 순서(내 연결 → 확인된 상품 → 기본 목록 → 검색 서비스, UPCitemdb 답 1일 기억), 사진 검색(서버 2개·회원 1개, 백그라운드), 상품 연결 규칙(`PUT /api/goods/assets/{id}/product`, 스티커 등록 시 확정해 작업에 저장), `/api/assets`에 내 연결 표시
+- 상품 관리 API(`/api/admin/catalog/{access,list,save,retire}`, 버전 충돌·바코드 중복·링크 허용 목록·이력), 공개 목록 `/api/presentation/catalog`, CLI `grant-catalog-admin`. 원격 SQL 콘솔·승인 경로는 옮기지 않고 410
+- 마이그레이션 `0003_accounts_goods.sql`(링크 순서, 회원당 진행 검색 1개, 탈퇴 대기·상품 색인). 워커는 완료 시 `metadata.goods`와 `sticker_goods`를 씀
+
+**확인한 것:**
+- Rust 단위 테스트 56개(신규: 바코드·확인 숫자, 상품 링크 허용 목록, 사진 주소, 닉네임, 아바타 변환, 제공자 설정·인가 주소·토큰/프로필 응답, 가입 티켓·제공자 토큰, 검색 사진 자르기, 기본 목록 읽기, LIKE 이스케이프)
+- 실제 PostgreSQL 통합 테스트 32개(기존 18 + 신규 14). 가짜 OAuth 제공자·가짜 검색 서비스(127.0.0.1)로 기존 회원 로그인·재사용 400·출처 400, 신규 가입·동의 422·아바타, 방문자 승격과 옛 토큰 401, 30회 제한 429, 프로필·로그아웃, 탈퇴(작업 중 409·파일 삭제·연결 해제), 정리 작업, 바코드 조회 순서·외부 조회 기억, 사진 검색 수명·후보 연결, 연결 규칙 문구, 스티커 등록 시 상품 확정과 완료 후 표시, 상품 관리 저장·충돌·삭제·공개 목록, 410
+- 워커 pytest 11개(신규 2: 확정 상품 저장, 옛 형식·빈 상품 무시), 빌드 경고 0, `check_rust_style.py`·`check_secrets.py` 통과
+- 바이너리 스모크: `migrate`, `grant-catalog-admin`, 서버 시작 후 `/auth/providers`·`/api/presentation/catalog`·설정 없는 로그인 503
+
+**확인하지 않은 것:** 실제 Google·카카오·네이버 로그인과 연결 해제, 실제 검색 서비스(UPCitemdb·사진 검색), 실제 워커(SAM 2.1)로 상품이 붙은 스티커 완료, 앱·관리 화면에서의 확인. Python의 탈퇴 기록 파일(백업 복원 대비)은 옮기지 않았습니다. Rust API는 아직 운영에 연결하지 않았습니다.

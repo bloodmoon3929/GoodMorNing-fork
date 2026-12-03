@@ -119,6 +119,9 @@ pub enum EnvironmentName {
     MigrationsDirectory,
     SampleImagesDirectory,
     MlWorkerUrl,
+    SearchServiceUrl,
+    DocsDirectory,
+    SeedProducts,
 }
 
 impl EnvironmentName {
@@ -131,6 +134,9 @@ impl EnvironmentName {
             EnvironmentName::MigrationsDirectory => "GOODMORNING_MIGRATIONS",
             EnvironmentName::SampleImagesDirectory => "GOODMORNING_SAMPLE_IMAGES",
             EnvironmentName::MlWorkerUrl => "GOODMORNING_ML_WORKER_URL",
+            EnvironmentName::SearchServiceUrl => "GOODMORNING_SEARCH_SERVICE_URL",
+            EnvironmentName::DocsDirectory => "GOODMORNING_DOCS",
+            EnvironmentName::SeedProducts => "GOODMORNING_SEED_PRODUCTS",
         }
     }
 }
@@ -144,6 +150,9 @@ pub enum DefaultSetting {
     AccessKeyFile,
     SampleImagesDirectory,
     MlWorkerUrl,
+    SearchServiceUrl,
+    DocsDirectory,
+    SeedProducts,
 }
 
 impl DefaultSetting {
@@ -156,6 +165,9 @@ impl DefaultSetting {
             DefaultSetting::AccessKeyFile => "access.key",
             DefaultSetting::SampleImagesDirectory => "frontend/assets/samples",
             DefaultSetting::MlWorkerUrl => "http://127.0.0.1:8789",
+            DefaultSetting::SearchServiceUrl => "http://127.0.0.1:8788",
+            DefaultSetting::DocsDirectory => "docs",
+            DefaultSetting::SeedProducts => "backend/server/goods/barcode_products.json",
         }
     }
 }

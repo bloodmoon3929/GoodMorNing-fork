@@ -4,9 +4,11 @@ mod asset_controller;
 mod attachment_controller;
 mod auth_controller;
 pub mod caller;
+mod catalog_controller;
 mod collector_controller;
 mod file_response;
 mod friend_controller;
+mod goods_controller;
 mod health_controller;
 mod nearby_controller;
 mod notebook_controller;
@@ -22,7 +24,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware::from_fn_with_state;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderValue, Method};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post, put};
 use tower_http::cors::CorsLayer;
 
 use crate::state::AppState;
@@ -33,17 +35,61 @@ pub fn buildRouter(appState: AppState) -> Router {
     let corsLayer = buildCorsLayer(&appState);
     Router::new()
         .route("/api/health", get(health_controller::reportHealth))
-        .route("/auth/guest", post(auth_controller::createVisitor))
-        .route("/auth/me", get(auth_controller::describeCurrentCaller))
         .route("/api/notebook/books", get(notebook_controller::listBooks).post(notebook_controller::createBook))
         .route("/api/notebook/pages", get(notebook_controller::listPageKeys).post(notebook_controller::appendPage))
         .route("/api/notebook/pages/{pageKey}", get(notebook_controller::readPage).put(notebook_controller::savePage))
+        .merge(buildAccountRoutes())
         .merge(buildStudioRoutes())
+        .merge(buildGoodsRoutes())
         .merge(buildCollectorRoutes())
         .merge(buildNearbyRoutes())
         .layer(from_fn_with_state(appState.clone(), request_guard::guardRequest))
         .layer(corsLayer)
         .with_state(appState)
+}
+
+/// Accounts: `/auth/me`, social login and signup, profile, withdrawal.
+fn buildAccountRoutes() -> Router<AppState> {
+    Router::new()
+        .route("/auth/guest", post(auth_controller::createVisitor))
+        .route("/auth/me", get(auth_controller::describeCurrentCaller))
+        .route("/auth/providers", get(auth_controller::listProviders))
+        .route("/auth/legal", get(auth_controller::readLegalNotice))
+        .route("/auth/{provider}/start", post(auth_controller::startLogin))
+        .route("/auth/{provider}/complete", post(auth_controller::completeLogin))
+        .route("/auth/register", post(auth_controller::registerMember))
+        .route("/auth/register/cancel", post(auth_controller::cancelSignup))
+        .route("/auth/profile", post(auth_controller::saveProfile))
+        .route("/auth/avatar", get(auth_controller::serveAvatar))
+        .route("/auth/logout", post(auth_controller::logout))
+        .route("/auth/delete", post(auth_controller::deleteAccount))
+        .layer(DefaultBodyLimit::disable())
+}
+
+/// Barcodes, photo searches and the goods linked to a sticker.
+fn buildGoodsRoutes() -> Router<AppState> {
+    Router::new()
+        .route("/api/goods/barcodes/{code}", get(goods_controller::lookupBarcode))
+        .route("/api/goods/searches/{searchId}", get(goods_controller::readSearch))
+        .route("/api/goods/assets/{stickerId}/product", put(goods_controller::changeStickerGoods))
+        .merge(buildCatalogRoutes())
+}
+
+/// The catalog management page, the presentation list, and the Python
+/// admin console paths answered with 410.
+fn buildCatalogRoutes() -> Router<AppState> {
+    Router::new()
+        .route("/api/presentation/catalog", get(catalog_controller::presentCatalog))
+        .route("/api/admin/catalog/access", post(catalog_controller::describeAccess))
+        .route("/api/admin/catalog/list", post(catalog_controller::listProducts))
+        .route("/api/admin/catalog/save", post(catalog_controller::saveProduct))
+        .route("/api/admin/catalog/retire", post(catalog_controller::retireProduct))
+        .route("/api/admin/catalog/enroll", any(catalog_controller::refuseRemovedAdmin))
+        .route("/api/admin/catalog-enrollment/{*rest}", any(catalog_controller::refuseRemovedAdmin))
+        .route("/api/admin/remote/{*rest}", any(catalog_controller::refuseRemovedAdmin))
+        .route("/api/admin/approvals/{*rest}", any(catalog_controller::refuseRemovedAdmin))
+        .route("/api/admin/summary", any(catalog_controller::refuseRemovedAdmin))
+        .route("/api/admin/query", any(catalog_controller::refuseRemovedAdmin))
 }
 
 /// Treasure box, files and AI routes. Uploads stream through
@@ -67,6 +113,7 @@ fn buildUploadRoutes() -> Router<AppState> {
         .route("/api/stickers/preview", post(sticker_controller::previewSticker))
         .route("/api/photos", post(sticker_controller::addPhoto))
         .route("/api/notebook/files", post(attachment_controller::uploadAttachment))
+        .route("/api/goods/searches", post(goods_controller::startSearch))
         .layer(DefaultBodyLimit::disable())
 }
 

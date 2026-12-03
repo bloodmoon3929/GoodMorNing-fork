@@ -8,9 +8,12 @@ use uuid::Uuid;
 use crate::constant::{AssetKind, OwnershipOrigin, StickerEngine, StoredField};
 use crate::model::Asset;
 
-type AssetRow = (String, String, String, String, DateTime<Utc>, Value, Option<DateTime<Utc>>);
+type AssetRow = (String, String, String, String, DateTime<Utc>, Value, Option<DateTime<Utc>>, Option<Value>);
 
-const ASSET_COLUMNS: &str = "s.id, s.name, s.kind, s.engine, s.created_at, s.metadata, o.trashed_at";
+const ASSET_COLUMNS: &str = "s.id, s.name, s.kind, s.engine, s.created_at, s.metadata, o.trashed_at, g.snapshot";
+
+/// The caller's own goods for each sticker (`$1` is always the caller).
+const GOODS_JOIN: &str = "LEFT JOIN sticker_goods g ON g.sticker_id = s.id AND g.user_id = $1";
 
 pub struct AssetRepository<'pool> {
     databasePool: &'pool PgPool,
@@ -26,7 +29,7 @@ impl<'pool> AssetRepository<'pool> {
     pub async fn listVisibleAssets(&self, ownerId: Uuid, includeTrashed: bool) -> Result<Vec<Asset>, sqlx::Error> {
         let rows: Vec<AssetRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {ASSET_COLUMNS} FROM stickers s
-             LEFT JOIN sticker_ownership o ON o.sticker_id = s.id AND o.user_id = $1
+             LEFT JOIN sticker_ownership o ON o.sticker_id = s.id AND o.user_id = $1 {GOODS_JOIN}
              WHERE (o.user_id IS NOT NULL AND ($2 OR o.trashed_at IS NULL)) OR s.engine = $3
              ORDER BY s.created_at DESC, s.id"
         )))
@@ -42,7 +45,7 @@ impl<'pool> AssetRepository<'pool> {
     pub async fn listTrashedAssets(&self, ownerId: Uuid) -> Result<Vec<Asset>, sqlx::Error> {
         let rows: Vec<AssetRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {ASSET_COLUMNS} FROM stickers s
-             JOIN sticker_ownership o ON o.sticker_id = s.id AND o.user_id = $1
+             JOIN sticker_ownership o ON o.sticker_id = s.id AND o.user_id = $1 {GOODS_JOIN}
              WHERE o.trashed_at IS NOT NULL ORDER BY o.trashed_at DESC, s.id"
         )))
         .bind(ownerId)
@@ -55,7 +58,7 @@ impl<'pool> AssetRepository<'pool> {
     pub async fn findAccessibleAsset(&self, ownerId: Uuid, assetId: &str) -> Result<Option<Asset>, sqlx::Error> {
         let row: Option<AssetRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {ASSET_COLUMNS} FROM stickers s
-             LEFT JOIN sticker_ownership o ON o.sticker_id = s.id AND o.user_id = $1
+             LEFT JOIN sticker_ownership o ON o.sticker_id = s.id AND o.user_id = $1 {GOODS_JOIN}
              WHERE s.id = $2 AND (o.user_id IS NOT NULL OR s.engine = $3)"
         )))
         .bind(ownerId)
@@ -112,8 +115,9 @@ impl<'pool> AssetRepository<'pool> {
     }
 }
 
-fn convertAssetRow((assetId, assetName, assetKind, engineName, createdAt, assetMetadata, trashedAt): AssetRow) -> Asset {
+fn convertAssetRow((assetId, assetName, assetKind, engineName, createdAt, assetMetadata, trashedAt, linkedGoods): AssetRow) -> Asset {
     let mut asset = Asset::new(assetId, assetName, assetKind, engineName, createdAt, assetMetadata);
     asset.markTrashed(trashedAt);
+    asset.showLinkedGoods(linkedGoods);
     asset
 }

@@ -7,6 +7,7 @@ edition = "2024"
 axum = { version = "0.8", features = ["multipart"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.45", features = ["serde"] }
+getrandom = "0.4.3"
 hex = "0.4.3"
 hmac = "0.13.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
@@ -17,6 +18,9 @@ sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tower-http = { version = "0.7.1", features = ["cors"] }
+unicode-normalization = "0.1.26"
+unicode-properties = "0.1.5"
+url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 
 [dev-dependencies]

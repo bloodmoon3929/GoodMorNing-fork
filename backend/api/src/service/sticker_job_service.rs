@@ -12,9 +12,10 @@ use crate::constant::{
     ResponseField, StickerEngine, StoredField,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::model::{StickerOrder, UploadForm, User};
+use crate::model::{GoodsChoice, StickerOrder, UploadForm, User};
 use crate::repository::{FileStore, JobRepository, MlWorkerClient, PreviewOutcome};
 use crate::service::asset_presenter::presentJob;
+use crate::service::goods_selection::resolveGoodsChoice;
 use crate::service::upload_processing::convertToNormalizedPng;
 use crate::state::AppState;
 
@@ -37,21 +38,30 @@ impl<'state> StickerJobService<'state> {
         Self { appState, ownerId: caller.getUserId() }
     }
 
-    /// Checks the request, stores `source.png` and queues the job: `{id, state}`.
+    /// Checks the request, resolves the goods, stores `source.png` and
+    /// queues the job: `{id, state}`.
     pub async fn enqueueSticker(&self, uploadForm: &UploadForm) -> ApiResult<Value> {
-        let stickerOrder = readStickerOrder(uploadForm)?;
+        let mut stickerOrder = readStickerOrder(uploadForm)?;
         if self.jobs().countQueuedJobs().await? >= Limit::QueuedJobs.getValue() {
             return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, ErrorMessage::StickerQueueFull));
         }
         let photoBytes = uploadForm.getUploadedFile().ok_or(ApiError::rejectInput(ErrorMessage::PhotoRequired))?;
         let sourcePng = convertToNormalizedPng(photoBytes.to_vec(), true, StatusCode::BAD_REQUEST).await?;
+        let resolvedGoods = resolveGoodsChoice(self.appState, self.ownerId, &GoodsChoice::readUploadForm(uploadForm)).await?;
+        stickerOrder.confirmGoods(resolvedGoods.map(|goods| goods.getSnapshot().clone()).unwrap_or_default());
+        let assetId = self.storeSource(&stickerOrder, &sourcePng).await?;
+        Ok(json!({ ResponseField::Identifier.getText(): assetId, ResponseField::State.getText(): JobState::Queued.getText() }))
+    }
+
+    /// Writes `source.png` and queues the job; returns the asset id.
+    async fn storeSource(&self, stickerOrder: &StickerOrder, sourcePng: &[u8]) -> ApiResult<String> {
         let jobId = Uuid::new_v4();
         let assetId = jobId.simple().to_string();
         let fileStore = FileStore::new(self.appState.getAppConfig().getDataDirectory());
-        fileStore.writeAssetFile(&assetId, AssetFile::SourceImage, &sourcePng).await?;
+        fileStore.writeAssetFile(&assetId, AssetFile::SourceImage, sourcePng).await?;
         let jobInput = stickerOrder.describeJobInput(&assetId, &FileStore::describeAssetFile(&assetId, AssetFile::SourceImage));
         self.jobs().enqueueStickerJob(self.ownerId, jobId, &jobInput).await?;
-        Ok(json!({ ResponseField::Identifier.getText(): assetId, ResponseField::State.getText(): JobState::Queued.getText() }))
+        Ok(assetId)
     }
 
     /// The caller's latest 30 jobs, newest first.
@@ -128,16 +138,20 @@ fn readGoodsSelection(uploadForm: &UploadForm) -> ApiResult<Map<String, Value>> 
 
 /// `[x0, y0, x1, y1]` in 0..1 with each side at least 0.02.
 fn parseCropBox(boxText: Option<&str>, defaultBox: [f64; 4]) -> ApiResult<[f64; 4]> {
-    let invalidBox = ApiError::rejectInput(ErrorMessage::StickerBoxInvalid);
+    parseBoxCorners(boxText, defaultBox).ok_or(ApiError::rejectInput(ErrorMessage::StickerBoxInvalid))
+}
+
+/// The crop box rule shared with photo searches: `None` when invalid.
+pub fn parseBoxCorners(boxText: Option<&str>, defaultBox: [f64; 4]) -> Option<[f64; 4]> {
     let boxText = match boxText {
         Some(boxText) => boxText,
-        None => return Ok(defaultBox),
+        None => return Some(defaultBox),
     };
-    let parsedBox: Vec<Value> = serde_json::from_str(boxText).map_err(|_| invalidBox)?;
+    let parsedBox: Vec<Value> = serde_json::from_str(boxText).ok()?;
     let corners: Vec<f64> = parsedBox.iter().filter_map(Value::as_f64).filter(|corner| (0.0..=1.0).contains(corner)).collect();
-    let cropBox: [f64; 4] = corners.try_into().map_err(|_| ApiError::rejectInput(ErrorMessage::StickerBoxInvalid))?;
+    let cropBox: [f64; 4] = corners.try_into().ok()?;
     let wideEnough = cropBox[2] - cropBox[0] >= MINIMUM_BOX_SIDE && cropBox[3] - cropBox[1] >= MINIMUM_BOX_SIDE;
-    wideEnough.then_some(cropBox).ok_or(ApiError::rejectInput(ErrorMessage::StickerBoxInvalid))
+    wideEnough.then_some(cropBox)
 }
 
 #[cfg(test)]

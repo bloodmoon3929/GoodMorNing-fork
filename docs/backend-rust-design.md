@@ -114,7 +114,7 @@ GoodMorNing/
 | 1 | 새 스키마, Rust 뼈대(설정·오류·인증 토큰 확인·상태·다이어리·금고), DB 통합 테스트, CI | 완료 |
 | 2 | 보물함·휴지통·파일, AI 작업 큐와 Python 워커, 사진 업로드 | 완료 |
 | 3 | 교류(공개·방명록·방문·친구·대화), 레이더(presence), 공통 요청 규칙(Origin 검사·보안 헤더·회원 요청 직렬화) | 완료 |
-| 4 | 소셜 로그인·프로필·탈퇴, 상품·바코드·검색 연동 | 예정 |
+| 4 | 소셜 로그인·프로필·탈퇴, 상품·바코드·검색 연동, 상품 관리 화면 API | 완료 |
 | 5 | 기존 DB → 새 DB 이전 도구(행 수·지문 검증), 백업 후 전환, Python API 종료 | 예정 |
 
 3단계 메모:
@@ -122,6 +122,16 @@ GoodMorNing/
 - 공개는 회원마다 한 다이어리의 한 장만 유지합니다. 장을 공개하면 그 다이어리의 `diary_shares`가 친구·레이더 공개(`to_friends`, `on_radar`)가 되고, 다른 다이어리의 공개는 내려갑니다(`on_browse`는 그대로). 스냅숏은 Python `snapshot()`과 같은 규칙으로 만들고 새 `revision`을 붙입니다.
 - 방명록·방문은 다이어리 단위입니다. 방문 목록은 수집가별 최근 방문 한 줄로 보여 줍니다.
 - 레이더 watch의 revision 키는 `data/access.key`에서 HMAC으로 유도해, API 프로세스가 여러 개여도 같은 값이 나옵니다.
+
+4단계 메모:
+- 소셜 로그인은 Python과 같은 흐름입니다. 설정은 `data/auth.local.json`(`GOOGLE_`·`KAKAO_`·`NAVER_LOGIN_` + `CLIENT_ID`·`CLIENT_SECRET`·`CALLBACK_URL`)이고 같은 이름의 환경변수가 우선합니다. `oauth_attempts`에는 해시만 저장하고(10분, 한 번만, 클라이언트별 30개), 가입 티켓(600초, 최대 2048개)과 탈퇴 때 연결 해제용 제공자 토큰(최대 600초)은 메모리에만 둡니다. 비밀값은 로그·응답에 나오지 않습니다.
+- 방문자 승격(`keep_guest`)은 그 방문자 `users` 행을 회원으로 바꿔 자료를 그대로 두고, 옛 방문자 토큰은 `retired_visitors`(31일)로 막습니다.
+- 탈퇴: 진행 중인 스티커 작업·상품 검색이 있으면 409. 즉시 접속 차단(`deleting`, 세션 삭제, 레이더 종료) 뒤 혼자 가진 스티커 폴더·작업 폴더·첨부 파일을 지우고 `users` 행을 지웁니다(나머지는 외래키 CASCADE). 지우지 못하면 202이고, 1분마다 도는 계정 정리 작업이 다시 시도합니다(만료된 시도·세션·차단 행, `data/backups`의 7일 지난 파일도 정리).
+- 상품: 바코드 조회 순서는 내가 연결한 굿즈(`sticker_goods`) → 확인된 상품(`products`·`product_barcodes`) → 기본 목록(`barcode_products.json`, 시작할 때 읽음) → 검색 서비스(`/barcode`, UPCitemdb 답은 1일 동안 `goods_searches`에 기억). 사진 검색은 서버 전체 2개·회원당 1개(DB 고유 색인)이고 결과는 검색 서비스 `/search`가 300초 안에 줍니다.
+- 상품 선택(직접 링크·바코드·검색 후보)은 스티커를 대기열에 넣을 때 확정해 `ml_jobs.input.goods`에 넣고, 워커가 완료하면서 `stickers.metadata.goods`와 `sticker_goods`를 씁니다. `/api/assets`의 `metadata.goods`는 **보는 사람의** `sticker_goods`에서 채웁니다(같은 스티커를 가진 다른 회원의 연결은 보이지 않음).
+- 상품 관리자는 `catalog_admins` 표입니다. PC에서 `goodmorning-api grant-catalog-admin <회원 public_id>`로 추가합니다. Python의 등록 코드 승인(`/api/admin/catalog/enroll`, `/api/admin/catalog-enrollment/*`)은 옮기지 않았습니다.
+- **관리 콘솔 결정:** 원격 읽기 전용 SQL 콘솔과 승인 흐름(`/api/admin/remote/*`, `/api/admin/approvals/*`, `/api/admin/summary`, `/api/admin/query`)은 옮기지 않고 410 `이 관리 기능은 서버 PC의 DB 도구를 사용해 주세요.`로 답합니다. DB 조회는 서버 PC의 DB 도구로 합니다.
+- Python의 탈퇴 기록 파일(`data/privacy-erasure`, DB 백업을 복원해도 탈퇴 회원이 되살아나지 않게 하는 장치)은 아직 옮기지 않았습니다. 5단계 이전 도구와 함께 정합니다.
 
 전환 전까지는 운영 서버가 Python API입니다. Rust API는 다른 포트(8790)와 별도 DB(`goodmorning_v2`)에서 개발하고 검증합니다.
 

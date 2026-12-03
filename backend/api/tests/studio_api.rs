@@ -340,7 +340,9 @@ async fn stickerJobsAreQueuedListedAndRecovered() {
     assert!(server.dataPath().join(format!("assets/{jobId}/source.png")).is_file());
     let (input,): (Value,) = sqlx::query_as("SELECT input FROM ml_jobs").fetch_one(server.pool()).await.unwrap();
     assert_eq!((input["asset_id"].as_str(), input["background"].as_str()), (Some(jobId.as_str()), Some("auto")));
-    assert_eq!((input["box"].clone(), input["goods"].clone()), (json!([0.1, 0.1, 0.9, 0.9]), json!({"goods_manual_title": "키링"})));
+    // Since stage 4 the goods are resolved when queued: a title without a
+    // link, barcode or search candidate links nothing.
+    assert_eq!((input["box"].clone(), input["goods"].clone()), (json!([0.1, 0.1, 0.9, 0.9]), json!({})));
 
     let jobs = server.send("GET", "/api/jobs", Some(&token), None).await.json();
     assert_eq!(jobs.as_array().unwrap().len(), 1);

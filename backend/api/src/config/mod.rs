@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::constant::{DefaultSetting, EnvironmentName};
+use crate::constant::{DefaultSetting, EnvironmentName, ProviderEndpoint, SocialProvider};
 
 #[derive(Clone, Debug)]
 pub struct AppConfig {
@@ -15,19 +15,30 @@ pub struct AppConfig {
     accessKey: String,
     sampleImagesDirectory: PathBuf,
     mlWorkerUrl: String,
+    searchServiceUrl: String,
+    docsDirectory: PathBuf,
+    seedProductsPath: PathBuf,
+    /// Set by tests: every provider endpoint becomes `<base>/<provider>/<step>`.
+    providerEndpointBase: Option<String>,
+    /// Whether `GOOGLE_CLIENT_ID`-style variables override `auth.local.json`.
+    readsProviderEnvironment: bool,
 }
 
 impl AppConfig {
     pub fn new(databaseUrl: String, dataDirectory: PathBuf, accessKey: String) -> Self {
         Self {
-            databaseUrl,
-            dataDirectory,
+            databaseUrl, dataDirectory,
             listenAddress: DefaultSetting::ListenAddress.getText().to_owned(),
             allowedOrigins: vec![DefaultSetting::FrontendOrigin.getText().to_owned()],
             migrationsDirectory: PathBuf::from(DefaultSetting::MigrationsDirectory.getText()),
             accessKey,
             sampleImagesDirectory: PathBuf::from(DefaultSetting::SampleImagesDirectory.getText()),
             mlWorkerUrl: DefaultSetting::MlWorkerUrl.getText().to_owned(),
+            searchServiceUrl: DefaultSetting::SearchServiceUrl.getText().to_owned(),
+            docsDirectory: PathBuf::from(DefaultSetting::DocsDirectory.getText()),
+            seedProductsPath: PathBuf::from(DefaultSetting::SeedProducts.getText()),
+            providerEndpointBase: None,
+            readsProviderEnvironment: false,
         }
     }
 
@@ -40,6 +51,7 @@ impl AppConfig {
         let accessKey = readAccessKey(&dataDirectory)?;
         let mut config = Self::new(databaseUrl, dataDirectory, accessKey);
         config.applyOptionalVariables();
+        config.readsProviderEnvironment = true;
         Ok(config)
     }
 
@@ -63,6 +75,39 @@ impl AppConfig {
         if let Some(workerUrl) = readVariable(EnvironmentName::MlWorkerUrl) {
             self.pointMlWorkerAt(workerUrl);
         }
+        self.applyAccountVariables();
+    }
+
+    fn applyAccountVariables(&mut self) {
+        if let Some(searchUrl) = readVariable(EnvironmentName::SearchServiceUrl) {
+            self.pointSearchServiceAt(searchUrl);
+        }
+        if let Some(directory) = readVariable(EnvironmentName::DocsDirectory) {
+            self.pointDocsAt(PathBuf::from(directory));
+        }
+        if let Some(seedPath) = readVariable(EnvironmentName::SeedProducts) {
+            self.pointSeedProductsAt(PathBuf::from(seedPath));
+        }
+    }
+
+    /// The Python search service (`127.0.0.1:8788`), without a trailing slash.
+    pub fn pointSearchServiceAt(&mut self, searchServiceUrl: String) {
+        self.searchServiceUrl = searchServiceUrl.trim_end_matches('/').to_owned();
+    }
+
+    /// The folder with `TERMS.md` and `PRIVACY.md`.
+    pub fn pointDocsAt(&mut self, docsDirectory: PathBuf) {
+        self.docsDirectory = docsDirectory;
+    }
+
+    /// `barcode_products.json`, the goods every collector can find by barcode.
+    pub fn pointSeedProductsAt(&mut self, seedProductsPath: PathBuf) {
+        self.seedProductsPath = seedProductsPath;
+    }
+
+    /// Sends every social-login call to a stand-in provider (tests only).
+    pub fn pointProvidersAt(&mut self, providerEndpointBase: String) {
+        self.providerEndpointBase = Some(providerEndpointBase.trim_end_matches('/').to_owned());
     }
 
     /// Where the three sample sticker images are copied from at start-up.
@@ -109,6 +154,30 @@ impl AppConfig {
 
     pub fn getMlWorkerUrl(&self) -> &str {
         &self.mlWorkerUrl
+    }
+
+    pub fn getSearchServiceUrl(&self) -> &str {
+        &self.searchServiceUrl
+    }
+
+    pub fn getDocsDirectory(&self) -> &Path {
+        &self.docsDirectory
+    }
+
+    pub fn getSeedProductsPath(&self) -> &Path {
+        &self.seedProductsPath
+    }
+
+    pub fn readsProviderEnvironment(&self) -> bool {
+        self.readsProviderEnvironment
+    }
+
+    /// The address of one login step for `provider`.
+    pub fn getProviderEndpoint(&self, provider: SocialProvider, providerEndpoint: ProviderEndpoint) -> String {
+        match &self.providerEndpointBase {
+            Some(endpointBase) => format!("{endpointBase}/{}/{}", provider.getText(), providerEndpoint.getPathSegment()),
+            None => provider.getEndpoint(providerEndpoint).to_owned(),
+        }
     }
 
     pub fn isAllowedOrigin(&self, origin: &str) -> bool {

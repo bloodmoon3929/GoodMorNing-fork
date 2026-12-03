@@ -4,7 +4,7 @@
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::constant::{CallerKind, ErrorMessage, ResponseField, TokenPart};
+use crate::constant::{ErrorMessage, TokenPart};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{Member, User};
 use crate::repository::UserRepository;
@@ -84,15 +84,4 @@ impl<'state> AuthService<'state> {
 
 fn readBearerToken(authorizationHeader: Option<&str>) -> Option<&str> {
     authorizationHeader.and_then(|header| header.strip_prefix(TokenPart::BearerPrefix.getText()))
-}
-
-/// What `/auth/me` says about the caller.
-pub fn describeCaller(user: &User) -> serde_json::Value {
-    if user.getCallerKind() == CallerKind::Member {
-        return serde_json::json!({
-            ResponseField::Kind.getText(): CallerKind::Member.getText(),
-            ResponseField::ProfileReady.getText(): user.isProfileReady(),
-        });
-    }
-    serde_json::json!({ ResponseField::Kind.getText(): CallerKind::Visitor.getText() })
 }

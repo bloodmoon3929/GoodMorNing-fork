@@ -14,6 +14,14 @@ pub fn parseJsonBody<Body: DeserializeOwned>(rawBody: &[u8], invalidMessage: Err
     serde_json::from_slice(rawBody).map_err(|_| ApiError::rejectInput(invalidMessage))
 }
 
+/// A JSON body of at most `byteLimit` bytes (413 with `tooLargeMessage`),
+/// malformed bodies 422 `입력한 내용을 확인해 주세요.`.
+pub async fn readLimitedJson<Body: DeserializeOwned>(requestBody: axum::body::Body, byteLimit: usize, tooLargeMessage: ErrorMessage) -> ApiResult<Body> {
+    let bodyBytes = axum::body::to_bytes(requestBody, byteLimit).await
+        .map_err(|_| ApiError::reportTooLarge(tooLargeMessage))?;
+    parseJsonBody(&bodyBytes, ErrorMessage::InputInvalid)
+}
+
 /// A radar request body: at most 1 KiB (else 413), and parsed without ever
 /// echoing the sent values (a location) back (422).
 pub struct RadarBody {

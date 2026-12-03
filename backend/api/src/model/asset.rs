@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::constant::StickerEngine;
+use crate::constant::{StickerEngine, StoredField};
 
 /// One sticker or polaroid photo in a collector's treasure box, as seen by
 /// that collector (`trashedAt` is their own bin time).
@@ -52,6 +52,19 @@ impl Asset {
     /// Samples are shared with everyone and cannot be thrown away.
     pub fn isSample(&self) -> bool {
         self.engineName == StickerEngine::Sample.getText()
+    }
+
+    /// `metadata.goods` shows the viewer's own goods (`sticker_goods`) and
+    /// nothing when they linked none, so owners never see each other's.
+    pub fn showLinkedGoods(&mut self, linkedGoods: Option<Value>) {
+        let metadataFields = match self.assetMetadata.as_object_mut() {
+            Some(metadataFields) => metadataFields,
+            None => return,
+        };
+        metadataFields.remove(StoredField::Goods.getText());
+        if let Some(linkedGoods) = linkedGoods {
+            metadataFields.insert(StoredField::Goods.getText().to_owned(), linkedGoods);
+        }
     }
 
     pub fn markTrashed(&mut self, trashedAt: Option<DateTime<Utc>>) {
