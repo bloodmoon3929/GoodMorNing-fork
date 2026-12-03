@@ -479,3 +479,26 @@ Pages에서 공개 HTTPS API를 지정하는 구성과 브라우저별 시연 �
 
 Rust API는 아직 운영에 연결하지 않았습니다(포트 8790·별도 DB). 2~5단계는 설계서에 적었습니다.
 
+## 2026-12-04 Rust 백엔드 2단계: 보물함·파일·AI 작업 큐
+
+**Rust API(`backend/api`):**
+- 보물함: `GET /api/assets?include_deleted=`, `POST /api/assets/{id}/trash`(이름 확인, 샘플 403), `GET /api/trash`, `POST /api/trash/{id}/restore`
+- 파일: `GET /files/{id}/{file}` — 소유자(휴지통 포함)와 샘플만, 허용 파일 6종, 움직이는 폴라로이드는 `sticker.png` 요청에 GIF, `Cache-Control: private, no-store`
+- 다이어리 첨부: `POST /api/notebook/files`(16MB, GLB 헤더 확인, 그 밖은 PNG로 정규화, id는 sha256(소유자 id + NUL + 내용)), `GET /api/notebook/files/{id}`(내 파일만)
+- 사진: `POST /api/photos`(201). EXIF 회전, RGBA, 1600px 맞춤, 2,400만 화소·32px 규칙을 `image` 크레이트로 구현. GIF는 1600px·120프레임 이하로 `photo.gif`와 정지 `sticker.png`를 함께 저장
+- AI 작업 큐: `POST /api/stickers`(202)는 `data/assets/<id>/source.png`를 저장하고 `ml_jobs`에 넣은 뒤 `NOTIFY ml_jobs`. `GET /api/jobs`는 최근 30개. 서버 시작 시 `running`으로 남은 작업을 재시작 안내 문구와 함께 실패로 바꿈
+- 미리보기 `POST /api/stickers/preview`와 `/api/health`는 워커의 내부 HTTP를 호출(바쁨 429, 워커 문구 422 그대로, 워커 없음 503 / health는 200 유지)
+- 샘플 3개 시작 시 복사·등록, 휴지통 7일 뒤 자정(Asia/Seoul) 정리 작업
+- 업로드는 스트리밍으로 읽어 16MB 초과 시 JSON 413, 형식 오류도 JSON 422로 답함
+
+**Python AI 워커(`backend/server/ml_worker.py`, 신규):** `LISTEN ml_jobs`와 5초 폴링, `FOR UPDATE SKIP LOCKED`로 한 건씩 처리, 기존 `stickers.generate`·SAM 2.1·YOLO 깊이 재사용, 진행 문구 갱신, 완료 시 `stickers`·`sticker_ownership(created)` 저장, 실패 시 ValueError/RuntimeError 문구 또는 기본 문구. `127.0.0.1:8789`에서 `/health`, `/preview`(동시 1개). 기존 FastAPI 동작은 바꾸지 않았습니다.
+
+**검증:**
+- Rust 단위 테스트 26개(이미지 규칙, GLB 헤더, 파일 이름 허용 목록, 첨부 id, 휴지통 정리 시각, 상자 검사 포함)
+- 실제 PostgreSQL 통합 테스트 11개(기존 4 + 신규 7: 샘플 포함 목록·휴지통/복원·이름 불일치 422, 파일 접근 제어, 사진 규칙, 다이어리 첨부, 작업 등록·목록·대기열 가득·재시작 복구, 휴지통 정리, 가짜 워커로 health·미리보기 프록시)
+- 워커 pytest 9개(완료·실패 문구·잘못된 작업·SKIP LOCKED·NOTIFY 깨우기·미리보기 동시 1개·내부 HTTP). CI의 DB 검사 목록에 추가
+- 빌드 경고 0, `check_rust_style.py` 통과
+- 로컬 스모크: Rust 바이너리 시작(마이그레이션·샘플 복사) → 스티커 등록 → 워커 루프(가짜 생성 함수)가 처리 → `/api/jobs` 완료·`/api/assets`에 GLB 포함 확인
+
+실제 SAM 2.1·YOLO 모델로 워커를 돌린 확인과 앱 화면 확인은 아직 하지 않았습니다. 상품 연결(`goods_*` 필드 해석, `PUT /api/goods/assets/{id}/product`)은 4단계에서 합니다. Rust API는 아직 운영에 연결하지 않았습니다.
+

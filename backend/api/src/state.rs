@@ -1,4 +1,5 @@
-//! What every request handler shares: the database pool and the settings.
+//! What every request handler shares: the database pool, the settings and
+//! one HTTP client for the local AI worker.
 
 use std::sync::Arc;
 
@@ -10,11 +11,12 @@ use crate::config::AppConfig;
 pub struct AppState {
     databasePool: PgPool,
     appConfig: Arc<AppConfig>,
+    workerClient: reqwest::Client,
 }
 
 impl AppState {
     pub fn new(databasePool: PgPool, appConfig: AppConfig) -> Self {
-        Self { databasePool, appConfig: Arc::new(appConfig) }
+        Self { databasePool, appConfig: Arc::new(appConfig), workerClient: reqwest::Client::new() }
     }
 
     pub fn getDatabasePool(&self) -> &PgPool {
@@ -23,5 +25,9 @@ impl AppState {
 
     pub fn getAppConfig(&self) -> &AppConfig {
         &self.appConfig
+    }
+
+    pub fn getWorkerClient(&self) -> &reqwest::Client {
+        &self.workerClient
     }
 }

@@ -1,12 +1,11 @@
 use axum::Json;
-use serde_json::{Value, json};
+use axum::extract::State;
+use serde_json::Value;
 
-use crate::constant::{HealthValue, ResponseField};
+use crate::service::health_service;
+use crate::state::AppState;
 
-/// `GET /api/health` (AI worker status joins this in a later stage).
-pub async fn reportHealth() -> Json<Value> {
-    Json(json!({
-        ResponseField::Status.getText(): HealthValue::Healthy.getText(),
-        ResponseField::Engine.getText(): HealthValue::EngineName.getText(),
-    }))
+/// `GET /api/health`: always 200; AI worker fields join when it answers.
+pub async fn reportHealth(State(appState): State<AppState>) -> Json<Value> {
+    Json(health_service::reportHealth(&appState).await)
 }

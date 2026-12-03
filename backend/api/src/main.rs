@@ -5,6 +5,9 @@
 use goodmorning_api::buildRouter;
 use goodmorning_api::config::AppConfig;
 use goodmorning_api::database::{applyMigrations, connectDatabase};
+use goodmorning_api::service::studio_maintenance::{
+    prepareStorageFolders, recoverInterruptedJobs, runTrashPurgeLoop, seedSampleStickers,
+};
 use goodmorning_api::state::AppState;
 
 const MIGRATE_COMMAND: &str = "migrate";
@@ -18,7 +21,20 @@ async fn main() -> Result<(), String> {
         println!("migrations applied");
         return Ok(());
     }
-    serveRequests(AppState::new(databasePool, appConfig)).await
+    let appState = AppState::new(databasePool, appConfig);
+    prepareStudio(&appState).await?;
+    tokio::spawn(runTrashPurgeLoop(appState.clone()));
+    serveRequests(appState).await
+}
+
+/// Folders, the three samples, and jobs a previous run left `running`.
+async fn prepareStudio(appState: &AppState) -> Result<(), String> {
+    let describeFailure = |failure: goodmorning_api::error::ApiError| format!("{:?}", failure.getErrorMessage());
+    prepareStorageFolders(appState).await.map_err(describeFailure)?;
+    seedSampleStickers(appState).await.map_err(describeFailure)?;
+    let interruptedJobs = recoverInterruptedJobs(appState.getDatabasePool()).await.map_err(describeFailure)?;
+    println!("marked {interruptedJobs} interrupted sticker job(s) as failed");
+    Ok(())
 }
 
 async fn serveRequests(appState: AppState) -> Result<(), String> {

@@ -90,6 +90,7 @@ pub enum DefaultText {
     StickerFinish,
     SafeColor,
     SafeSize,
+    PhotoName,
 }
 
 impl DefaultText {
@@ -99,6 +100,7 @@ impl DefaultText {
             DefaultText::StickerFinish => "sticker",
             DefaultText::SafeColor => "mint",
             DefaultText::SafeSize => "large",
+            DefaultText::PhotoName => "나의 사진",
         }
     }
 }
@@ -115,6 +117,8 @@ pub enum EnvironmentName {
     ListenAddress,
     FrontendOrigins,
     MigrationsDirectory,
+    SampleImagesDirectory,
+    MlWorkerUrl,
 }
 
 impl EnvironmentName {
@@ -125,6 +129,8 @@ impl EnvironmentName {
             EnvironmentName::ListenAddress => "GOODMORNING_V2_LISTEN",
             EnvironmentName::FrontendOrigins => "GOODMORNING_FRONTEND_ORIGINS",
             EnvironmentName::MigrationsDirectory => "GOODMORNING_MIGRATIONS",
+            EnvironmentName::SampleImagesDirectory => "GOODMORNING_SAMPLE_IMAGES",
+            EnvironmentName::MlWorkerUrl => "GOODMORNING_ML_WORKER_URL",
         }
     }
 }
@@ -136,6 +142,8 @@ pub enum DefaultSetting {
     FrontendOrigin,
     MigrationsDirectory,
     AccessKeyFile,
+    SampleImagesDirectory,
+    MlWorkerUrl,
 }
 
 impl DefaultSetting {
@@ -146,6 +154,8 @@ impl DefaultSetting {
             DefaultSetting::FrontendOrigin => "https://niraaah.github.io",
             DefaultSetting::MigrationsDirectory => "backend/db/migrations",
             DefaultSetting::AccessKeyFile => "access.key",
+            DefaultSetting::SampleImagesDirectory => "frontend/assets/samples",
+            DefaultSetting::MlWorkerUrl => "http://127.0.0.1:8789",
         }
     }
 }
@@ -191,12 +201,19 @@ impl PolicyVersion {
 #[derive(Clone, Copy, Debug)]
 pub enum StickerEngine {
     Sample,
+    /// What the app expects to see for samples (`engine == 'sam3d-sample'`).
+    SampleShownToApp,
+    Photo,
+    Gaussian,
 }
 
 impl StickerEngine {
     pub const fn getText(self) -> &'static str {
         match self {
             StickerEngine::Sample => "sample",
+            StickerEngine::SampleShownToApp => "sam3d-sample",
+            StickerEngine::Photo => "photo",
+            StickerEngine::Gaussian => "sam2-gaussian",
         }
     }
 }
@@ -214,22 +231,61 @@ pub enum ResponseField {
     Status,
     Engine,
     Detail,
+    Name,
+    Created,
+    Metadata,
+    Thumbnail,
+    Model,
+    DeletedAt,
+    Trashed,
+    Restored,
+    State,
+    Progress,
+    Message,
+    AssetId,
+    PreviewPng,
+    FileType,
+    PhotoReady,
+    DepthReady,
+    WorkerReady,
+    Gpu,
 }
+
+/// Keys in the same order as the variants above.
+const RESPONSE_FIELD_TEXTS: [&str; 28] = [
+    "id", // Identifier
+    "title", // Title
+    "key", // Key
+    "saved", // Saved
+    "kind", // Kind
+    "profile_ready", // ProfileReady
+    "token", // Token
+    "status", // Status
+    "engine", // Engine
+    "detail", // Detail
+    "name", // Name
+    "created", // Created
+    "metadata", // Metadata
+    "thumbnail", // Thumbnail
+    "model", // Model
+    "deleted_at", // DeletedAt
+    "trashed", // Trashed
+    "restored", // Restored
+    "state", // State
+    "progress", // Progress
+    "message", // Message
+    "asset_id", // AssetId
+    "preview_png", // PreviewPng
+    "type", // FileType
+    "photo_ready", // PhotoReady
+    "depth_ready", // DepthReady
+    "worker_ready", // WorkerReady
+    "gpu", // Gpu
+];
 
 impl ResponseField {
     pub const fn getText(self) -> &'static str {
-        match self {
-            ResponseField::Identifier => "id",
-            ResponseField::Title => "title",
-            ResponseField::Key => "key",
-            ResponseField::Saved => "saved",
-            ResponseField::Kind => "kind",
-            ResponseField::ProfileReady => "profile_ready",
-            ResponseField::Token => "token",
-            ResponseField::Status => "status",
-            ResponseField::Engine => "engine",
-            ResponseField::Detail => "detail",
-        }
+        RESPONSE_FIELD_TEXTS[self as usize]
     }
 }
 

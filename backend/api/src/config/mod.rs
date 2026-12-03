@@ -13,6 +13,8 @@ pub struct AppConfig {
     allowedOrigins: Vec<String>,
     migrationsDirectory: PathBuf,
     accessKey: String,
+    sampleImagesDirectory: PathBuf,
+    mlWorkerUrl: String,
 }
 
 impl AppConfig {
@@ -24,6 +26,8 @@ impl AppConfig {
             allowedOrigins: vec![DefaultSetting::FrontendOrigin.getText().to_owned()],
             migrationsDirectory: PathBuf::from(DefaultSetting::MigrationsDirectory.getText()),
             accessKey,
+            sampleImagesDirectory: PathBuf::from(DefaultSetting::SampleImagesDirectory.getText()),
+            mlWorkerUrl: DefaultSetting::MlWorkerUrl.getText().to_owned(),
         }
     }
 
@@ -49,6 +53,26 @@ impl AppConfig {
         if let Some(directory) = readVariable(EnvironmentName::MigrationsDirectory) {
             self.migrationsDirectory = PathBuf::from(directory);
         }
+        self.applyStudioVariables();
+    }
+
+    fn applyStudioVariables(&mut self) {
+        if let Some(directory) = readVariable(EnvironmentName::SampleImagesDirectory) {
+            self.pointSampleImagesAt(PathBuf::from(directory));
+        }
+        if let Some(workerUrl) = readVariable(EnvironmentName::MlWorkerUrl) {
+            self.pointMlWorkerAt(workerUrl);
+        }
+    }
+
+    /// Where the three sample sticker images are copied from at start-up.
+    pub fn pointSampleImagesAt(&mut self, sampleImagesDirectory: PathBuf) {
+        self.sampleImagesDirectory = sampleImagesDirectory;
+    }
+
+    /// The local AI worker (`ml_worker.py`) base URL, without a trailing slash.
+    pub fn pointMlWorkerAt(&mut self, mlWorkerUrl: String) {
+        self.mlWorkerUrl = mlWorkerUrl.trim_end_matches('/').to_owned();
     }
 
     pub fn replaceAllowedOrigins(&mut self, origins: Vec<String>) {
@@ -77,6 +101,14 @@ impl AppConfig {
 
     pub fn getAccessKey(&self) -> &str {
         &self.accessKey
+    }
+
+    pub fn getSampleImagesDirectory(&self) -> &Path {
+        &self.sampleImagesDirectory
+    }
+
+    pub fn getMlWorkerUrl(&self) -> &str {
+        &self.mlWorkerUrl
     }
 
     pub fn isAllowedOrigin(&self, origin: &str) -> bool {

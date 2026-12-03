@@ -100,6 +100,10 @@ GoodMorNing/
 - 서버를 다시 켜면 `running` 상태로 남은 작업을 실패로 바꾸고 다시 시도하도록 안내합니다.
 - 미리보기(`/api/stickers/preview`)는 결과를 바로 돌려줘야 해서 큐를 쓰지 않습니다. 워커가 PC 안에서만 여는 HTTP(`127.0.0.1:8789/preview`, 동시 처리 1개)를 Rust가 호출합니다.
 - 상태 확인(GPU, 모델 준비 여부)도 같은 내부 주소의 `/health`에서 받아 `/api/health`에 합칩니다.
+- 워커 실행: `backend/`에서 `python -m server.ml_worker` (`GOODMORNING_V2_DATABASE_URL`, `GOODMORNING_DATA` 필요). Rust는 `GOODMORNING_ML_WORKER_URL`(기본 `http://127.0.0.1:8789`)로 워커를 찾습니다. 미리보기 요청은 정규화한 PNG 본문과 `X-Sticker-Box` 헤더(JSON 상자)로 보냅니다.
+- 워커가 꺼져 있으면 `/api/health`는 200으로 `worker_ready:false`, `photo_ready:false`, `depth_ready:false`를 돌려주고, 미리보기는 503 안내를 돌려줍니다.
+- 샘플 스티커 3개는 Rust가 시작할 때 `frontend/assets/samples`(`GOODMORNING_SAMPLE_IMAGES`)에서 `data/assets`로 복사하고 `engine='sample'`로 한 번만 넣습니다. 앱에는 기존과 같이 `engine:"sam3d-sample"`로 보입니다.
+- 휴지통: 한국 날짜 D에 버린 항목은 D+8일 00:00(Asia/Seoul)에 소유 행을 지우고, 더는 아무도 갖지 않은 스티커는 행과 `data/assets/<id>` 폴더까지 지웁니다. Rust 서버가 시작할 때와 매일 자정에 실행합니다.
 
 ## 8. 전환 단계
 
@@ -107,7 +111,7 @@ GoodMorNing/
 |---|---|---|
 | 0 | 폴더 정리(frontend/backend/db), 불필요 파일 삭제, SQL 한 곳 | 완료 |
 | 1 | 새 스키마, Rust 뼈대(설정·오류·인증 토큰 확인·상태·다이어리·금고), DB 통합 테스트, CI | 진행 |
-| 2 | 보물함·휴지통·파일, AI 작업 큐와 Python 워커, 사진 업로드 | 예정 |
+| 2 | 보물함·휴지통·파일, AI 작업 큐와 Python 워커, 사진 업로드 | 완료 |
 | 3 | 교류(공개·방명록·방문·친구·대화), 레이더(presence) | 예정 |
 | 4 | 소셜 로그인·프로필·탈퇴, 상품·바코드·검색 연동 | 예정 |
 | 5 | 기존 DB → 새 DB 이전 도구(행 수·지문 검증), 백업 후 전환, Python API 종료 | 예정 |

@@ -12,13 +12,15 @@ use crate::constant::{ErrorMessage, ResponseField};
 pub struct ApiError {
     statusCode: StatusCode,
     errorMessage: ErrorMessage,
+    /// A message the AI worker wrote, passed to the app unchanged.
+    forwardedDetail: Option<String>,
 }
 
 pub type ApiResult<Value> = Result<Value, ApiError>;
 
 impl ApiError {
     pub const fn new(statusCode: StatusCode, errorMessage: ErrorMessage) -> Self {
-        Self { statusCode, errorMessage }
+        Self { statusCode, errorMessage, forwardedDetail: None }
     }
 
     pub const fn rejectInput(errorMessage: ErrorMessage) -> Self {
@@ -31,6 +33,19 @@ impl ApiError {
 
     pub const fn reportConflict(errorMessage: ErrorMessage) -> Self {
         Self::new(StatusCode::CONFLICT, errorMessage)
+    }
+
+    pub const fn reportTooLarge(errorMessage: ErrorMessage) -> Self {
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, errorMessage)
+    }
+
+    pub const fn rejectUpload(errorMessage: ErrorMessage) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, errorMessage)
+    }
+
+    /// An error whose text came from the AI worker (already user-facing Korean).
+    pub fn forwardDetail(statusCode: StatusCode, forwardedDetail: String) -> Self {
+        Self { statusCode, errorMessage: ErrorMessage::InternalFailure, forwardedDetail: Some(forwardedDetail) }
     }
 
     pub const fn requireLogin() -> Self {
@@ -46,6 +61,13 @@ impl ApiError {
     }
 }
 
+impl From<std::io::Error> for ApiError {
+    fn from(storageError: std::io::Error) -> Self {
+        eprintln!("storage error: {storageError}");
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, ErrorMessage::InternalFailure)
+    }
+}
+
 impl From<sqlx::Error> for ApiError {
     fn from(databaseError: sqlx::Error) -> Self {
         eprintln!("database error: {databaseError}");
@@ -55,7 +77,8 @@ impl From<sqlx::Error> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let body = Json(json!({ ResponseField::Detail.getText(): self.errorMessage.getText() }));
+        let detailText = self.forwardedDetail.unwrap_or_else(|| self.errorMessage.getText().to_owned());
+        let body = Json(json!({ ResponseField::Detail.getText(): detailText }));
         (self.statusCode, body).into_response()
     }
 }
