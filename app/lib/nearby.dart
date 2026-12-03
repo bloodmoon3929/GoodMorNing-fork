@@ -32,7 +32,33 @@ class NearbyController extends ChangeNotifier {
   List<CollectorCard> collectors = [];
   DateTime? updatedAt;
   ({double latitude, double longitude})? mapCenter;
-  int remainingSeconds = 0;
+
+  /// Remaining shared time; null when sharing lasts while the app is open.
+  int? remainingSeconds;
+
+  /// Sharing lengths offered in the consent step. 0 = while the app is open.
+  static const durations = [
+    900,
+    1800,
+    3600,
+    7200,
+    10800,
+    18000,
+    36000,
+    86400,
+    0,
+  ];
+  int duration = 900;
+
+  static String durationLabel(int seconds) => seconds == 0
+      ? '앱을 켜 둔 동안 항상'
+      : seconds < 3600
+      ? '${seconds ~/ 60}분'
+      : '${seconds ~/ 3600}시간';
+
+  /// Note about the diary published together with sharing, if any.
+  String? diaryNote;
+  bool _publishedDiary = false;
   int get count => groups.fold(0, (sum, group) => sum + group.count);
   String? _lease;
   String _origin = '', _token = '';
@@ -147,7 +173,15 @@ class NearbyController extends ChangeNotifier {
       Api.token == token &&
       Api.uri('/').origin == origin;
 
-  Future<void> start() async {
+  void setDuration(int seconds) {
+    if (active || starting || !durations.contains(seconds)) return;
+    duration = seconds;
+    notifyListeners();
+  }
+
+  /// Starts location sharing for [duration] and, when [diaryPage] is given,
+  /// publishes that diary page for as long as sharing stays on.
+  Future<void> start({String? diaryPage}) async {
     if (active || starting) return;
     if (!web.window.isSecureContext ||
         web.document.visibilityState != 'visible') {
@@ -181,6 +215,7 @@ class NearbyController extends ChangeNotifier {
       final result = await _request(origin, token, 'start', {
         'consent': true,
         'radar': true,
+        'duration': duration,
       });
       final lease = result['lease'] as String;
       if (epoch != _epoch || !_currentContext(origin, token)) {
@@ -191,18 +226,47 @@ class NearbyController extends ChangeNotifier {
       _origin = origin;
       _token = token;
       _lease = lease;
-      _expiry = Timer(
-        Duration(seconds: result['duration_seconds'] as int),
-        () => stop('15분이 지나 위치 공유를 껐어요. 원하면 다시 켜 주세요.'),
-      );
+      final seconds = result['duration_seconds'] as int?;
+      if (seconds != null) {
+        _expiry = Timer(
+          Duration(seconds: seconds),
+          () => stop('${durationLabel(seconds)}이 지나 위치 공유를 껐어요. 원하면 다시 켜 주세요.'),
+        );
+      }
       await _publish(epoch, position);
       if (epoch != _epoch) return;
       active = true;
       starting = false;
       _schedule(epoch);
       notifyListeners();
+      if (diaryPage != null) unawaited(_publishDiary(epoch, diaryPage));
     } catch (error) {
       if (epoch == _epoch) stop(_requestError(error));
+    }
+  }
+
+  Future<void> _publishDiary(int epoch, String page) async {
+    try {
+      await const CollectorRepository().publish(page);
+      if (epoch != _epoch) {
+        // Sharing ended while publishing; take the diary down again.
+        unawaited(_hideDiary());
+        return;
+      }
+      _publishedDiary = true;
+      diaryNote = '보던 다이어리 장도 공유하는 동안 공개돼요.';
+    } catch (error) {
+      if (epoch != _epoch) return;
+      diaryNote = '다이어리는 공개하지 못했어요: ${Api.errorMessage(error)}';
+    }
+    notifyListeners();
+  }
+
+  Future<void> _hideDiary() async {
+    try {
+      await const CollectorRepository().publish(null);
+    } catch (_) {
+      /* Best effort; the next share replaces the published page. */
     }
   }
 
@@ -270,7 +334,7 @@ class NearbyController extends ChangeNotifier {
         .toList();
     updatedAt = DateTime.now();
     mapCenter = center;
-    remainingSeconds = result['remaining_seconds'] as int;
+    remainingSeconds = result['remaining_seconds'] as int?;
     message = result['nearby'] == true
         ? '약 1km 안에서 위치 공유를 켠 사용자가 있어요.'
         : '근처에서 위치 공유를 켠 사용자를 기다리고 있어요.';
@@ -307,10 +371,15 @@ class NearbyController extends ChangeNotifier {
     collectors = [];
     updatedAt = null;
     mapCenter = null;
-    remainingSeconds = 0;
+    remainingSeconds = null;
+    diaryNote = null;
     message = reason;
     notifyListeners();
     if (lease != null) unawaited(_closeLease(origin, token, lease));
+    if (_publishedDiary) {
+      _publishedDiary = false;
+      unawaited(_hideDiary());
+    }
   }
 }
 
@@ -332,7 +401,10 @@ class RadarGroup {
 }
 
 class NearbyPage extends StatefulWidget {
-  const NearbyPage({super.key});
+  const NearbyPage({super.key, this.diaryPage});
+
+  /// Diary page to publish while sharing is on (the page last being read).
+  final String? diaryPage;
   @override
   State<NearbyPage> createState() => _NearbyPageState();
 }
@@ -380,6 +452,10 @@ class _NearbyPageState extends State<NearbyPage> {
   }
 
   void select(RadarGroup group) => setState(() => selected = group.key);
+
+  static String _remaining(int seconds) => seconds >= 3600
+      ? '${seconds ~/ 3600}시간 ${(seconds % 3600 / 60).ceil()}분'
+      : '${(seconds / 60).ceil()}분';
 
   void listGroups() {
     showModalBottomSheet<void>(
@@ -463,7 +539,7 @@ class _NearbyPageState extends State<NearbyPage> {
                   title: const Text('서로 켠 동안만 보여요'),
                   content: const SingleChildScrollView(
                     child: Text(
-                      '이번 15분 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 같은 구간의 수집가는 묶어서 보여요. 공개 설정을 켠 다이어리와 닉네임은 레이더 집계와 별도로 표시돼요. 좌표나 정확한 거리는 공개하지 않아요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버 메모리에서만 처리해요. 다른 앱·탭 이동, 로그아웃, 15분 경과 시 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. DB나 이동 이력에는 저장하지 않아요.',
+                      '고른 공유 시간 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 같은 구간의 수집가는 묶어서 보여요. 공유를 켜면 보던 다이어리 장과 닉네임도 공개되고, 공유를 끄면 다이어리 공개도 꺼져요. 좌표나 정확한 거리는 공개하지 않아요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버 메모리에서만 처리해요. 다른 앱·탭 이동, 로그아웃, 고른 시간이 지나면 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. DB나 이동 이력에는 저장하지 않아요.',
                     ),
                   ),
                   actions: [
@@ -532,9 +608,34 @@ class _NearbyPageState extends State<NearbyPage> {
                     style: TextStyle(color: muted),
                   ),
                 if (member == true) ...[
-                  const Text(
-                    '이번 15분 동안 내 대략적인 거리·방향도 공유 중인 사람들에게 표시돼요. 앱을 벗어나면 꺼지고 위치는 DB에 저장하지 않아요.',
-                    style: TextStyle(fontSize: 13, height: 1.6, color: muted),
+                  Row(
+                    children: [
+                      const Text('공유 시간', style: TextStyle(color: ink)),
+                      const SizedBox(width: 12),
+                      DropdownButton<int>(
+                        value: controller.duration,
+                        onChanged: (value) {
+                          if (value != null) controller.setDuration(value);
+                        },
+                        items: [
+                          for (final seconds in NearbyController.durations)
+                            DropdownMenuItem(
+                              value: seconds,
+                              child: Text(
+                                NearbyController.durationLabel(seconds),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '${controller.duration == 0 ? '앱을 켜 둔 동안' : '이번 ${NearbyController.durationLabel(controller.duration)} 동안'} 내 대략적인 거리·방향이 공유 중인 사람들에게 표시되고, 보던 다이어리 장도 함께 공개돼요. 앱을 벗어나면 꺼지고 위치는 DB에 저장하지 않아요.',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.6,
+                      color: muted,
+                    ),
                   ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
@@ -734,9 +835,16 @@ class _NearbyPageState extends State<NearbyPage> {
                 Text(
                   controller.updatedAt == null
                       ? '위치를 확인하고 있어요…'
-                      : '30초마다 갱신 · 공유 약 ${(controller.remainingSeconds / 60).ceil()}분 남음',
+                      : controller.remainingSeconds == null
+                      ? '30초마다 갱신 · 앱을 켜 둔 동안 계속 공유'
+                      : '30초마다 갱신 · 공유 약 ${_remaining(controller.remainingSeconds!)} 남음',
                   style: const TextStyle(fontSize: 12, color: muted),
                 ),
+                if (controller.diaryNote != null)
+                  Text(
+                    controller.diaryNote!,
+                    style: const TextStyle(fontSize: 12, color: muted),
+                  ),
                 const SizedBox(height: 6),
                 const Text(
                   '대략적인 구간이에요. 실제 거리·방향은 GPS 오차에 따라 달라질 수 있어요.',
@@ -800,7 +908,7 @@ class _NearbyPageState extends State<NearbyPage> {
                         : member == true && agreed
                         ? () {
                             setState(() => agreed = false);
-                            controller.start();
+                            controller.start(diaryPage: widget.diaryPage);
                           }
                         : null,
                     icon: Icon(
