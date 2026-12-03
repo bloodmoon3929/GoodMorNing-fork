@@ -157,7 +157,7 @@ class _CabinetScreenState extends State<CabinetScreen> {
                   ),
                   TextButton(
                     onPressed: widget.onAssets,
-                    child: const Text('에셋함'),
+                    child: const Text('내 보물함'),
                   ),
                 ],
               ],

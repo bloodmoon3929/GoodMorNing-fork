@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:web/web.dart' as web;
 
 import '../api.dart';
 import '../studio_dialog.dart';
@@ -70,6 +71,47 @@ class NotebookScreen extends StatelessWidget {
     }
   }
 
+  /// Shows the link attached to a tapped sticker, or says there is none.
+  void _showLink(BuildContext context, Map<String, dynamic> item, bool photo) {
+    if (photo) return;
+    final goods = item['goods'];
+    final raw = item['url'] ?? (goods is Map ? goods['url'] : null);
+    final uri = raw is String ? Uri.tryParse(raw) : null;
+    final name =
+        (item['name'] ?? (goods is Map ? goods['title'] : null) ?? '스티커')
+            .toString();
+    if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http')) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$name에는 연결된 링크가 없어요.')));
+      return;
+    }
+    showStudioDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(name),
+        content: Text(
+          uri.host,
+          style: const TextStyle(color: Color(0xff6d7684)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('닫기'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              web.window.open(uri.toString(), '_blank', 'noopener,noreferrer');
+              Navigator.pop(dialog);
+            },
+            icon: const Icon(Icons.open_in_new, size: 18),
+            label: const Text('링크 열기'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Sticks [asset] on the page, entering edit mode first when reading.
   /// [at] is the drop point as a fraction of the board (0..1).
   void _addSticker(
@@ -101,19 +143,32 @@ class NotebookScreen extends StatelessWidget {
       final doc = model.visible ?? NotebookDocument(firstNotebookPage, null);
       final editing = model.editing;
       final drawerOpen = editing || (open && model.document != null);
+      final atLastPage =
+          model.document != null &&
+          model.pages.isNotEmpty &&
+          model.document!.key == model.pages.last;
       final page = editing
           ? BookBoard(document: doc, model: model)
           : BookMotion(
               document: doc,
               open: open,
               onOpen: onOpen,
-              onTurn: model.turn,
+              appendsPage: atLastPage,
+              onItemTap: (item, photo) => _showLink(context, item, photo),
+              onTurn: (direction) async {
+                // Turning past the last page starts a new blank page.
+                if (direction > 0 && atLastPage) {
+                  await model.newPage();
+                  return true;
+                }
+                return model.turn(direction);
+              },
               canTurn: (direction) {
                 final index = model.pages.indexOf(model.document?.key ?? '');
                 return !model.busy &&
                     index >= 0 &&
                     index + direction >= 0 &&
-                    index + direction < model.pages.length;
+                    (direction > 0 || index + direction < model.pages.length);
               },
             );
       // Stickers can be dropped straight onto the page from the drawer.
@@ -259,7 +314,7 @@ class NotebookScreen extends StatelessWidget {
                   ),
                   OutlinedButton(
                     onPressed: model.busy ? null : onAssets,
-                    child: const Text('에셋함으로'),
+                    child: const Text('내 보물함으로'),
                   ),
                   OutlinedButton(
                     onPressed: model.busy
@@ -272,6 +327,11 @@ class NotebookScreen extends StatelessWidget {
                             ),
                           ),
                     child: const Text('장 선택'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: model.busy ? null : model.newPage,
+                    icon: const Icon(Icons.note_add_outlined, size: 18),
+                    label: const Text('새 장'),
                   ),
                   FilledButton(
                     onPressed: model.busy ? null : model.edit,
@@ -486,7 +546,7 @@ Future<void> pickNotebookSticker(
         width: 390,
         height: 320,
         child: assets.isEmpty
-            ? const Center(child: Text('에셋함에서 스티커를 먼저 만들어 주세요.'))
+            ? const Center(child: Text('내 보물함에서 스티커를 먼저 만들어 주세요.'))
             : ListView.builder(
                 itemCount: assets.length,
                 itemBuilder: (_, i) {

@@ -105,7 +105,7 @@ def generate(image_path, output, segmenter, options, progress, estimator=None):
     png = io.BytesIO()
     Image.fromarray(texture).save(png, 'PNG')
     mesh = geometry.build_mesh(maps, 4, .06)
-    progress(80, '유광 스티커를 에셋함에 저장하고 있어요')
+    progress(80, '유광 스티커를 내 보물함에 저장하고 있어요')
     geometry.write_glb(output / 'sticker.glb', mesh, png.getvalue(), options['name'], .45, .04)
     thumb = Image.fromarray(texture)
     thumb.thumbnail((420, 420), Image.Resampling.LANCZOS)

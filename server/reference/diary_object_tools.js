@@ -220,7 +220,7 @@ function createDiaryObjectEditor() {
     try {
       const assets=await window.goodmorningBridge.stickers();
       if(!current()) return;
-      result.textContent=assets.length?'위치와 크기, 적용한 각도는 유지돼요.':'에셋함에 스티커를 먼저 추가해 주세요.';
+      result.textContent=assets.length?'위치와 크기, 적용한 각도는 유지돼요.':'내 보물함에 스티커를 먼저 추가해 주세요.';
       for(const asset of assets) {
         const tile=button('', asset.name, async()=>{
           if(!current()) return;

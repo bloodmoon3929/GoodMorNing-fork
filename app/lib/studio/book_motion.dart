@@ -18,6 +18,8 @@ class BookMotion extends StatefulWidget {
     required this.onOpen,
     required this.onTurn,
     required this.canTurn,
+    this.appendsPage = false,
+    this.onItemTap,
   });
 
   final NotebookDocument document;
@@ -25,6 +27,12 @@ class BookMotion extends StatefulWidget {
   final Future<bool> Function() onOpen;
   final Future<bool> Function(int) onTurn;
   final bool Function(int) canTurn;
+
+  /// Turning forward from this page adds a new page instead of opening one.
+  final bool appendsPage;
+
+  /// Called when a sticker or photo is tapped while reading.
+  final void Function(Map<String, dynamic> item, bool photo)? onItemTap;
 
   @override
   State<BookMotion> createState() => _BookMotionState();
@@ -192,6 +200,16 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
           document: widget.document,
           light: _hasOrientation ? _angle : Offset(shine * 2 - 1, 0),
           strength: _reduced ? 0 : strength,
+          onItemTap: widget.onItemTap,
+        );
+        final turning = _turn.value > 0 && _turn.value < 1 && !_opening;
+        final forward = _direction > 0;
+        // Plain paper stands in for the page that is not loaded yet.
+        final blank = BookBoard(
+          document: NotebookDocument(widget.document.key, {
+            'paperStyle': widget.document.data['paperStyle'],
+          }),
+          showHint: false,
         );
         Widget edge(int direction) => Positioned(
           top: 0,
@@ -200,7 +218,11 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
           right: direction > 0 ? 0 : null,
           width: math.min(64, size.maxWidth * .20),
           child: Semantics(
-            label: direction > 0 ? '오른쪽 모서리, 다음 장' : '왼쪽 모서리, 이전 장',
+            label: direction < 0
+                ? '왼쪽 모서리, 이전 장'
+                : widget.appendsPage
+                ? '오른쪽 모서리, 새 장 추가'
+                : '오른쪽 모서리, 다음 장',
             hint: '모서리를 끌어 넘기기. 키보드는 좌우 방향키를 사용하세요.',
             onIncrease: direction > 0 && widget.canTurn(1)
                 ? () => _next(1)
@@ -242,11 +264,20 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
                       : Alignment.bottomLeft,
                   child: Padding(
                     padding: const EdgeInsets.all(13),
-                    child: Icon(
-                      direction > 0 ? Icons.turn_left : Icons.turn_right,
-                      size: 16,
-                      color: const Color(0xff8b7358),
-                    ),
+                    child: direction > 0 && widget.appendsPage
+                        ? const Tooltip(
+                            message: '넘기면 새 장이 추가돼요',
+                            child: Icon(
+                              Icons.note_add_outlined,
+                              size: 20,
+                              color: Color(0xff8b7358),
+                            ),
+                          )
+                        : Icon(
+                            direction > 0 ? Icons.turn_left : Icons.turn_right,
+                            size: 16,
+                            color: const Color(0xff8b7358),
+                          ),
                   ),
                 ),
               ),
@@ -268,61 +299,60 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
             }
             return KeyEventResult.ignored;
           },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              decoration,
-              if (!_opening && widget.canTurn(-1)) edge(-1),
-              if (!_opening && widget.canTurn(1)) edge(1),
-              if (_turn.value > 0 && _turn.value < 1 || _opening)
-                IgnorePointer(
-                  child: Align(
-                    alignment: _opening || _direction < 0
-                        ? Alignment.centerLeft
-                        : Alignment.centerRight,
-                    child: Transform(
-                      alignment: _opening || _direction < 0
-                          ? Alignment.centerLeft
-                          : Alignment.centerRight,
-                      transform: Matrix4.identity()
-                        ..setEntry(3, 2, .001)
-                        ..rotateY(
-                          (_opening || _direction < 0 ? -1 : 1) *
-                              _turn.value *
-                              math.pi *
-                              .52,
-                        ),
-                      child: SizedBox(
-                        width: size.maxWidth * .62,
-                        height: size.maxHeight,
-                        child: _opening
-                            ? _cover()
-                            : DecoratedBox(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12),
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xffd0b598),
-                                      Color(0xfffff7e6),
-                                      Color(0xfff2ddbd),
-                                    ],
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x555e4636),
-                                      blurRadius: 14,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                      ),
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Turning forward lifts this page off the next one.
+                turning && forward ? blank : decoration,
+                if (!_opening && widget.canTurn(-1)) edge(-1),
+                if (!_opening && widget.canTurn(1)) edge(1),
+                if (turning || _opening)
+                  IgnorePointer(
+                    child: _sheet(
+                      _opening ? _cover() : (forward ? decoration : blank),
+                      forward: _opening || forward,
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         );
       },
     ),
   );
+
+  /// The page being turned: hinged on the left spine, its free edge folds
+  /// back toward the spine and the page darkens as it turns from the light.
+  Widget _sheet(Widget face, {required bool forward}) {
+    final t = _turn.value;
+    final angle = (forward ? t : 1 - t) * math.pi / 2;
+    return Transform(
+      alignment: Alignment.centerLeft,
+      transform: Matrix4.identity()
+        ..setEntry(3, 2, .0009)
+        ..rotateY(-angle),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: .25 * math.sin(angle * 2)),
+              blurRadius: 18,
+              offset: const Offset(6, 0),
+            ),
+          ],
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            face,
+            ColoredBox(
+              color: Colors.black.withValues(alpha: .32 * math.sin(angle)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

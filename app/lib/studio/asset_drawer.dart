@@ -92,12 +92,12 @@ class NotebookAssetDrawer extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '에셋함 · ${assets.length}',
+                    '내 보물함 · ${assets.length}',
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
                 IconButton(
-                  tooltip: '에셋함 열기',
+                  tooltip: '내 보물함 열기',
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.open_in_new, size: 17),
                   onPressed: onAssets,

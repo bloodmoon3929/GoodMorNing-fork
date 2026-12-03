@@ -121,7 +121,7 @@ def worker():
                 con.execute('INSERT INTO assets VALUES(%s,%s,%s,%s,%s,%s)',
                             (ident, options['name'], 'sticker', options['engine'], now(), Jsonb(info)))
                 catalog.link_asset(con,ident,options.get('owner','private'),options.get('goods'))
-            update_job(ident, 'completed', 100, '에셋함에 저장했어요!', ident)
+            update_job(ident, 'completed', 100, '내 보물함에 저장했어요!', ident)
         except Exception as error:
             log.exception('Sticker generation failed for %s', ident)
             message = str(error) if isinstance(error, (ValueError, RuntimeError)) else '변환 중 오류가 발생했어요. 다른 사진으로 다시 시도해 주세요.'
