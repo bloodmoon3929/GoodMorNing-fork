@@ -1,5 +1,21 @@
 # GoodMorNing 보안 설계와 적용 기록
 
+## 2026-12-04 Rust API 전환 (v2 DB 권한)
+
+API는 Rust(`backend/api`), DB는 `goodmorning_v2`로 옮겼습니다. 아래 2026-11-27 이전 항목(RLS 12개 표, `goodmorning_reader`, 원격 SQL 조회 승인, 상품 관리 전용 DB 역할, `harden_database.py`)은 삭제한 Python API 기준 기록입니다.
+
+| 연결 | 범위 | 금지 |
+| --- | --- | --- |
+| `goodmorning_v2_api` | Rust API와 Python AI 워커. 모든 표의 행 읽기·쓰기 | 슈퍼유저, 역할·DB·표 생성·변경(DDL), 마이그레이션 기록 수정 |
+| `goodmorning_search` | 격리 검색. `products`·`product_barcodes`·검색 카탈로그 읽기, 검색 카탈로그 INSERT/UPDATE | 회원·세션·다이어리·스티커 표 접근, 삭제, DDL |
+| 관리자 `goodmorning` | `goodmorning-api migrate`·`import-legacy`·백업 | 실행 중인 서버의 연결로 쓰지 않음 |
+
+- 권한은 `backend/db/grants.sql`(마이그레이션 뒤마다 적용), 비밀번호는 `data/postgres-v2-api.key`·`data/postgres-search.key`(Git 제외)입니다. 서버는 구조를 바꾸지 않고, 마이그레이션이 덜 적용된 DB에서는 시작하지 않습니다.
+- v2 DB에는 행 단위 보안(RLS)이 없습니다. 회원 자료 분리는 Rust 쿼리가 서버가 확인한 사용자 id를 매개변수로 거는 방식에만 의존합니다(통합 테스트로 다른 사용자 차단을 확인). Python API의 RLS 같은 DB 쪽 이중 방어는 후속 과제입니다.
+- 원격 SQL 조회·승인(`/api/admin/summary|query|remote|approvals`)과 상품 관리자 등록 코드는 옮기지 않았고 410으로 답합니다. 상품 관리자는 `catalog_admins` 표이며 서버 PC에서 `goodmorning-api grant-catalog-admin`으로만 추가합니다.
+- 탈퇴 기록 `data/privacy-erasure/`는 Rust가 같은 형식으로 쓰고 시작·1분마다 다시 적용합니다(31일).
+- 이전 도구는 행 수만 출력하고, DB 오류도 코드·표·제약 이름만 보여 줍니다.
+
 ## 2026-12-03 소셜 로그인 기반 상품 관리
 
 Pages의 `admin/products.html`은 공개 정적 화면이지만 모든 상품 조회·쓰기 API에서 서버가 유효한 회원 세션과 로컬 관리자 계정 목록을 검증합니다. 화면의 비밀번호 잠금이나 숨김에 의존하지 않습니다. 첫 등록은 로그인한 계정이 받은 10분 유효 코드를 Windows loopback 소유자 콘솔에서 한 번 확인합니다. 코드만으로 원격 승격할 수 없으며, 이후에는 그 소셜 계정으로 로그인합니다. 기존 임시 SQL 조회 승인과 상품 관리 권한은 별개입니다.

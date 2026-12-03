@@ -31,6 +31,12 @@ impl<'state> NotebookService<'state> {
         Ok(Value::Array(books))
     }
 
+    /// The first editor's diary documents, newest first (`[]` for most).
+    pub async fn listPrototypeDiaries(&self) -> ApiResult<Value> {
+        let diaryBodies = self.diaries().listPrototypeDiaries(self.ownerId).await?;
+        Ok(Value::Array(diaryBodies))
+    }
+
     pub async fn createBook(&self, requestedTitle: &str) -> ApiResult<Value> {
         let diaryTitle = requestedTitle.trim();
         let titleLength = diaryTitle.chars().count();

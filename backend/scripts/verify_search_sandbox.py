@@ -61,7 +61,6 @@ response=httpx.get('http://172.30.74.4:8790/health',headers={'Authorization':'Be
 assert response.status_code==200 and response.json()['isolated'] is True
 assert httpx.get('http://172.30.74.4:8790/health',trust_env=False).status_code==401
 from server import db
-db.select_service('search')
 db.initialize()
 ''')
     probe('crawler','''

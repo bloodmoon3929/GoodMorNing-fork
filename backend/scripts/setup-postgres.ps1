@@ -1,4 +1,6 @@
-# PostgreSQL 17 + pgvector for GoodMorNing in Docker Desktop.
+# PostgreSQL 17 + pgvector for GoodMorNing in Docker Desktop (new PC setup).
+# The Rust API uses the database goodmorning_v2; an existing PC moves its old
+# data once with backend/scripts/switch-to-rust.ps1 instead.
 # Data lives in the Docker volume goodmorning-pgdata. The generated password stays in
 # data/postgres.key (ignored by Git) and reaches the container as a read-only file.
 param([int]$Port = 55432)
@@ -38,8 +40,10 @@ for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
 }
 if (-not $ready) { throw 'PostgreSQL did not become ready.' }
 $env:GOODMORNING_DATABASE_PORT = "$Port"
-& $pythonPath backend/scripts/harden_database.py
-if ($LASTEXITCODE -ne 0) { throw 'Database tables could not be created.' }
-& $pythonPath backend/scripts/setup_catalog_admin.py
-if ($LASTEXITCODE -ne 0) { throw 'Product management role could not be created.' }
-Write-Output "PostgreSQL ready: 127.0.0.1:$Port, container $name, volume goodmorning-pgdata."
+# The v2 database (Rust API): database, runtime roles, migrations, privileges.
+. (Join-Path $PSScriptRoot 'rust-common.ps1')
+Invoke-V2Database @('prepare') | Out-Host
+Update-RustBinary | Out-Null
+Invoke-RustApi -Role admin -Arguments @('migrate') | Out-Host
+Invoke-V2Database @('grant') | Out-Host
+Write-Output "PostgreSQL ready: 127.0.0.1:$Port, container $name, volume goodmorning-pgdata, database goodmorning_v2."

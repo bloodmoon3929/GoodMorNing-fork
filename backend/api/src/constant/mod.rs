@@ -5,6 +5,7 @@ pub mod asset;
 pub mod catalog;
 pub mod goods;
 pub mod http;
+pub mod legacy;
 pub mod limit;
 pub mod message;
 pub mod radar;
@@ -25,6 +26,7 @@ pub use asset::{
     HeaderText, JobKind, JobMessage, JobState, OwnershipOrigin, SAMPLE_STICKERS, SERVED_ASSET_FILES, StorageFolder,
     StoredField, TRUE_WORDS, WorkerAddress,
 };
+pub use legacy::{ImportLimit, ImportText, LEDGER_KEEP_DAYS, LedgerText, LegacyTable};
 pub use limit::{DEFAULT_PREVIEW_BOX, DEFAULT_STICKER_BOX, Limit, MINIMUM_BOX_SIDE, SECONDS_PER_DAY, SECONDS_PER_HOUR};
 pub use message::ErrorMessage;
 pub use text::{

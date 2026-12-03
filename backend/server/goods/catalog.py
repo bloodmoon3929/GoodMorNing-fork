@@ -1,7 +1,9 @@
-"""Persistent public product candidates; private photos never enter this catalog."""
+"""Persistent public product candidates in the v2 database (backend/db/migrations/0004).
+
+Private photos never enter this catalog. An offer may point at a v2 product (`product_id`).
+"""
 from datetime import datetime, timezone
 import hashlib
-import time
 import unicodedata
 import uuid
 from urllib.parse import urlsplit
@@ -9,8 +11,6 @@ import numpy as np
 from ..db import Jsonb, connection, initialize as initialize_database
 from .config import DATA, product_url
 
-VERSION = '20261126_goods_catalog_v1'
-POSTGRES_VERSION = '20261127_postgresql_v1'
 
 
 def utc_now():
@@ -103,7 +103,7 @@ def candidates(query, limit=32):
             WHERE q.offer_id IS NOT NULL OR {conditions}
             ORDER BY (q.offer_id IS NOT NULL) DESC,o.observed_at DESC LIMIT %s''',
             [query_key(query), *['%'+word+'%' for word in escaped], limit]).fetchall()
-    return [{'id':r['id'],'offer_id':r['id'],'variant_id':r['variant_id'],'title':r['title'],
+    return [{'id':r['id'],'offer_id':r['id'],'product_id':str(r['product_id']) if r['product_id'] else None,'title':r['title'],
              'url':r['url'],'source':r['source'],'image_url':r['image_url'],'price':r['price'],
              'affiliate':bool(r['affiliate']),'observed_at':int(r['observed_at'].timestamp()),
              'stale':(utc_now()-r['observed_at']).total_seconds()>86400} for r in rows]
@@ -138,25 +138,3 @@ def record_vector(offer_id, kind, revision, content_hash, dimensions, value):
           VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(offer_id,kind,revision) DO UPDATE SET
           content_hash=excluded.content_hash,dimensions=excluded.dimensions,vector=excluded.vector,created_at=excluded.created_at''',
           (offer_id,kind,'google/embeddinggemma-2',revision,content_hash,dimensions,np.frombuffer(value,dtype='<f4'),utc_now()))
-
-
-def link_asset(con, asset_id, owner, goods):
-    if not goods or not goods.get('confirmed_by_user'): return
-    # A personal choice never verifies or merges the shared product catalog.
-    offer_id = goods.get('offer_id')
-    offer=con.execute('SELECT id,variant_id FROM catalog_offers WHERE id=%s',(offer_id,)).fetchone() if offer_id else None
-    method=goods.get('match_method')
-    if method not in ('manual','user_selected_recommendation'): return
-    snapshot={k:goods[k] for k in ('title','url','source','affiliate','price','observed_at','match_method','confirmed_at','barcode','offer_id','variant_id') if k in goods}
-    if goods.get('product_image_url'):
-        snapshot['product_image_url'] = goods['product_image_url']
-    con.execute('''INSERT INTO asset_product_links VALUES(%s,%s,%s,%s,%s,%s,to_timestamp(%s)) ON CONFLICT DO NOTHING''',
-                (asset_id,owner,offer['id'] if offer else None,offer['variant_id'] if offer else None,
-                 method,Jsonb(snapshot),goods.get('confirmed_at') or time.time()))
-
-
-def backfill_links(con):
-    for row in con.execute('''SELECT a.id,a.metadata,COALESCE(o.owner,'private') AS owner FROM assets a
-      LEFT JOIN ownership o ON o.kind='asset' AND o.ident=a.id
-      LEFT JOIN asset_product_links l ON l.asset_id=a.id WHERE l.asset_id IS NULL''').fetchall():
-        link_asset(con,row['id'],row['owner'],row['metadata'].get('goods'))

@@ -254,6 +254,7 @@
         "GOODMORNING_DATA": "/data",
         "GOODMORNING_DATABASE_HOST": "172.30.74.10",
         "GOODMORNING_DATABASE_PORT": "5432",
+        "GOODMORNING_DATABASE_NAME": "goodmorning_v2",
         "GOODMORNING_EGRESS_PROXY": "http://172.30.74.2:8080",
         "GOODMORNING_CRAWLER_URL": "http://172.30.74.4:8790",
         "GOODMORNING_CRAWLER_KEY_FILE": "/run/secrets/crawler-service.key",

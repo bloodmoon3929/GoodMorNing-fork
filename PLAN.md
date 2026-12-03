@@ -3,7 +3,7 @@
 ## 진행 중
 - [ ] PR #51 (금고 3D·다이어리 양면 넘김·다이어리별 방명록) 머지
 - [ ] PR #52 (frontend/backend 구조 정리, Rust 백엔드) 머지 — #51 위에 쌓은 PR
-- [ ] Rust API 5단계: 기존 DB → 새 DB 이전 도구, 운영 전환, 필요 없는 Python API 파일 삭제
+- [x] Rust API 5단계: 기존 DB → 새 DB 이전 도구, 운영 전환, 필요 없는 Python API 파일 삭제
 
 ## 앱 기능 (frontend)
 - [x] 크롭 안 됨 + YOLO-depth 안 됨
@@ -83,13 +83,17 @@
 - [x] 3단계: 공개·방명록·방문·친구·대화, 레이더, 보안 헤더
 - [x] 4단계: 소셜 로그인·프로필·탈퇴, 바코드·상품 검색, 상품 관리
 - [ ] 5단계: 기존 데이터 이전과 운영 전환
-  - [ ] 기존 DB → 새 DB 이전 도구 (행 수·지문 검증, 백업 후 실행)
-  - [ ] 서버 관리 메뉴에서 Rust API·AI 워커 켜기
+  - [x] 기존 DB → 새 DB 이전 도구 (행 수 검증, 백업 후 실행, `goodmorning-api import-legacy`)
+  - [x] 탈퇴 기록(`data/privacy-erasure`)을 Rust로 옮김
+  - [x] 상품 검색 서비스를 새 DB(`goodmorning_v2`)로 옮김
+  - [x] 서버 관리 메뉴에서 Rust API·AI 워커 켜기, 한 번만 쓰는 전환 스크립트(`switch-to-rust.ps1`)
+  - [ ] 서버 PC에서 `switch-to-rust.ps1`로 실제 운영 DB 이전
+  - [ ] 전환 확인 후 기존 DB(`goodmorning`) 삭제 (탈퇴 회원 자료가 남지 않게)
   - [ ] 실제 구글·카카오·네이버 로그인 확인 (서버 PC의 운영 키로)
   - [ ] 실제 SAM 2.1·YOLO 모델로 AI 워커 스티커 생성 확인
   - [ ] Flutter 앱을 Rust API에 연결해 전체 화면 확인
   - [ ] 레이더 접속 상태를 DB에 두기 전에 `docs/PRIVACY.md` 개인정보 안내 갱신
-  - [ ] 필요 없는 Python API 파일과 `backend/db/legacy` 삭제 (AI 워커·상품 검색은 Python 유지)
+  - [x] 필요 없는 Python API 파일과 `backend/db/legacy` 삭제 (AI 워커·상품 검색은 Python 유지)
 
 ## 운영
 - [x] 운영 방식 결정: AI 처리(GPU) 때문에 서버는 Windows PC에서 운영
@@ -102,4 +106,4 @@
 
 ## 팀장님이 해주실거
 - [ ] gs1 회원가입 무료 사용 가능한지 확인
-- [ ] 서버 PC에서 최신 코드로 업데이트 (`GoodMorning-Server.cmd` → 4번, 서버 재시작·DB 스키마 적용)
+- [ ] 서버 PC에서 Rust API로 전환 ([UPDATE.md](UPDATE.md)의 "처음 한 번")

@@ -11,6 +11,7 @@ use crate::model::{DeletionForm, MemberProfile, ProfileForm, User};
 use crate::repository::document_store::readOptionalText;
 use crate::repository::{AccountRepository, SocialProviderClient};
 use crate::service::account_erasure::eraseMember;
+use crate::service::erasure_ledger::recordErasureLedger;
 use crate::service::profile_rules::{checkProfileForm, normalizeNickname};
 use crate::service::social_login_service::{SocialLoginService, convertOptionalAvatar};
 use crate::service::stopPresence;
@@ -98,6 +99,7 @@ impl<'state> AccountService<'state> {
         if self.accounts().hasActiveWork(user.getUserId()).await? {
             return Err(ApiError::reportConflict(ErrorMessage::DeletionBlockedByWork));
         }
+        recordErasureLedger(self.appState, user.getUserId(), memberProfile.getLegacyOwner()).await?;
         self.blockMember(&memberProfile, sessionHash).await?;
         let providerUnlinked = self.unlinkProvider(sessionHash).await;
         let erased = eraseMember(self.appState, user.getUserId()).await;

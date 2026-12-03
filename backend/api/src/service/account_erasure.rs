@@ -1,6 +1,7 @@
 //! Erasing a withdrawn member, and the minute-by-minute account upkeep:
 //! expired login records, signup tickets and provider tokens, management
-//! backups older than 7 days, and erasures that could not finish at once.
+//! backups older than 7 days, the privacy erasure ledger, and erasures that
+//! could not finish at once.
 
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use crate::constant::{AccountLimit, AccountText, SECONDS_PER_DAY};
 use crate::error::ApiResult;
 use crate::repository::document_store::removeStaleFiles;
 use crate::repository::{AccountRepository, ErasureRepository, FileStore};
+use crate::service::erasure_ledger::reapplyErasureLedger;
 use crate::service::file_rules::{isAssetIdentifier, isAttachmentIdentifier};
 use crate::state::AppState;
 
@@ -40,6 +42,7 @@ pub async fn maintainAccounts(appState: &AppState) -> ApiResult<()> {
     let backupsFolder = appState.getAppConfig().getDataDirectory().join(AccountText::BackupsFolder.getText());
     let backupAge = Duration::from_secs((AccountLimit::BackupDays.getValue() * SECONDS_PER_DAY) as u64);
     removeStaleFiles(&backupsFolder, backupAge).await?;
+    reapplyErasureLedger(appState).await?;
     for userId in accountRepository.listDeletingMembers().await? {
         if eraseMember(appState, userId).await.is_err() {
             eprintln!("a member erasure is still pending");

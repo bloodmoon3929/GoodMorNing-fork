@@ -103,6 +103,7 @@ fn buildStudioRoutes() -> Router<AppState> {
         .route("/api/trash/{assetId}/restore", post(asset_controller::restoreAsset))
         .route("/files/{assetId}/{fileName}", get(asset_controller::serveAssetFile))
         .route("/api/jobs", get(sticker_controller::listJobs))
+        .route("/api/diaries", get(notebook_controller::listPrototypeDiaries))
         .route("/api/notebook/files/{fileId}", get(attachment_controller::downloadAttachment))
         .merge(buildUploadRoutes())
 }

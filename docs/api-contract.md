@@ -1,6 +1,6 @@
 # API 계약 (Flutter 앱 ↔ 백엔드)
 
-Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기준은 Python API(`backend/server`, 2026-12-04)이고, 앱(`frontend/lib`)은 이 형식을 그대로 씁니다. 비밀값은 적지 않습니다.
+Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기준은 5단계에서 삭제한 Python API(2026-12-04)이고, 앱(`frontend/lib`)은 이 형식을 그대로 씁니다. 비밀값은 적지 않습니다.
 
 ## 공통
 
@@ -82,6 +82,8 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 | `GET /files/{64hex}` | 내 파일만 |
 
 장 주소는 `story:chiikawa`, `page:N`, `book:<id>:page:N`이고, 표지는 `diary-cover`, `book:<id>:cover`, 금고는 `home-note`입니다.
+
+`GET /api/diaries`: 첫 편집기 시절 다이어리 문서 목록(최신순, 읽기 전용). 앱은 첫 장이 비었을 때 한 번 읽어 예전 배치를 옮깁니다. 이전한 자료가 없으면 `[]`입니다.
 
 ## 교류 `/api/collectors`, 레이더 `/api/nearby` (회원·프로필 완료 필요)
 

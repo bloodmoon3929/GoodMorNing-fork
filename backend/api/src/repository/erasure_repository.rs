@@ -2,10 +2,11 @@
 //! of their sticker jobs, their notebook files, and finally the user row
 //! (foreign keys cascade to everything else they own).
 
-use sqlx::PgPool;
+use chrono::{DateTime, Utc};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::constant::{StickerEngine, StoredField};
+use crate::constant::{AccountText, CallerKind, StickerEngine, StoredField};
 
 pub struct ErasureRepository<'pool> {
     databasePool: &'pool PgPool,
@@ -53,4 +54,30 @@ impl<'pool> ErasureRepository<'pool> {
         sqlx::query("DELETE FROM users WHERE id = $1 AND deleting").bind(userId).execute(&mut *transaction).await?;
         transaction.commit().await
     }
+}
+
+/// Re-applies one ledger record: the visitor owner stays blocked until
+/// `keptUntil`, and a member still present is marked deleting (no avatar,
+/// no name, no sessions) so the maintenance task erases them again.
+pub async fn applyErasureRecord(connection: &mut PgConnection, userId: Uuid, ownerHash: Option<Vec<u8>>, keptUntil: DateTime<Utc>) -> Result<(), sqlx::Error> {
+    if let Some(ownerHash) = ownerHash {
+        retireOwnerUntil(connection, &ownerHash, keptUntil).await?;
+    }
+    sqlx::query(
+        "UPDATE users SET deleting = true, avatar = NULL, display_name = $2,
+             deletion_requested_at = COALESCE(deletion_requested_at, now()) WHERE id = $1 AND kind = $3",
+    )
+    .bind(userId).bind(AccountText::DeletingName.getText()).bind(CallerKind::Member.getStoredText())
+    .execute(&mut *connection).await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(userId).execute(&mut *connection).await?;
+    Ok(())
+}
+
+async fn retireOwnerUntil(connection: &mut PgConnection, ownerHash: &[u8], keptUntil: DateTime<Utc>) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO retired_visitors(owner_hash, expires_at) VALUES($1, $2)
+         ON CONFLICT (owner_hash) DO UPDATE SET expires_at = GREATEST(retired_visitors.expires_at, excluded.expires_at)",
+    )
+    .bind(ownerHash).bind(keptUntil).execute(connection).await?;
+    Ok(())
 }

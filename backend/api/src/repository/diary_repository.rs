@@ -77,6 +77,17 @@ impl<'pool> DiaryRepository<'pool> {
         Ok(Some(createdDiary))
     }
 
+    /// Diaries of the very first editor, kept from the legacy import.
+    pub async fn listPrototypeDiaries(&self, ownerId: Uuid) -> Result<Vec<serde_json::Value>, sqlx::Error> {
+        let rows: Vec<(serde_json::Value,)> = sqlx::query_as(
+            "SELECT body FROM prototype_diaries WHERE owner_id = $1 ORDER BY updated_at DESC, id",
+        )
+        .bind(ownerId)
+        .fetch_all(self.databasePool)
+        .await?;
+        Ok(rows.into_iter().map(|(diaryBody,)| diaryBody).collect())
+    }
+
     pub async fn renameDiary(&self, diaryId: Uuid, diaryTitle: &str) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE diaries SET title = $2, updated_at = now() WHERE id = $1")
             .bind(diaryId)

@@ -66,7 +66,7 @@
 
 ## 다이어리와 스티커 기능
 
-상품 데이터는 PC의 PostgreSQL(Docker)에 지속적으로 저장합니다. 판매처별 상품 후보·가격 관측 기록·수집 작업·상품 이미지·모델 버전별 임베딩과 개인 에셋 연결을 분리했습니다. 수집 실패 시 과거 상품도 다시 비교하며, 화면에는 수집 날짜를 표시합니다. 기존 에셋·다이어리 데이터는 유지합니다. [현재 DB 구조](docs/database.md), 실행 스키마는 `backend/db/legacy/schema.sql`·`backend/db/legacy/catalog.sql`을 참고하세요.
+상품 데이터는 PC의 PostgreSQL(Docker)에 지속적으로 저장합니다. 판매처별 상품 후보·가격 관측 기록·수집 작업·상품 이미지·모델 버전별 임베딩과 개인 에셋 연결을 분리했습니다. 수집 실패 시 과거 상품도 다시 비교하며, 화면에는 수집 날짜를 표시합니다. 기존 에셋·다이어리 데이터는 유지합니다. [현재 DB 구조](docs/database.md), 실행 스키마는 `backend/db/migrations/`(Rust API가 순서대로 적용)를 참고하세요.
 
 - **편집 → 개체 선택 → 모서리 드래그**로 사진·스티커 크기를 조절합니다. 위 툴바의 **회전**을 누르면 툴바가 **적용 / 취소**로 바뀌고 네 모서리가 회전 핸들로 전환됩니다. 회전 커서가 표시된 모서리를 드래그하면 개체 중심을 기준으로 자유롭게 돌아가며, **적용**하면 각도를 유지합니다. **취소**, Escape 또는 다른 개체 선택 시 회전 전 각도로 돌아갑니다. 회전 모드에서 모서리에 초점을 두고 방향키로도 조절할 수 있습니다.
 - 폴라로이드 툴바의 **앞으로 / 뒤로**는 사진끼리 한 단계씩 순서를 바꿉니다. 끝에 도달한 방향은 비활성화되며, 완전히 가려진 사진은 사진 선택 목록에서 고를 수 있습니다. 사진의 순서는 게시할 때 저장되고 편집 취소 시 되돌아갑니다. **스티커는 모든 폴라로이드보다 위에 유지**되며, 사진 순서 변경은 스티커 레이어에 영향을 주지 않습니다.
@@ -98,9 +98,9 @@
 
 GitHub 저장소 Settings → Pages → Source를 GitHub Actions로 설정합니다. `.github/workflows/pages.yml`은 저장소 변수 `APP_API_URL`의 공개 HTTPS API에 연결하는 빌드를 배포합니다. 기존 구성은 `GPU_API_URL`에서도 읽습니다. 브라우저별 시연을 배포하려면 `PAGES_DEMO=true`를 지정합니다. PostgreSQL과 파일은 실행 호스트에서 영속 저장하고 API 자격 증명은 호스트에 둡니다. 같은 산출물을 시연할 때는 빌드한 파일을 해당 경로에서 정적으로 서빙합니다.
 
-Windows에서는 PostgreSQL/pgvector와 격리 상품 검색 작업을 Docker에서 실행합니다. FastAPI와 SAM 2.1·YOLO 추론은 Windows Python 프로세스에서 실행하며, DirectML을 사용할 수 없는 실행 환경에서는 CPU로 추론합니다. APP_API_URL은 준비된 공유 서버에 연결하는 설정입니다. 공유 운영 시에는 API를 지속 실행할 호스트, 영속 PostgreSQL과 사진 저장 볼륨, HTTPS와 소셜 로그인 콜백 구성이 필요합니다. 운영 DB에 새 방명록·방문 이력을 쓰기 전에 관리 환경에서 backend/scripts/harden_database.py로 추가 테이블과 권한을 적용합니다. 기존 DB 백업과 사진 저장소는 호스트 이관 절차에서 별도로 다룹니다.
+Windows에서는 PostgreSQL/pgvector와 격리 상품 검색 작업을 Docker에서 실행합니다. API는 Rust(`backend/api`) 프로세스, SAM 2.1·YOLO 추론은 Python AI 워커(`server.ml_worker`) 프로세스에서 실행하며, DirectML을 사용할 수 없는 실행 환경에서는 CPU로 추론합니다. APP_API_URL은 준비된 공유 서버에 연결하는 설정입니다. 공유 운영 시에는 API를 지속 실행할 호스트, 영속 PostgreSQL과 사진 저장 볼륨, HTTPS와 소셜 로그인 콜백 구성이 필요합니다. DB 구조 변경은 서버 관리 메뉴의 업데이트가 백업 뒤 `goodmorning-api migrate`로 적용합니다. 기존 DB 백업과 사진 저장소는 호스트 이관 절차에서 별도로 다룹니다.
 
-Linux API 이미지와 PostgreSQL 초기화 절차는 [공용 API 실행 안내](backend/containers/api/README.md)를 참고합니다.
+Linux용 Rust API 이미지와 PostgreSQL 초기화 절차는 [공용 API 실행 안내](backend/containers/api/README.md)를 참고합니다.
 
 ```bash
 python3 backend/scripts/bundle_flutter_samples.py
@@ -151,19 +151,21 @@ GoodMorNing/
 │  ├─ web/                     웹 진입점, /admin·/db 조회 화면, 소셜 로그인 콜백
 │  └─ test/
 ├─ backend/
-│  ├─ api/                     Rust API (axum + PostgreSQL) — 전환 중, docs/backend-rust-design.md
+│  ├─ api/                     Rust API (axum + PostgreSQL), docs/backend-rust-design.md
 │  │  └─ src/                  controller(View) → service(ViewModel) → repository, model, constant
-│  ├─ server/                  Python: 현재 운영 API + AI 처리(SAM 2.1·YOLO 깊이·GLB)·상품 검색
-│  ├─ scripts/                 Windows 운영(control.ps1 등)·빌드·DB 보안 적용·검증 도구
-│  ├─ containers/              검색 격리 컨테이너, Linux API 이미지
-│  └─ db/                      SQL: migrations(Rust API 새 스키마), legacy(현재 Python 스키마)
+│  ├─ server/                  Python: AI 워커(SAM 2.1·YOLO 깊이·GLB, ml_worker.py)·상품 검색(goods/)
+│  ├─ scripts/                 Windows 운영(control.ps1·start/stop·switch-to-rust.ps1)·빌드·검증 도구
+│  ├─ containers/              검색 격리 컨테이너, Linux용 Rust API 이미지
+│  └─ db/                      SQL: migrations(스키마, goodmorning-api migrate), grants.sql(실행 권한)
 ├─ GoodMorning-Server.cmd      서버 관리 메뉴 (더블클릭)
 ├─ data/                      로컬 전용, Git 제외
-│  ├─ postgres.key            유지보수 관리자 비밀번호 (실행 서버에서 사용하지 않음)
-│  ├─ postgres-*.key          API·검색·조회 전용 DB 비밀번호
+│  ├─ postgres.key            유지보수 관리자 비밀번호 (migrate·백업에만 사용)
+│  ├─ postgres-v2-api.key     Rust API·AI 워커 전용 DB 비밀번호
+│  ├─ postgres-search.key     검색 전용 DB 비밀번호
+│  ├─ privacy-erasure/        탈퇴 기록 (DB 백업을 복원해도 탈퇴 회원이 돌아오지 않게, 31일)
 │  ├─ search-service.key      내부 검색 서버 전용 인증 키
 │  ├─ search-sandbox/         크롤러 키·최소 검색 설정·실행 지문 (Git 제외)
-│  ├─ backups/                SQLite 이행 전 백업
+│  ├─ backups/                DB 백업 (goodmorning_v2-*.dump, 전환 때 goodmorning-*.dump)
 │  ├─ assets/<id>/             원본 사진, 스티커, 메타데이터
 │  ├─ notebook-files/         다이어리 첨부 사진·GLB (소유자별 접근)
 │  ├─ models/sam2/             SAM 2 ONNX 모델 약 155MB
@@ -171,7 +173,7 @@ GoodMorNing/
 │  ├─ models/embeddinggemma-2/  고정 버전 사진 임베딩 모델
 │  ├─ search.local.json        쿠팡 키·검색 설정 (비공개)
 │  ├─ goods-cache/             공개 상품 임베딩 캐시
-│  ├─ access.key              외부 접속 키
+│  ├─ access.key              방문자 토큰 서명 키
 │  └─ verification/           로컬 검증 기록
 ├─ tools/                     로컬 Flutter SDK·cloudflared, Git 제외
 ├─ .venv/                     프로젝트 Python 환경, Git 제외
@@ -186,12 +188,12 @@ GoodMorNing/
 
 | 메뉴 | 하는 일 |
 |---|---|
-| 1 전체 켜기 | Docker Desktop을 켜고 DB → 검색 → API → 외부 연결(터널) 순서로 켠 뒤 Pages에 새 서버 주소를 연결 |
-| 2 전체 끄기 | API·검색·터널 정지 (DB 컨테이너는 유지) |
-| 3 API만 다시 켜기 | 외부 주소를 유지한 채 서버 코드만 다시 읽음 |
-| 4 최신 코드로 업데이트 | `git pull` → 패키지 확인 → 서버 정지 → DB 백업·복원 검증·스키마 적용(`harden_database.py`) → 재시작 |
-| 5 DB 백업 | `data/backups/goodmorning-날짜.dump` (최근 15개 유지) |
-| 6 로그 보기 | 서버·터널 오류 로그 마지막 25줄 |
+| 1 전체 켜기 | Docker Desktop을 켜고 DB → 검색 → Rust API(소스가 바뀌었으면 `cargo build --release`)·Python AI 워커 → 외부 연결(터널) 순서로 켠 뒤 Pages에 새 서버 주소를 연결 |
+| 2 전체 끄기 | API·AI 워커·검색·터널 정지 (DB 컨테이너는 유지) |
+| 3 API만 다시 켜기 | 외부 주소를 유지한 채 API·AI 워커만 다시 켬 |
+| 4 최신 코드로 업데이트 | `git pull` → `cargo build --release` → 패키지 확인 → 서버 정지 → `goodmorning_v2` 백업(`pg_restore --list` 확인) → `goodmorning-api migrate`·권한 → 검색 이미지 → 재시작 |
+| 5 DB 백업 | `data/backups/goodmorning_v2-날짜.dump` (최근 15개 유지) |
+| 6 로그 보기 | API·AI 워커·터널 오류 로그 마지막 25줄 |
 | 7 Pages 주소 다시 연결 | 지금 터널 주소로 Pages 재배포 (`niraaah/GoodMorNing` Actions 변수 권한 필요) |
 | 8/9 자동 켜기 | 이 계정으로 로그인하면 1분 뒤 자동으로 전체 켜기 / 해제 |
 
@@ -199,56 +201,45 @@ GoodMorNing/
 
 ## 현재 PC에서 실행
 
-프로젝트 위치: `C:\Users\meer\Downloads\goodmorning`
-
 ```powershell
-cd C:\Users\meer\Downloads\goodmorning
-.\scripts\start.ps1
+.\GoodMorning-Server.cmd start
 ```
 
-PC 안에서: **http://127.0.0.1:8787**
+PC 안에서: **http://127.0.0.1:8787** (Rust API `backend/api/target/release/goodmorning-api.exe`, AI 워커 `127.0.0.1:8789`)
 
-코드를 수정했다면 Flutter 앱을 다시 빌드합니다. 서버 Python 코드 수정 후에는 서버를 재시작합니다.
+Python API를 쓰던 서버 PC는 처음 한 번 `backend\scripts\switch-to-rust.ps1`로 옮깁니다. 순서와 명령은 [UPDATE.md](UPDATE.md)에 있습니다. Flutter 앱을 다시 빌드하려면 `.\backend\scripts\build.ps1`을 실행합니다.
 
-```powershell
-.\scripts\build.ps1
-.\scripts\stop.ps1
-.\scripts\start.ps1
-```
-
-현재 구성은 Windows / Python 3.12 / Flutter stable / AMD Radeon RX 9070 XT입니다. 시스템 전역 Flutter PATH는 변경하지 않았습니다.
+현재 구성은 Windows / Rust stable / Python 3.12 / Flutter stable / AMD Radeon RX 9070 XT입니다. 시스템 전역 Flutter PATH는 변경하지 않았습니다.
 
 ## 새 PC에서 설치
 
-Git, Python 3.12, Docker Desktop이 필요합니다. Windows DirectX 12 GPU에서는 DirectML을 사용하며, DirectML이 없는 환경에서는 CPU provider를 사용할 수 있습니다. 기본 설치 스크립트와 lock 파일은 Windows용입니다.
+Git, Rust(stable, [rustup](https://rustup.rs)), Python 3.12, Docker Desktop이 필요합니다. Windows DirectX 12 GPU에서는 DirectML을 사용하며, DirectML이 없는 환경에서는 CPU provider를 사용할 수 있습니다. 기본 설치 스크립트와 lock 파일은 Windows용입니다.
 
 ```powershell
 git clone https://github.com/niraaah/GoodMorNing.git
 cd GoodMorNing
-.\scripts\setup.ps1
-.\scripts\start.ps1
+.\backend\scripts\setup.ps1
+.\GoodMorning-Server.cmd start
 ```
 
 빌드에 필요한 예시 이미지는 앱에 포함되어 있습니다. 모델·SDK·사용자 사진·DB는 GitHub에 올리지 않으며, setup 과정에서 필요한 SDK와 모델을 받습니다. 모델 버전과 다운로드 파일의 해시는 `data/models/sam2/manifest.json`에 기록됩니다.
 
 ## PostgreSQL (Docker)
 
-DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/pgvector:0.8.7-pg17`)에서 실행합니다. API·검색·조회는 각각 별도 최소 권한 계정과 `data/postgres-*.key`를 사용하며, 관리자 `data/postgres.key`는 유지보수에만 사용합니다. 포트는 `127.0.0.1:55432`로 PC 안에서만 열립니다. 자료는 Docker 볼륨 `goodmorning-pgdata`, 사진·스티커·첨부·상품 이미지는 `data/`에 저장합니다. 기존 설치는 서버를 멈춘 뒤 `python backend/scripts/harden_database.py`로 백업·복원 검증과 권한/RLS 변경을 적용합니다. [보안 구성](docs/SECURITY.md)
+DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/pgvector:0.8.7-pg17`)의 데이터베이스 `goodmorning_v2`입니다. Rust API와 AI 워커는 `goodmorning_v2_api`, 격리 검색은 `goodmorning_search` 최소 권한 계정(`data/postgres-*.key`)을 쓰고, 관리자 `data/postgres.key`는 마이그레이션·백업·이전에만 씁니다. 실행 권한은 `backend/db/grants.sql`입니다. 포트는 `127.0.0.1:55432`로 PC 안에서만 열립니다. 자료는 Docker 볼륨 `goodmorning-pgdata`, 사진·스티커·첨부·상품 이미지는 `data/`에 저장합니다. [보안 구성](docs/SECURITY.md)
 
 ```powershell
-.\scripts\setup-postgres.ps1                     # 처음 한 번: 컨테이너·표 생성 (setup.ps1에 포함)
-.\scripts\start.ps1                              # 컨테이너가 꺼져 있으면 함께 켭니다
+.\backend\scripts\setup-postgres.ps1             # 새 PC 처음 한 번: 컨테이너·goodmorning_v2·마이그레이션 (setup.ps1에 포함)
+.\backend\scripts\switch-to-rust.ps1             # Python API를 쓰던 PC에서 한 번: 기존 DB → goodmorning_v2 이전
 ```
 
-이행은 `data/goodmorning.sqlite3`을 읽기만 합니다. `data/backups/`에 백업을 만든 뒤 표마다 행 수를 확인합니다. 하나라도 맞지 않으면 전체를 되돌립니다. 이미 자료가 있는 PostgreSQL에는 이행하지 않습니다. 시간은 TIMESTAMPTZ, JSON은 JSONB, 상품 임베딩은 pgvector `vector`로 바뀌며 API 응답은 이전과 같습니다.
+예전 Python API의 DB(`goodmorning`)는 전환 스크립트가 지우지 않습니다. 전환을 확인한 뒤에는 지워야 그 뒤 탈퇴한 회원의 자료가 남지 않습니다. 이전 도구(`goodmorning-api import-legacy`)는 빈 `goodmorning_v2`에만 쓰고, 기본은 연습(되돌림)이며 `--apply`일 때 표마다 행 수가 맞아야만 저장합니다. 화면에는 행 수만 나오고 개인정보는 출력하지 않습니다.
 
 ### Windows 로컬 DB 조회 및 관리
 
-- **상품 등록·수정·삭제**. [로컬 상품 관리 화면](http://127.0.0.1:8787/admin/products.html)에서 소셜 로그인합니다. 최초 한 번 등록 코드를 받아 Windows 로컬 `/admin/`의 **상품 관리자 등록**에서 승인한 뒤에는, 해당 계정으로 로그인하면 매번 PC 승인 없이 이용할 수 있습니다. 일반 회원·방문자는 사용할 수 없습니다. 서버와 DB는 PC에서 계속 실행되어야 합니다.
-- 관리자 계정 목록은 무시되는 `data/catalog-admins.local.json`에만 저장합니다. 로컬 화면의 **상품 관리자 권한 모두 회수**로 차단할 수 있습니다. 상품 관리 세션은 기존 소셜 로그인 만료·로그아웃·탈퇴 정책을 따릅니다. 별도 공용 비밀번호나 로그인 비밀키를 Pages에 넣지 않습니다.
-- 상품명·브랜드/제조사·설명·바코드·상품 링크·확인 상태를 관리합니다. 바코드 체크섬과 중복, URL 허용목록, 수정 버전을 서버에서 검증합니다. 확인 완료 상품은 로컬 서버의 앱 바코드 조회와 상품 목록에 반영됩니다. 링크가 없으면 네이버 쇼핑 검색으로 연결합니다. 상품명 입력 확인 후 삭제하면 새 바코드 조회·공개 목록에서 제외하고 기존 연결 기록은 보존합니다. 삭제된 상품을 포함해 검색하면 복원할 수 있습니다.
-- 기존 DB에 처음 적용할 때 API·검색 서버를 멈춘 뒤 `.venv/Scripts/python.exe backend/scripts/setup_catalog_admin.py`를 실행합니다. 백업을 실제 임시 DB에 복원 검증한 뒤 기존 행을 보존하며 상품 전용 DB 역할을 설치합니다. 관리자 DB 비밀번호를 웹 요청에서 사용하는 대체 경로는 없습니다. API와 로컬 웹 빌드도 함께 갱신합니다.
-- **Windows PC에서 열기**. 서버 PC에서 `http://127.0.0.1:8787/admin/`으로 접속합니다.
+- **상품 등록·수정·삭제**. [로컬 상품 관리 화면](http://127.0.0.1:8787/admin/products.html)에서 소셜 로그인합니다. 상품 관리자는 `catalog_admins` 표에 있는 회원이며, 서버 PC에서 `goodmorning-api grant-catalog-admin <회원 public_id>`로 추가합니다(전환할 때 `data/catalog-admins.local.json`의 관리자는 그대로 옮겨집니다). 일반 회원·방문자는 사용할 수 없습니다.
+- 상품명·브랜드/제조사·설명·바코드·상품 링크·확인 상태를 관리합니다. 바코드 체크섬과 중복, URL 허용목록, 수정 버전을 서버에서 검증합니다. 확인 완료 상품은 앱 바코드 조회와 상품 목록에 반영됩니다. 링크가 없으면 네이버 쇼핑 검색으로 연결합니다. 상품명 입력 확인 후 삭제하면 새 바코드 조회·공개 목록에서 제외하고 기존 연결 기록은 보존합니다.
+- 예전 원격 SQL 조회·승인 화면(`/api/admin/summary`, `/api/admin/query`, `/api/admin/remote/*`, `/api/admin/approvals/*`)은 410으로 닫았습니다. DB 조회는 서버 PC의 DB 도구로 합니다.
 
 ## 민감정보 보호
 
@@ -276,14 +267,11 @@ DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/p
 | `POST /api/stickers` | multipart `photo`, `name`, `box` → 비동기 스티커 생성 |
 | `GET /api/jobs/{id}` | 생성 상태와 진행률 |
 | `POST /api/photos` | 폴라로이드 사진 저장 |
-| `GET /api/diaries` | 저장된 다이어리 |
-| `PUT /api/diaries/{id}` | 다이어리와 배치 저장 |
+| `GET /api/diaries` | 첫 편집기 시절 다이어리(이전 자료, 읽기 전용) |
 | `GET /files/{id}/sticker.glb` | 입체 스티커 |
-| `GET /files/{id}/sticker.ply` | Gaussian PLY |
-| `GET /api/admin/summary` | 로컬 소유자 전용: 허용된 표의 행 수·PostgreSQL/pgvector 버전·DB 크기 |
-| `POST /api/admin/query` | 로컬 소유자 전용: `sql` 한 문장을 읽기 전용으로 실행 (300행·5초 제한) |
-| `/api/admin/remote/*` | 공개 앱에서 외부 조회 요청·상태·승인받은 조회·종료 |
-| `/api/admin/approvals/*` | Windows PC의 로컬 승인·대기 상태·외부 조회 종료 |
+| `/api/admin/catalog/*` | 상품 관리자 전용 상품 목록·저장·삭제 |
+
+전체 경로와 형식은 [API 계약](docs/api-contract.md)에 있습니다.
 
 `box`는 `[left, top, right, bottom]` JSON 문자열이며 각 좌표는 0~1입니다. 사진 크기는 최대 16MB, 2,400만 화소이고 처리용으로 축소됩니다. 생성은 GPU 작업 한 개씩 순차 처리합니다.
 
@@ -297,12 +285,13 @@ DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/p
 - 사용자 요청에 따라 추가 자동 테스트는 중단했습니다. 제공한 확인 스크립트는 필요할 때 직접 실행할 수 있습니다.
 - 샘플 생성 확인 스크립트는 실제 에셋과 다이어리 데이터를 추가합니다.
 
-서버 테스트는 Docker PostgreSQL에 테스트마다 임시 DB를 만들었다가 지웁니다. 다른 PostgreSQL을 쓰려면 `GOODMORNING_TEST_DATABASE_URL`을 지정합니다. 둘 다 없으면 건너뜁니다.
+서버 테스트는 PostgreSQL(pgvector)에 테스트마다 임시 DB를 만들었다가 지웁니다. `TEST_DATABASE_URL`(Rust·Python 공통)이 없으면 DB 테스트는 건너뜁니다.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest server\test_app.py -q
-cd app
-..\tools\flutter\bin\flutter.bat test
+cd backend\api; cargo test --locked; cd ..\..
+python backend\scripts\check_rust_style.py
+cd backend; ..\.venv\Scripts\python.exe -m pytest server -q; cd ..
+cd frontend; ..\tools\flutter\bin\flutter.bat test; cd ..
 ```
 
 ## 소셜 로그인 설정
@@ -316,15 +305,9 @@ cd app
 
 운영자는 **Team GoodGeeks**, 개인정보 문의는 **goodgeeks.info@gmail.com**입니다. 로그인 전·계정설정에서 [이용약관](docs/TERMS.md)과 [개인정보 처리방침](docs/PRIVACY.md)을 볼 수 있습니다. 현재 코드에 적용한 보호 조치와 외부 인프라 경유·보존 기간을 기재했고, 국외 이전·위치 기능 등 확정이 필요한 운영 사항은 [공개 운영 전 확인](docs/LEGAL_REVIEW.md)에 구분했습니다.
 
-기존 설치의 계정 스키마 갱신:
+기존 설치의 DB 구조 갱신은 `.\GoodMorning-Server.cmd update`(백업 → `goodmorning-api migrate`)가 합니다. 런타임 API는 표 구조를 바꿀 수 없는 계정으로 실행합니다.
 
-```powershell
-.\GoodMorning-Server.cmd update   # 백업·복원 검증 후 스키마 적용(harden_database.py)
-```
-
-진행 중인 작업이 없어야 하며, 백업을 임시 DB에 실제 복원하고 기존 열의 값 보존을 검사한 뒤 추가 스키마와 제한 권한을 적용합니다. 런타임은 관리자 DB 권한을 사용하지 않습니다. 새 설치는 기존 setup-postgres 절차에 포함됩니다.
-
-관련 파일: `frontend/lib/account_page.dart`(프로필·설정·법적 안내), `backend/server/accounts.py`(프로필·탈퇴·재시도), `backend/server/account_policy.py`(문서 버전), `backend/db/legacy/auth_schema.sql`(프로필·동의·삭제 상태), `backend/server/test_accounts.py`(합성 계정 검증). 공개 Git에는 키·DB·사진·백업을 포함하지 않습니다.
+관련 파일: `frontend/lib/account_page.dart`(프로필·설정·법적 안내), `backend/api/src/service/account_service.rs`(프로필·탈퇴), `backend/api/src/service/account_erasure.rs`·`erasure_ledger.rs`(삭제 재시도·탈퇴 기록), `backend/api/tests/accounts_api.rs`(합성 계정 검증). 공개 Git에는 키·DB·사진·백업을 포함하지 않습니다.
 
 관리 DB 백업은 생성 후 7일 기준으로 정리하며 PC가 꺼졌다면 다음 시작에 정리합니다. `data/privacy-erasure/`는 복원 시 재접속 방지·삭제 재시도용 최소 기록으로 최대 31일 유지하며, 삭제 실패가 남아 있으면 완료까지 보관합니다. 복구 작업에서 이 폴더를 과거 DB와 함께 되돌리거나 지우지 마세요. 수동/OS 백업과 이전 SQLite 원본은 별도 파기 점검 대상입니다. 방문자 토큰은 30일 유효하며 이전 형식은 2026-12-27 UTC에 종료됩니다.
 

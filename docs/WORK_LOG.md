@@ -537,3 +537,30 @@ Rust API는 아직 운영에 연결하지 않았습니다(포트 8790·별도 DB
 - 바이너리 스모크: `migrate`, `grant-catalog-admin`, 서버 시작 후 `/auth/providers`·`/api/presentation/catalog`·설정 없는 로그인 503
 
 **확인하지 않은 것:** 실제 Google·카카오·네이버 로그인과 연결 해제, 실제 검색 서비스(UPCitemdb·사진 검색), 실제 워커(SAM 2.1)로 상품이 붙은 스티커 완료, 앱·관리 화면에서의 확인. Python의 탈퇴 기록 파일(백업 복원 대비)은 옮기지 않았습니다. Rust API는 아직 운영에 연결하지 않았습니다.
+
+## 2026-12-04 Rust 백엔드 5단계: 기존 DB 이전·운영 전환·Python API 삭제
+
+**이전 도구(`goodmorning-api import-legacy`):**
+- 기존 Python DB를 빈 `goodmorning_v2`로 한 트랜잭션에서 옮깁니다. 기본은 연습(끝에 되돌림)이고 `--apply`이면서 행 수가 모두 맞을 때만 저장합니다. 이미 자료가 있는 v2 DB(샘플 스티커 제외)는 거부합니다.
+- 기존 표마다 읽은 행·옮긴 행·건너뛴 행(이유별)을, 새 표마다 쓴 행과 실제 행을 출력합니다. 하나라도 다르면 되돌리고 0이 아닌 종료 코드로 끝납니다. 출력은 행 수뿐이고 DB 오류도 코드·표·제약 이름만 보여 줍니다.
+- 옮기는 것: 소유자(`guest-…`·`member-…`·`private` → `users.legacy_owner`, 회원·연결된 방문자는 기존 id 유지), 프로필·아바타·동의·탈퇴 상태, 소셜 연결, 살아 있는 세션(16진 해시 → bytea, 만료 유지, 다시 로그인 불필요), 막힌 방문자, 스티커·소유·휴지통, 굿즈 연결(`asset_product_links`, 없으면 확인된 `metadata.goods`), 장(`story:chiikawa`·`page:N`·`book:<id>:page:N`·표지·`home-note` → 다이어리·장·금고, 책 id = 다이어리 id), 첨부(id 유지), 공개 장(`snapshot.page` → 그 다이어리의 공유, revision 유지), 친구·대화·다이어리별 방명록·방문, 상품·바코드·링크·수정 이력, 상품 관리자(`data/catalog-admins.local.json`), 검색 카탈로그 표, 첫 편집기 다이어리.
+- 옮기지 않는 것: 진행 중이던 작업, 사진 검색 결과(하루짜리), 로그인 시도, 레이더 위치, 기존 구조 투영 표(`user_notebooks`·`diary_pages`·`diary_page_items`), 샘플 스티커 행. `data/assets`·`data/notebook-files` 파일은 그대로 둡니다.
+
+**탈퇴 기록:** Python의 `data/privacy-erasure/<user id>.json`을 Rust로 옮겼습니다. 탈퇴를 시작하기 전에 같은 형식으로 쓰고, 서버 시작 때와 1분마다 다시 적용(방문자 소유자 31일 차단, 남아 있는 회원은 탈퇴 처리 후 다시 삭제)하며 31일 지난 기록은 지웁니다. 이전 도구도 기존 기록을 적용합니다.
+
+**검색 서비스:** 마이그레이션 `0004_search_catalog.sql`(pgvector 판매처 목록·가격 이력·수집 기록·검색 캐시·이미지·임베딩, `prototype_diaries`)과 `backend/db/grants.sql`(`goodmorning_v2_api` 행 읽기·쓰기만, `goodmorning_search` 상품 읽기와 검색 표 쓰기만)을 추가했습니다. `server/db.py`는 검색 역할 전용으로 줄이고 v2 DB(`GOODMORNING_DATABASE_NAME`, 기본 `goodmorning_v2`)에 접속합니다. 판매처 상품은 `product_id`로 v2 상품을 가리킵니다.
+
+**Rust API 변경:** `serve`·`grant-catalog-admin`·`import-legacy`는 마이그레이션이 모두 적용된 DB에서만 동작하고 `migrate`만 구조를 바꿉니다(런타임 역할은 DDL 불가). `data/access.key`가 없으면 새로 만듭니다. 앱이 빈 첫 장에서 읽는 `GET /api/diaries`를 추가했습니다(Rust에 없어서 새 방문자의 첫 장 읽기가 실패할 수 있었음).
+
+**Windows 운영:** `start.ps1`은 Rust 바이너리(소스가 더 새로우면 `cargo build --release`)를 `127.0.0.1:8787`에서, AI 워커를 `python -m server.ml_worker`로, 검색 샌드박스를 함께 켭니다. `stop.ps1`은 API·워커·검색·터널을 끕니다(예전 uvicorn도 인식). 서버 관리 메뉴는 AI 워커 상태를 보여 주고, 업데이트는 받기 → Rust 빌드 → pip → v2 백업(`pg_restore --list` 확인) → `migrate`·권한 → 검색 이미지 → 재시작입니다. 한 번만 쓰는 `switch-to-rust.ps1`과 DB 준비·권한·백업용 `v2_database.py`, 공통 `rust-common.ps1`을 추가했습니다. 새 PC 설치(`setup-postgres.ps1`)도 v2 DB를 만듭니다.
+
+**삭제(의존 관계 확인 후):** `ml_worker.py`(stickers·gpu·depth·segmentation·gaussian·process·vendor)와 검색·크롤러(`goods/` worker·crawler_service·crawl·catalog·config·coupang·upcitemdb·barcode, `db.py`)가 import하지 않는 Python API 전체(`app.py`, `notebook.py`, `collectors.py`, `nearby.py`, `social_auth.py`, `access.py`, `accounts.py`, `account_policy.py`, `admin*.py`, `presentation.py`, `catalog_admin*.py`, `catalog_access.py`, `asset_trash.py`, `diary_store.py`, `bootstrap.py`, `db_security.py`, `goods/api.py`)와 그 테스트 8개, `backend/db/legacy`(테스트용 사본은 `backend/api/tests/fixtures/legacy_schema.sql`), Python API 전용 스크립트(`harden_database.py`, `migrate_diary_structure.py`, `setup_catalog_admin.py`, `build_api_image.py`). `backend/containers/api`는 Rust 다단계 Dockerfile과 compose로 바꿨습니다. CI의 database 작업은 남은 Python 테스트만 실행합니다.
+
+**검증:**
+- Rust 단위 테스트 68개(신규 12: 소유자 문자열, 회원 id 유지, 세션 해시 변환·만료, 장 주소 → 다이어리·장·금고, 공개 스냅숏 → 다이어리, 장 본문 한도, 바코드·굿즈, 인자 해석, 탈퇴 기록 형식·한 번만 쓰기)
+- 실제 PostgreSQL 통합 테스트 34개(기존 32 + 신규 2): 기존 스키마 DB에 방문자·회원(세션·아바타)·승격 방문자·탈퇴 회원·스티커(휴지통·굿즈 연결·샘플)·장(책·표지·금고)·첨부·공개·친구·대화·방명록·방문·상품(바코드·판매처·벡터)을 넣고, 연습 실행이 아무것도 쓰지 않는 것, 적용 후 행과 HTTP(회원 토큰 `/auth/me`, 다이어리·장, 보물함·휴지통, 공개·방명록·친구·대화·공개 다이어리, 바코드, 방문자 토큰의 장·금고·`/api/diaries`, 승격된 옛 방문자 토큰 401, 탈퇴 기록 회원 401과 정리), 두 번째 적용 거부, 탈퇴 때 기록 쓰기와 복원된 회원 재삭제를 확인
+- Python 테스트 46개(신규 `test_search_catalog.py` 3개: 검색 역할로 v2 카탈로그 기록·조회·이미지·벡터, 계정 표 접근 거부)
+- `cargo build --release` 경고 0, `check_rust_style.py`, `compileall`, JS 콜백 테스트 6개, `check_secrets.py` 0건
+- PowerShell 스크립트 14개 구문 검사, `GoodMorning-Server.cmd status`(이 PC: 모두 꺼짐 표시, 오류 없음)
+
+**확인하지 않은 것:** 실제 운영 DB로 `switch-to-rust.ps1` 실행(이 PC에 Docker·운영 DB 없음), Linux용 Rust 이미지 빌드(Docker 없음), 실제 소셜 로그인, 실제 SAM 2.1·YOLO 워커, 실제 검색 컨테이너, Flutter 앱을 Rust API에 연결한 화면. 레이더 위치를 DB(`presence`)에 두는 변화는 `docs/PRIVACY.md`를 고친 뒤 운영에 적용해야 하는데, 이번 전환 스크립트를 실행하면 그 상태로 운영됩니다.

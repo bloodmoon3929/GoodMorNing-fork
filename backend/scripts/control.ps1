@@ -10,6 +10,7 @@ $python = Join-Path $projectRoot '.venv\Scripts\python.exe'
 $logs = Join-Path $projectRoot 'logs'
 $pagesUrl = 'https://niraaah.github.io/GoodMorNing/'
 $taskName = 'GoodMorning Server'
+. (Join-Path $PSScriptRoot 'rust-common.ps1')
 
 function Say([string]$text, [string]$color = 'Gray') { Write-Host $text -ForegroundColor $color }
 function Ok([string]$text) { Say "  [OK] $text" 'Green' }
@@ -32,7 +33,7 @@ function Get-TunnelUrl {
 }
 
 function Get-Status {
-  $status = [ordered]@{ Docker = $false; Database = $false; Api = $false; Engine = ''; Tunnel = $null; Pages = $null }
+  $status = [ordered]@{ Docker = $false; Database = $false; Api = $false; Engine = ''; Worker = $false; Tunnel = $null; Pages = $null }
   if (Use-Docker) {
     docker version --format '{{.Server.Version}}' 2>$null | Out-Null
     $status.Docker = ($LASTEXITCODE -eq 0)
@@ -45,6 +46,7 @@ function Get-Status {
     $health = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 3
     $status.Api = $true
     $status.Engine = [string]$health.engine
+    $status.Worker = ($health.worker_ready -eq $true)
   } catch {}
   $status.Tunnel = Get-TunnelUrl
   try {
@@ -60,7 +62,8 @@ function Show-Status {
   Say '  굿모닝 서버 상태' 'Cyan'
   if ($s.Docker) { Ok 'Docker Desktop 실행 중' } else { Bad 'Docker Desktop 꺼짐' }
   if ($s.Database) { Ok 'DB(PostgreSQL) 실행 중' } else { Bad 'DB 꺼짐' }
-  if ($s.Api) { Ok "API 실행 중 (http://127.0.0.1:$Port, 엔진 $($s.Engine))" } else { Bad 'API 꺼짐' }
+  if ($s.Api) { Ok "API(Rust) 실행 중 (http://127.0.0.1:$Port, 엔진 $($s.Engine))" } else { Bad 'API(Rust) 꺼짐' }
+  if ($s.Worker) { Ok 'AI 워커(Python) 준비됨' } elseif ($s.Api) { Bad 'AI 워커(Python) 응답 없음 - 스티커 만들기가 멈춰 있어요' } else { Bad 'AI 워커(Python) 꺼짐' }
   if ($s.Tunnel -and $s.Tunnel -ne 'starting') { Ok "외부 연결(터널) $($s.Tunnel)" }
   elseif ($s.Tunnel -eq 'starting') { Bad '외부 연결(터널) 주소 받는 중' }
   else { Bad '외부 연결(터널) 꺼짐 - Pages에서 서버에 접속할 수 없어요' }
@@ -115,9 +118,9 @@ function Start-Tunnel {
 }
 
 function Start-All {
-  if (-not (Test-Path -LiteralPath $python)) { throw 'Python 환경(.venv)이 없어요. 처음 한 번 scripts\setup.ps1 을 실행해 주세요.' }
+  if (-not (Test-Path -LiteralPath $python)) { throw 'Python 환경(.venv)이 없어요. 처음 한 번 backend\scripts\setup.ps1 을 실행해 주세요.' }
   Wait-Docker
-  Say '  DB·검색·API를 켜는 중...'
+  Say '  DB·검색·API(Rust)·AI 워커를 켜는 중... (코드가 바뀌었으면 Rust 빌드부터 해요)'
   & (Join-Path $PSScriptRoot 'start.ps1') -Port $Port
   if (-not (Wait-Api)) { throw "API가 응답하지 않아요. [6] 로그를 확인해 주세요." }
   Ok 'API 준비됨'
@@ -150,35 +153,36 @@ function Update-Server {
   git pull --ff-only --quiet
   if ($LASTEXITCODE -ne 0) { throw 'git pull 실패 (자동 병합 불가). 직접 확인해 주세요.' }
   Ok "코드 $behind 개 커밋 반영"
+  Say '  Rust API 빌드 중 (cargo build --release)...'
+  Update-RustBinary -Force | Out-Null
   Say '  Python 패키지 확인 중...'
   & $python -m pip install --quiet -r backend\server\requirements-windows-lock.txt
   if ($LASTEXITCODE -ne 0) { throw '패키지 설치 실패' }
   Wait-Docker
-  Say '  서버를 잠시 멈추고 DB 백업·복원 검증 후 스키마를 적용해요...'
+  Say '  서버를 잠시 멈추고 DB 백업·검증 후 마이그레이션을 적용해요...'
   Stop-All -KeepTunnel
-  & $python backend\scripts\harden_database.py
-  $migrated = ($LASTEXITCODE -eq 0)
+  $archive = Invoke-V2Database @('backup')
+  Ok "백업 저장·목록 확인: $archive"
+  Invoke-RustApi -Role admin -Arguments @('migrate')
+  Invoke-V2Database @('grant') | Out-Null
+  & $python backend\scripts\search_sandbox.py build
+  if ($LASTEXITCODE -ne 0) { Bad '검색 컨테이너 다시 만들기 실패 - 이전 이미지로 켜요.' }
   & (Join-Path $PSScriptRoot 'start.ps1') -Port $Port
-  if (-not $migrated) { throw 'DB 스키마 적용 실패 - 기존 데이터는 그대로예요. 서버는 이전 스키마로 다시 켰어요.' }
   if (Wait-Api) { Ok '업데이트 완료, 서버 다시 켜짐' } else { throw 'API가 응답하지 않아요. [6] 로그를 확인해 주세요.' }
   if (-not (Get-TunnelUrl)) { Start-Tunnel }
 }
 
 function Backup-Database {
   Wait-Docker
-  $output = & $python -c "import sys; sys.path.insert(0, 'backend'); from scripts.migrate_diary_structure import backup; print(backup())"
-  if ($LASTEXITCODE -ne 0) { throw '백업 실패' }
-  $source = Get-Item -LiteralPath ([string]$output).Trim()
-  $target = Join-Path $source.DirectoryName ('goodmorning-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.dump')
-  Move-Item -LiteralPath $source.FullName -Destination $target
-  Ok "백업 저장: $target"
-  # Keep the 15 newest manual backups.
-  Get-ChildItem -LiteralPath $source.DirectoryName -Filter 'goodmorning-*.dump' |
+  $archive = Get-Item -LiteralPath ([string](Invoke-V2Database @('backup'))).Trim()
+  Ok "백업 저장: $($archive.FullName)"
+  # Keep the 15 newest v2 backups.
+  Get-ChildItem -LiteralPath $archive.DirectoryName -Filter 'goodmorning_v2-*.dump' |
     Sort-Object LastWriteTime -Descending | Select-Object -Skip 15 | Remove-Item -Force
 }
 
 function Show-Logs {
-  foreach ($name in @('server.err.log', 'tunnel.err.log')) {
+  foreach ($name in @('server.err.log', 'worker.err.log', 'tunnel.err.log')) {
     $path = Join-Path $logs $name
     Say "  --- $name (마지막 25줄) ---" 'Cyan'
     if (Test-Path -LiteralPath $path) { Get-Content -LiteralPath $path -Tail 25 } else { Say '  (없음)' }
@@ -228,11 +232,11 @@ if ($Action -ne 'menu') {
 }
 
 $menu = [ordered]@{
-  '1' = @('start', '전체 켜기 (Docker -> DB -> API -> 외부 연결 -> Pages 주소)')
+  '1' = @('start', '전체 켜기 (Docker -> DB -> 검색 -> API(Rust)·AI 워커 -> 외부 연결 -> Pages 주소)')
   '2' = @('stop', '전체 끄기')
-  '3' = @('restart', 'API만 다시 켜기 (외부 주소 유지)')
-  '4' = @('update', '최신 코드로 업데이트 (받기 -> 백업 -> DB 스키마 -> 재시작)')
-  '5' = @('backup', 'DB 백업만')
+  '3' = @('restart', 'API·AI 워커만 다시 켜기 (외부 주소 유지)')
+  '4' = @('update', '최신 코드로 업데이트 (받기 -> Rust 빌드 -> 패키지 -> DB 백업 -> 마이그레이션 -> 재시작)')
+  '5' = @('backup', 'DB 백업만 (goodmorning_v2)')
   '6' = @('logs', '최근 오류 로그 보기')
   '7' = @('link', 'Pages에 지금 서버 주소 다시 연결')
   '8' = @('autostart-on', '로그인 시 자동 켜기')

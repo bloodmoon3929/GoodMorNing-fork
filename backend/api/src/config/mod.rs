@@ -191,7 +191,20 @@ fn readVariable(name: EnvironmentName) -> Option<String> {
 
 fn readAccessKey(dataDirectory: &Path) -> Result<String, String> {
     let keyPath = dataDirectory.join(DefaultSetting::AccessKeyFile.getText());
-    let contents = std::fs::read_to_string(&keyPath)
-        .map_err(|_| format!("{} is missing; start the Python API once to create it", keyPath.display()))?;
+    if !keyPath.exists() {
+        createAccessKey(&keyPath)?;
+    }
+    let contents = std::fs::read_to_string(&keyPath).map_err(|_| format!("{} could not be read", keyPath.display()))?;
     Ok(contents.trim().to_owned())
+}
+
+/// A new server signs visitor tokens with a fresh random key (an existing
+/// server keeps the key the Python API made, so visitors stay signed in).
+fn createAccessKey(keyPath: &Path) -> Result<(), String> {
+    let describeFailure = |_| format!("{} could not be created", keyPath.display());
+    if let Some(dataDirectory) = keyPath.parent() {
+        std::fs::create_dir_all(dataDirectory).map_err(describeFailure)?;
+    }
+    let mut keyFile = std::fs::OpenOptions::new().write(true).create_new(true).open(keyPath).map_err(describeFailure)?;
+    std::io::Write::write_all(&mut keyFile, crate::service::token_service::createUrlSafeSecret().as_bytes()).map_err(describeFailure)
 }

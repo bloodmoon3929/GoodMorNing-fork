@@ -21,8 +21,6 @@ from pydantic import BaseModel, Field
 from .config import ROOT, DATA, MODEL_REVISION, settings, egress_proxy
 from .coupang import search as coupang_search
 from . import catalog, upcitemdb
-from .. import db
-db.select_service('search')
 
 log=logging.getLogger('goods-search')
 cache=DATA/'goods-cache'; cache.mkdir(parents=True,exist_ok=True)

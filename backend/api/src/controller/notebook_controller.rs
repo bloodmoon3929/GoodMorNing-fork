@@ -1,4 +1,4 @@
-//! `/api/notebook/*`: translates HTTP into NotebookService calls.
+//! `/api/notebook/*` and `/api/diaries`: translates HTTP into NotebookService calls.
 
 use axum::Json;
 use axum::body::Bytes;
@@ -22,6 +22,13 @@ pub struct BookQuery {
 pub struct BookTitleRequest {
     #[serde(default)]
     title: String,
+}
+
+/// `GET /api/diaries`: the first editor's diaries (imported from the
+/// Python API), newest first; the app reads them once for an empty page.
+pub async fn listPrototypeDiaries(State(appState): State<AppState>, caller: ReadyCaller) -> ApiResult<Json<Value>> {
+    let diaries = NotebookService::new(&appState, caller.getUser()).listPrototypeDiaries().await?;
+    Ok(Json(diaries))
 }
 
 pub async fn listBooks(State(appState): State<AppState>, caller: ReadyCaller) -> ApiResult<Json<Value>> {

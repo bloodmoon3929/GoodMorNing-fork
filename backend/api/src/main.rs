@@ -1,5 +1,9 @@
-//! `goodmorning-api serve` (default), `goodmorning-api migrate`, or
-//! `goodmorning-api grant-catalog-admin <member public id>`.
+//! `goodmorning-api serve` (default), `goodmorning-api migrate`,
+//! `goodmorning-api grant-catalog-admin <member public id>`, or
+//! `goodmorning-api import-legacy [--from <url>] [--apply] [--catalog-admins <file>]`.
+//!
+//! Only `migrate` changes the schema (run it with the owner's database
+//! URL); every other command refuses a database with pending migrations.
 
 #![allow(non_snake_case)]
 
@@ -7,10 +11,14 @@ use std::net::SocketAddr;
 
 use goodmorning_api::buildRouter;
 use goodmorning_api::config::AppConfig;
-use goodmorning_api::constant::CatalogText;
-use goodmorning_api::database::{applyMigrations, connectDatabase};
+use goodmorning_api::constant::{CatalogText, ImportText};
+use goodmorning_api::database::{applyMigrations, connectDatabase, verifyMigrationsApplied};
+use goodmorning_api::model::ImportOptions;
 use goodmorning_api::repository::CatalogRepository;
 use goodmorning_api::service::account_erasure::runAccountMaintenanceLoop;
+use goodmorning_api::service::erasure_ledger::reapplyErasureLedger;
+use goodmorning_api::service::legacy_import::importLegacyDatabase;
+use goodmorning_api::service::legacy_report::{describeDatabaseFailure, formatImportReport};
 use goodmorning_api::service::radar_service::runPresenceCleanupLoop;
 use goodmorning_api::service::studio_maintenance::{
     prepareStorageFolders, recoverInterruptedJobs, runTrashPurgeLoop, seedSampleStickers,
@@ -23,19 +31,30 @@ const MIGRATE_COMMAND: &str = "migrate";
 #[tokio::main]
 async fn main() -> Result<(), String> {
     let appConfig = AppConfig::loadFromEnvironment()?;
-    let databasePool = connectDatabase(appConfig.getDatabaseUrl()).await.map_err(|failure| failure.to_string())?;
-    applyMigrations(&databasePool, appConfig.getMigrationsDirectory()).await?;
-    let commandName = std::env::args().nth(1).unwrap_or_default();
+    let databasePool = connectDatabase(appConfig.getDatabaseUrl()).await.map_err(|failure| describeDatabaseFailure(&failure))?;
+    let commandArguments: Vec<String> = std::env::args().skip(1).collect();
+    runCommand(databasePool, appConfig, &commandArguments).await
+}
+
+async fn runCommand(databasePool: PgPool, appConfig: AppConfig, commandArguments: &[String]) -> Result<(), String> {
+    let commandName = commandArguments.first().cloned().unwrap_or_default();
     if commandName == MIGRATE_COMMAND {
-        println!("migrations applied");
-        return Ok(());
+        return migrateDatabase(&databasePool, &appConfig).await;
     }
+    verifyMigrationsApplied(&databasePool, appConfig.getMigrationsDirectory()).await?;
     if commandName == CatalogText::GrantCommand.getText() {
-        return grantCatalogAdmin(&databasePool, std::env::args().nth(2)).await;
+        return grantCatalogAdmin(&databasePool, commandArguments.get(1).cloned()).await;
     }
-    let appState = AppState::new(databasePool, appConfig);
-    prepareStudio(&appState).await?;
-    serveRequests(appState).await
+    if commandName == ImportText::Command.getText() {
+        return importLegacy(&databasePool, &appConfig, &commandArguments[1..]).await;
+    }
+    serveRequests(AppState::new(databasePool, appConfig)).await
+}
+
+async fn migrateDatabase(databasePool: &PgPool, appConfig: &AppConfig) -> Result<(), String> {
+    applyMigrations(databasePool, appConfig.getMigrationsDirectory()).await?;
+    println!("migrations applied");
+    Ok(())
 }
 
 /// Lets the member with this public id use the catalog management page.
@@ -50,11 +69,32 @@ async fn grantCatalogAdmin(databasePool: &PgPool, publicIdText: Option<String>) 
     Ok(())
 }
 
-/// Folders, the three samples, and jobs a previous run left `running`.
+/// Dry run by default; prints counts only and fails when they differ.
+async fn importLegacy(databasePool: &PgPool, appConfig: &AppConfig, importArguments: &[String]) -> Result<(), String> {
+    let environmentUrl = std::env::var(ImportText::LegacyUrlVariable.getText()).ok().filter(|url| !url.is_empty());
+    let importOptions = ImportOptions::parseArguments(importArguments, appConfig.getDataDirectory(), environmentUrl)?;
+    let legacyPool = connectDatabase(importOptions.getLegacyDatabaseUrl()).await.map_err(|failure| describeDatabaseFailure(&failure))?;
+    let importReport = importLegacyDatabase(&legacyPool, databasePool, &importOptions).await?;
+    println!("{}", formatImportReport(&importReport));
+    if !importReport.isConsistent() {
+        return Err(ImportText::MismatchMessage.getText().to_owned());
+    }
+    let outcomeMessage = match importReport.isCommitted() {
+        true => ImportText::AppliedMessage,
+        false => ImportText::DryRunMessage,
+    };
+    println!("{}", outcomeMessage.getText());
+    Ok(())
+}
+
+/// Folders, the three samples, the erasure ledger, and jobs a previous run
+/// left `running`.
 async fn prepareStudio(appState: &AppState) -> Result<(), String> {
     let describeFailure = |failure: goodmorning_api::error::ApiError| format!("{:?}", failure.getErrorMessage());
     prepareStorageFolders(appState).await.map_err(describeFailure)?;
     seedSampleStickers(appState).await.map_err(describeFailure)?;
+    let ledgerRecords = reapplyErasureLedger(appState).await.map_err(describeFailure)?;
+    println!("re-applied {ledgerRecords} privacy erasure record(s)");
     let interruptedJobs = recoverInterruptedJobs(appState.getDatabasePool()).await.map_err(describeFailure)?;
     println!("marked {interruptedJobs} interrupted sticker job(s) as failed");
     Ok(())
@@ -63,6 +103,7 @@ async fn prepareStudio(appState: &AppState) -> Result<(), String> {
 /// Starts the background upkeep and serves HTTP (with peer addresses for
 /// the login rate limit).
 async fn serveRequests(appState: AppState) -> Result<(), String> {
+    prepareStudio(&appState).await?;
     tokio::spawn(runTrashPurgeLoop(appState.clone()));
     tokio::spawn(runPresenceCleanupLoop(appState.clone()));
     tokio::spawn(runAccountMaintenanceLoop(appState.clone()));
