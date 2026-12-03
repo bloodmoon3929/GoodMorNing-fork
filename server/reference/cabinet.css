@@ -1,0 +1,26 @@
+/* Keep the cabinet larger, but preserve space for its perspective and navigation. */
+.home-screen .post.solid-safe { width:min(84%,420px); }
+.home-screen .post.solid-safe[data-cabinet-size="compact"] { width:min(78%,360px); }
+.home-screen .post.solid-safe[data-cabinet-size="wide"] { width:min(88%,460px); }
+.cabinet-nameplate {
+  position:absolute;top:8%;left:29%;width:56%;z-index:3;
+  padding:6px 8px;border:1px solid #ffffff90;border-radius:7px;
+  background:#fffdf7cf;color:#294653;text-align:center;font-size:clamp(12px,3cqw,17px);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;
+  transform:translateZ(2px);
+}
+.cabinet-settings { display:grid;gap:12px;margin-bottom:18px; }
+.cabinet-settings h3 { margin:0;font-size:15px; }
+.cabinet-settings label { display:grid;gap:5px;font-size:13px; }
+.cabinet-settings :is(input,select) { width:100%;box-sizing:border-box;min-height:42px;padding:8px;border:1px solid #b7cbd0;border-radius:8px;font:inherit;background:#fff;color:#294653; }
+.cabinet-settings #safe-colors { flex-wrap:wrap;gap:10px; }
+.cabinet-settings .safe-swatch { width:42px;height:42px; }
+.home-screen #properties > .size-row { display:none; }
+.home-screen .post.is-editing .model[aria-pressed="true"] { outline:none; }
+.home-screen .diary-object-tools { transform:translateZ(5px); }
+.home-screen .post.is-editing .model { touch-action:none; }
+.cabinet-load-status { position:absolute;inset:auto 5% 3%;z-index:5;padding:10px;background:#fffdf7e8;border-radius:8px;color:#294653;text-align:center;font-size:13px; }
+html[data-gm-cabinet-entry="loading"] .safe-home :is(#layers,.cabinet-nameplate),
+html[data-gm-cabinet-entry="error"] .safe-home :is(#layers,.cabinet-nameplate) { visibility:hidden;pointer-events:none; }
+
+.home-screen .upload,.diary-demo .upload { display:none!important; }

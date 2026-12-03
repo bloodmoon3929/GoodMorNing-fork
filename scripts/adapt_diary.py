@@ -1,6 +1,7 @@
 """Small storage/navigation substitutions around the original diary UI."""
 from pathlib import Path
 from repair_diary import repair
+from adapt_cabinet import adapt_cabinet
 
 def adapt(html):
     # The prototype's CSS starts open; use the same state before any async load.
@@ -104,4 +105,4 @@ def adapt(html):
         return '<button'+attrs+' aria-label="닫기" title="닫기"><span class="gm-material" data-icon="close" aria-hidden="true"></span></button>'
     html=re.sub(r'<button([^>]*?)>닫기</button>',icon_button,html)
     html=html.replace('<button class="button" id="edit" type="button">편집</button>', '<button class="button gm-icon-button" id="edit" type="button" aria-label="다이어리 편집" title="편집"><span class="gm-material" data-icon="edit" aria-hidden="true"></span></button>')
-    return repair(html)
+    return adapt_cabinet(repair(html))

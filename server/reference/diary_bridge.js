@@ -211,12 +211,13 @@
 
   async function processPending() {
     if(!config || !editorReady || processing || !pendingAsset || added.has(pendingAsset)) return;
-    if(!demo || visitingDiary) return;
+    if((!demo && !home) || visitingDiary) return;
     const id=pendingAsset, requestedDraft=draft;processing=true;
     let editing, layout, token;
     try {
       const asset=(await assetRows()).find(a=>a.id===id);
       if(!asset) throw new Error('에셋을 찾지 못했어요.');
+      if(home && asset.kind!=='sticker') throw new Error('사물함에는 스티커를 붙일 수 있어요.');
       if(draft!==requestedDraft || saving) { added.add(id);send('asset-added',{id});return; }
       if(!draft) elements.edit.click();
       if(!draft) throw new Error('다이어리 편집을 시작하지 못했어요.');
@@ -238,7 +239,7 @@
       }
       added.add(id);
       send('asset-added',{id});
-      notice('에셋을 붙였어요. 위치를 정한 뒤 게시를 눌러 저장해 주세요.');
+      notice(home ? '스티커를 붙였어요. 위치를 정한 뒤 저장해 주세요.' : '에셋을 붙였어요. 위치를 정한 뒤 게시를 눌러 저장해 주세요.');
     } catch(error) { notice(error.message);send('error',{message:error.message}); }
     finally {
       if(token) endDiaryLoad(token);

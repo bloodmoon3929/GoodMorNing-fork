@@ -15,14 +15,14 @@ def initialize(con, data):
 
 def register(app, data, connection, accessible, normalized_image, now):
     def valid_key(key):
-        if not re.fullmatch(r'(story:chiikawa|page:[1-9][0-9]{0,3})', key):
+        if not re.fullmatch(r'(home-note|story:chiikawa|page:[1-9][0-9]{0,3})', key):
             raise HTTPException(422, '다이어리 페이지 주소를 확인해 주세요.')
 
     @app.get('/api/notebook/pages')
     def pages(request: Request):
         with connection() as con:
             return [row['page_key'] for row in con.execute(
-                'SELECT page_key FROM notebook_pages WHERE owner=%s', (request.state.owner,))]
+                "SELECT page_key FROM notebook_pages WHERE owner=%s AND page_key<>'home-note'", (request.state.owner,))]
 
     @app.get('/api/notebook/pages/{key}')
     def read_page(key: str, request: Request):
@@ -48,6 +48,18 @@ def register(app, data, connection, accessible, normalized_image, now):
             raise HTTPException(422, '페이지에는 에셋을 60개까지 저장할 수 있어요.')
         if not isinstance(body.get('diaryLayout'), list) or len(body['diaryLayout']) > 100:
             raise HTTPException(422, '사진 배치를 확인해 주세요.')
+        if key == 'home-note':
+            style = body.get('cabinetStyle', {})
+            if (not isinstance(style, dict) or not isinstance(style.get('name', ''), str)
+                    or len(style.get('name', '')) > 24
+                    or style.get('color', 'mint') not in ('mint', 'rose', 'sky', 'cream')
+                    or style.get('size', 'large') not in ('compact', 'large', 'wide')):
+                raise HTTPException(422, '사물함 이름·색상·크기를 확인해 주세요.')
+            if body['diaryLayout'] or body.get('photo') is not None:
+                raise HTTPException(422, '사물함에는 스티커만 붙일 수 있어요.')
+            if any(not isinstance(item, dict) for item in body['items']):
+                raise HTTPException(422, '스티커 배치를 확인해 주세요.')
+            body['items'] = [{**item, 'finish': 'sticker'} for item in body['items']]
         with connection() as con:
             def validate(value, depth=0):
                 if depth > 20:

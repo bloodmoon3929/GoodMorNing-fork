@@ -74,10 +74,10 @@ for ident in ('pochita','2026_11_24_08_15','2026_11_24_08_16'):
         shutil.copy2(ROOT/'sticker-engine/assets'/ident/filename,dest/filename)
     dest=REF/'upstream/viewer/data'/ident
     dest.mkdir(parents=True,exist_ok=True)
-    source=ROOT/'sticker-engine/viewer/data'/ident
-    manifest=json.loads((source/'manifest.json').read_text(encoding='utf-8'))
-    # These are pre-existing sample magnets, not the new photo generation pipeline.
-    manifest['methods']=[method for method in manifest['methods'] if method['id']=='sam3d']
-    (dest/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf-8')
-    shutil.copy2(source/'sam3d.splat',dest/'sam3d.splat')
+    # Remove only obsolete generated magnet payloads, never pinned source assets.
+    for filename in ('manifest.json', 'sam3d.splat'):
+        obsolete = (dest / filename).resolve()
+        if not obsolete.is_relative_to(REF.resolve()):
+            raise ValueError('Generated sample path escaped the reference directory')
+        obsolete.unlink(missing_ok=True)
 print('Bundled original home, navigation, fonts, sample assets, and local diary renderer.')
