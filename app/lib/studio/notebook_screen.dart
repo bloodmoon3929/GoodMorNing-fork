@@ -4,7 +4,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
-import '../collectors/collector_screens.dart';
 import '../studio_dialog.dart';
 import 'book_board.dart';
 import 'book_motion.dart';
@@ -205,13 +204,6 @@ class NotebookScreen extends StatelessWidget {
                     onPressed: model.busy ? null : model.edit,
                     child: const Text('편집'),
                   ),
-                  if (Api.token.startsWith('member.'))
-                    TextButton(
-                      onPressed: model.busy
-                          ? null
-                          : () => managePublication(context, doc.key),
-                      child: const Text('공개 설정'),
-                    ),
                 ],
               ),
             ] else

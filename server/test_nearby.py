@@ -199,3 +199,35 @@ def test_groups_are_aggregated_and_do_not_return_tracking_identifiers(service):
     now[0]+=31
     result=update(client,a,latitude=0.0,longitude=0.0).json()
     assert result['count']==0 and result['clusters']==[]
+
+
+@pytest.mark.parametrize('duration',[30*60,60*60,2*3600,3*3600,5*3600,10*3600,24*3600])
+def test_selected_duration_sets_absolute_expiry(service,duration):
+    client,registry,now=service
+    response=client.post('/api/nearby/start',json={'consent':True,'radar':True,'duration':duration},headers=headers())
+    assert response.status_code==200 and response.json()['duration_seconds']==duration
+    lease=response.json()['lease']
+    assert update(client,lease).json()['remaining_seconds']==duration
+    for _ in range(duration//30-1):
+        now[0]+=30;assert update(client,lease).status_code==200
+    now[0]+=30
+    assert update(client,lease).status_code==409
+
+
+def test_while_open_has_no_deadline_but_still_expires_without_heartbeat(service):
+    client,registry,now=service
+    response=client.post('/api/nearby/start',json={'consent':True,'radar':True,'duration':0},headers=headers())
+    assert response.status_code==200 and response.json()['duration_seconds'] is None
+    lease=response.json()['lease']
+    assert update(client,lease).json()['remaining_seconds'] is None
+    now[0]+=25*3600
+    assert update(client,lease).status_code==409  # no heartbeat for 90s
+    assert not registry.entries
+
+
+@pytest.mark.parametrize('duration',[60,16*60,25*3600,-1,'900',True])
+def test_unlisted_duration_is_rejected(service,duration):
+    client,registry,_=service
+    response=client.post('/api/nearby/start',json={'consent':True,'radar':True,'duration':duration},headers=headers())
+    assert response.status_code==422
+    assert not registry.entries

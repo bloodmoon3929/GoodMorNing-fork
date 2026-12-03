@@ -167,7 +167,11 @@ class _StudioState extends State<Studio> {
     try {
       final login = await Navigator.push<bool>(
         context,
-        MaterialPageRoute(builder: (_) => const NearbyPage()),
+        MaterialPageRoute(
+          builder: (_) => NearbyPage(
+            diaryPage: notebook.document?.key ?? firstNotebookPage,
+          ),
+        ),
       );
       if (login == true && mounted) await showAccount();
     } finally {

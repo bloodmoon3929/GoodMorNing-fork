@@ -14,6 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 TTL=90
 DURATION=15*60
+# Sharing lengths the user can pick. 0 means "while the app stays open": no
+# absolute deadline, but the 90s heartbeat TTL still ends it once the app
+# leaves the foreground or stops updating.
+DURATIONS=(0,15*60,30*60,60*60,2*3600,3*3600,5*3600,10*3600,24*3600)
 COOLDOWN=10*60
 CAPACITY=2048
 
@@ -76,7 +80,9 @@ class Registry:
             self.alerts={k:v for k,v in self.alerts.items() if now-v<COOLDOWN}
             self.starts={k:v for k,v in self.starts.items() if now-v<DURATION}
 
-    def start(self,owner,session):
+    def start(self,owner,session,duration=DURATION):
+        if duration not in DURATIONS:
+            raise HTTPException(422,'공유 시간을 다시 선택해 주세요.')
         with self.lock:
             self.purge();now=self.clock()
             if now-self.starts.get(owner,-math.inf)<10:
@@ -84,9 +90,9 @@ class Registry:
             if owner not in self.starts and len(self.starts)>=CAPACITY:
                 raise HTTPException(503,'근처 알림이 잠시 붐비고 있어요. 나중에 다시 켜 주세요.')
             self.starts[owner]=now
-            entry=Presence(session,secrets.token_urlsafe(24),now+DURATION,now)
+            entry=Presence(session,secrets.token_urlsafe(24),now+duration if duration else math.inf,now)
             self.entries[owner]=entry
-            return {'lease':entry.lease,'duration_seconds':DURATION,'ttl_seconds':TTL}
+            return {'lease':entry.lease,'duration_seconds':duration or None,'ttl_seconds':TTL}
 
     def update(self,owner,session,body):
         with self.lock:
@@ -103,7 +109,7 @@ class Registry:
             nearby=bool(clusters)
             notify=nearby and now-self.alerts.get(owner,-math.inf)>=COOLDOWN
             if notify:self.alerts[owner]=now
-            return {'nearby':nearby,'notify':notify,'remaining_seconds':max(0,int(entry.deadline-now)),
+            return {'nearby':nearby,'notify':notify,'remaining_seconds':None if entry.deadline==math.inf else max(0,int(entry.deadline-now)),
                     'clusters':clusters,'count':sum(group['count'] for group in clusters)}
 
     def visible_owners(self, owner, session):
@@ -150,6 +156,7 @@ class Consent(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     consent:bool
     radar:bool=False
+    duration:int=DURATION
 
 
 class Lease(BaseModel):
@@ -192,7 +199,7 @@ def attach(app):
         value=await body(request,Consent)
         if not value.consent:raise HTTPException(400,'위치 공유 동의가 필요해요.')
         if not value.radar:raise HTTPException(409,'화면을 새로고침하고 거리·방향 공유 안내를 확인해 주세요.')
-        return response(registry.start(owner,session))
+        return response(registry.start(owner,session,value.duration))
 
     @app.post('/api/nearby/update')
     async def update(request:Request):
