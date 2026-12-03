@@ -24,6 +24,7 @@ flutter:
     - assets/brand/
     - assets/emoji/
     - assets/samples/
+    - assets/safe/
     - assets/fonts/LICENSE-Pretendard.txt
   fonts:
     - family: Pretendard

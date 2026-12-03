@@ -42,6 +42,43 @@ class NotebookViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Pages read so far in this diary, so neighbours can be drawn while a
+  /// page turns. Cleared whenever the diary changes.
+  final Map<String, NotebookDocument> _pagesRead = {};
+  int _diaryEpoch = 0;
+
+  /// The page [offset] places from the open one, if it has been read.
+  NotebookDocument? neighbour(int offset) {
+    final index = pages.indexOf(document?.key ?? '');
+    if (index < 0) return null;
+    final position = index + offset;
+    if (position < 0 || position >= pages.length) return null;
+    return _pagesRead[pages[position]];
+  }
+
+  bool get atFirstPage =>
+      document != null && pages.isNotEmpty && document!.key == pages.first;
+
+  Future<void> _readNeighbours() async {
+    final epoch = _diaryEpoch;
+    final index = pages.indexOf(document?.key ?? '');
+    if (index < 0) return;
+    for (final offset in const [-1, 1, -2]) {
+      final position = index + offset;
+      if (position < 0 || position >= pages.length) continue;
+      final key = pages[position];
+      if (_pagesRead.containsKey(key)) continue;
+      try {
+        final page = await store.read(key);
+        if (_disposed || epoch != _diaryEpoch) return;
+        _pagesRead[key] = page;
+        notifyListeners();
+      } catch (_) {
+        // Neighbours are decoration; a turn reads the page again.
+      }
+    }
+  }
+
   bool photoSelected = false;
   int _operation = 0;
   bool _disposed = false;
@@ -68,6 +105,8 @@ class NotebookViewModel extends ChangeNotifier {
     busy = false;
     error = null;
     pages = [firstNotebookPage];
+    _pagesRead.clear();
+    _diaryEpoch++;
     document = null;
     draft = null;
     selection = null;
@@ -81,7 +120,8 @@ class NotebookViewModel extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      final result = await store.read(key);
+      final cached = refreshPages ? null : _pagesRead[key];
+      final result = cached ?? await store.read(key);
       final keys = refreshPages ? await store.keys() : pages;
       if (_disposed || operation != _operation) return false;
       pages = [
@@ -90,6 +130,8 @@ class NotebookViewModel extends ChangeNotifier {
           ..sort((a, b) => _pageNumber(a).compareTo(_pageNumber(b))),
       ];
       document = result;
+      _pagesRead[key] = result;
+      _readNeighbours();
       return true;
     } catch (failure) {
       if (!_disposed && operation == _operation) error = failure;
@@ -150,11 +192,13 @@ class NotebookViewModel extends ChangeNotifier {
       final value = await save();
       if (_disposed || operation != _operation) return false;
       document = value;
+      if (value.key != cabinetPage) _pagesRead[value.key] = value;
       draft = null;
       selection = null;
       if (value.key != cabinetPage && !pages.contains(value.key)) {
         pages = [...pages, value.key];
       }
+      if (value.key != cabinetPage) _readNeighbours();
       return true;
     } catch (failure) {
       if (!_disposed && operation == _operation) error = failure;

@@ -62,6 +62,18 @@ class DemoApi {
             'rotation': -8,
           },
         ],
+        'diaryLayout': [
+          {
+            'id': 'sample-photozone',
+            'source': 'photozone',
+            'caption': '첫 굿즈 나들이',
+            'tape': 'mint',
+            'x': 8,
+            'y': 10,
+            'size': 40,
+            'rotation': -6,
+          },
+        ],
       },
     },
     'jobs': <String, dynamic>{},

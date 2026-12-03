@@ -149,13 +149,28 @@ def state(relation, owner):
     return 'sent' if relation['requested_by'] == owner else 'received'
 
 
-def guestbook(con, owner, viewer):
-    rows = con.execute("""SELECT visitor_name AS name, note, visitor=%s AS own
-        FROM collector_guestbook WHERE diary_owner=%s ORDER BY updated_at DESC LIMIT 50""",
-        (viewer, owner)).fetchall()
-    own = con.execute("SELECT note FROM collector_guestbook WHERE diary_owner=%s AND visitor=%s",
-                      (owner, viewer)).fetchone()
-    return {'entries': [dict(row) for row in rows], 'own_note': own['note'] if own else ''}
+def diary_of(row):
+    """The published diary's book id ('' for the first diary) and title."""
+    shot = row['snapshot'] or {}
+    page = shot.get('page') or ''
+    book = page.split(':')[1] if page.startswith('book:') else ''
+    return book, (shot.get('title') or f"{row['nickname']}의 다이어리")[:24]
+
+
+def guestbook(con, owner, viewer, diary=None):
+    """Notes left in one published diary, or in all of [owner]'s diaries."""
+    scope = '' if diary is None else ' AND diary=%s'
+    params = (viewer, owner) if diary is None else (viewer, owner, diary)
+    rows = con.execute(f"""SELECT visitor_name AS name, note, visitor=%s AS own,
+            diary, diary_title FROM collector_guestbook WHERE diary_owner=%s{scope}
+            ORDER BY updated_at DESC LIMIT 50""", params).fetchall()
+    own = None
+    if diary is not None:
+        own = con.execute("""SELECT note FROM collector_guestbook
+            WHERE diary_owner=%s AND diary=%s AND visitor=%s""", (owner, diary, viewer)).fetchone()
+    return {'entries': [{key: value for key, value in dict(row).items() if key != 'diary'}
+                        for row in rows],
+            'own_note': own['note'] if own else ''}
 
 
 def register(app, data):
@@ -233,7 +248,8 @@ def register(app, data):
         current = member(request)
         with connection() as con:
             row, _ = view_snapshot(con, ident, current)
-            return nearby.response(guestbook(con, row['owner'], current['owner']))
+            book, _ = diary_of(row)
+            return nearby.response(guestbook(con, row['owner'], current['owner'], book))
 
     @app.post('/api/collectors/diaries/{ident}/guestbook')
     def save_guestbook(request: Request, ident: UUID, value: GuestNote):
@@ -243,16 +259,18 @@ def register(app, data):
             visitor, owner = current['owner'], row['owner']
             if visitor == owner:
                 raise HTTPException(422, '내 방명록에는 방문 글을 남길 수 없어요.')
+            book, title = diary_of(row)
             if value.note:
                 profile(con, current)
-                con.execute("""INSERT INTO collector_guestbook(diary_owner,visitor,visitor_name,note)
-                    VALUES(%s,%s,%s,%s) ON CONFLICT(diary_owner,visitor) DO UPDATE SET
-                    note=excluded.note,visitor_name=excluded.visitor_name,updated_at=now()""",
-                    (owner, visitor, current['display_name'], value.note))
+                con.execute("""INSERT INTO collector_guestbook(diary_owner,diary,diary_title,visitor,visitor_name,note)
+                    VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(diary_owner,diary,visitor) DO UPDATE SET
+                    note=excluded.note,visitor_name=excluded.visitor_name,
+                    diary_title=excluded.diary_title,updated_at=now()""",
+                    (owner, book, title, visitor, current['display_name'], value.note))
             else:
-                con.execute("DELETE FROM collector_guestbook WHERE diary_owner=%s AND visitor=%s",
-                            (owner, visitor))
-            return nearby.response(guestbook(con, owner, visitor))
+                con.execute("DELETE FROM collector_guestbook WHERE diary_owner=%s AND diary=%s AND visitor=%s",
+                            (owner, book, visitor))
+            return nearby.response(guestbook(con, owner, visitor, book))
 
     @app.get('/api/collectors/diaries/{ident}')
     def public_diary(request: Request, ident: UUID):

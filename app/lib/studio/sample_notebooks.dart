@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'book_motion.dart';
 import 'notebook_model.dart';
 import 'notebook_screen.dart';
+import 'sticker_memo.dart';
 
 const _samples = [
   (title: '포치타의 다이어리', asset: 'pochita'),
@@ -94,28 +95,34 @@ class _SampleReaderState extends State<_SampleReader> {
   @override
   Widget build(BuildContext context) {
     final sample = _samples[widget.index];
-    final doc = NotebookDocument('page:${page + 1}', {
-      'items': [
-        {
-          'preview':
-              'assets/samples/${page == 0 ? sample.asset : 'rabbit'}.png',
-          'x': 56,
-          'y': 50,
-          'size': 34,
-          'rotation': 8,
-        },
-      ],
-      'diaryLayout': [
-        {
-          'file': 'assets/brand/photocard.png',
-          'caption': sample.title,
-          'x': 15,
-          'y': 15,
-          'size': 42,
-          'rotation': -8,
-        },
-      ],
-    });
+    NotebookDocument pageAt(int index) =>
+        NotebookDocument(index == 0 ? firstNotebookPage : 'page:${index + 1}', {
+          'items': [
+            {
+              'name': index == 0 ? sample.title.split('의').first : '토끼인형',
+              'preview':
+                  'assets/samples/${index == 0 ? sample.asset : 'rabbit'}.png',
+              'x': 56,
+              'y': 50,
+              'size': 34,
+              'rotation': 8,
+            },
+          ],
+          'diaryLayout': [
+            {
+              'file': index == 0
+                  ? 'assets/brand/photocard.png'
+                  : 'assets/samples/photozone.jpg',
+              'caption': index == 0 ? sample.title : '포토존에서',
+              'tape': index == 0 ? 'kraft' : 'mint',
+              'x': 12,
+              'y': 12,
+              'size': 42,
+              'rotation': -8,
+            },
+          ],
+        });
+    final doc = pageAt(page);
     return Scaffold(
       appBar: AppBar(title: const Text('공개 샘플 읽기')),
       body: SafeArea(
@@ -127,6 +134,13 @@ class _SampleReaderState extends State<_SampleReader> {
               wide: MediaQuery.sizeOf(context).width >= 820,
               board: BookMotion(
                 document: doc,
+                previous: page > 0 ? pageAt(page - 1) : null,
+                next: page < 1 ? pageAt(page + 1) : null,
+                atFirstPage: page == 0,
+                onClose: () => setState(() => open = false),
+                onItemLongPress: (item, photo, at) {
+                  if (!photo) showStickerMemo(context, item, at);
+                },
                 open: open,
                 onOpen: () async {
                   setState(() => open = true);

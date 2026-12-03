@@ -117,6 +117,9 @@ class Studio extends StatefulWidget {
 
 class _StudioState extends State<Studio> {
   List<Map<String, dynamic>> assets = [], jobs = [];
+
+  /// Diaries in the safe, as `{id, title}`.
+  List<Map<String, dynamic>> books = [];
   List<Map<String, dynamic>> get stickerAssets =>
       assets.where((asset) => asset['kind'] == 'sticker').toList();
   List<Map<String, dynamic>> get polaroidAssets =>
@@ -179,7 +182,9 @@ class _StudioState extends State<Studio> {
         context,
         MaterialPageRoute(
           builder: (_) => NearbyPage(
-            diaryPage: repository.storageKey(notebook.document?.key ?? firstNotebookPage),
+            diaryPage: repository.storageKey(
+              notebook.document?.key ?? firstNotebookPage,
+            ),
           ),
         ),
       );
@@ -254,12 +259,17 @@ class _StudioState extends State<Studio> {
         assets = List<Map<String, dynamic>>.from(result[0]);
         jobs = List<Map<String, dynamic>>.from(result[1]);
         health = Map<String, dynamic>.from(result[2]);
-        accountLabel = Api.demo ? '시연 저장소' : result[3]['kind'] == 'member' ? '내 계정' : '로그인';
+        accountLabel = Api.demo
+            ? '시연 저장소'
+            : result[3]['kind'] == 'member'
+            ? '내 계정'
+            : '로그인';
         loading = false;
         error = null;
       });
       if (!cabinet.editing) await cabinet.open(cabinetPage);
       await notebook.loadCover();
+      await loadBooks();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -298,10 +308,15 @@ class _StudioState extends State<Studio> {
           assets = library;
         });
       }
-      if (completed) notify(Api.demo ? '사진 스티커를 보물함에 저장했어요!' : '새 볼록 스티커가 내 보물함에 도착했어요!');
+      if (completed)
+        notify(Api.demo ? '사진 스티커를 보물함에 저장했어요!' : '새 볼록 스티커가 내 보물함에 도착했어요!');
     } catch (e) {
       if (mounted) {
-        setState(() => error = Api.demo ? Api.errorMessage(e) : '서버 연결을 확인해 주세요. 만들던 작업은 서버에 남아 있어요.');
+        setState(
+          () => error = Api.demo
+              ? Api.errorMessage(e)
+              : '서버 연결을 확인해 주세요. 만들던 작업은 서버에 남아 있어요.',
+        );
       }
     } finally {
       polling = false;
@@ -319,63 +334,107 @@ class _StudioState extends State<Studio> {
     return true;
   }
 
-  Future<void> chooseBook() async {
-    if (notebook.busy || notebook.editing) return;
+  /// Reads the diary list. A server that predates multiple diaries only
+  /// has the first one, so fall back to it instead of failing.
+  Future<List<Map<String, dynamic>>> loadBooks() async {
+    List<Map<String, dynamic>> list;
     try {
-      final books = await repository.books();
-      if (!mounted) return;
-      final selection = await showStudioDialog<String>(
-        context: context,
-        builder: (dialog) => SimpleDialog(
-          title: const Text('내 다이어리'),
-          children: [
-            for (final book in books)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(dialog, book['id']),
-                child: Text(book['title']),
-              ),
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialog, 'new'),
-              child: const Text('+ 다이어리 만들기'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted || selection == null) return;
-      var book = selection;
-      if (book == 'new') {
-        var value = '';
-        final title = await showStudioDialog<String>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            title: const Text('새 다이어리'),
-            content: TextField(
-              maxLength: 24,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: '다이어리 이름'),
-              onChanged: (name) => value = name.trim(),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('취소')),
-              FilledButton(
-                onPressed: () {
-                  if (value.isNotEmpty) Navigator.pop(dialog, value);
-                },
-                child: const Text('만들기'),
-              ),
-            ],
-          ),
-        );
-        if (!mounted || title == null) return;
-        book = await repository.createBook(title);
-      }
-      if (!mounted || notebook.busy || notebook.editing || book == repository.bookId) return;
+      list = await repository.books();
+    } catch (_) {
+      list = [
+        {
+          'id': '',
+          'title': repository.bookId.isEmpty
+              ? notebook.coverTitle
+              : NotebookViewModel.defaultCoverTitle,
+        },
+      ];
+    }
+    if (mounted) setState(() => books = list);
+    return list;
+  }
+
+  /// Takes a diary out of the safe and shows its cover.
+  Future<void> openDiary(String book) async {
+    if (notebook.busy || notebook.editing) {
+      setState(() => tab = 2);
+      return;
+    }
+    if (book != repository.bookId) {
       repository.bookId = book;
       notebook.reset();
-      setState(() => bookOpen = false);
+      bookOpen = false;
       await notebook.loadCover();
+    }
+    if (mounted) setState(() => tab = 2);
+  }
+
+  Future<void> newDiary() async {
+    var value = '';
+    final title = await showStudioDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('새 다이어리'),
+        content: TextField(
+          maxLength: 24,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: '다이어리 이름'),
+          onChanged: (name) => value = name.trim(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (value.isNotEmpty) Navigator.pop(dialog, value);
+            },
+            child: const Text('만들기'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || title == null) return;
+    try {
+      final book = await repository.createBook(title);
+      await loadBooks();
+      await openDiary(book);
     } catch (error) {
-      if (mounted) notify(Api.errorMessage(error));
+      notify(
+        error.toString().contains('Not Found')
+            ? '공유 서버가 아직 여러 다이어리를 지원하지 않아요. 서버를 최신 버전으로 다시 시작해야 해요.'
+            : Api.errorMessage(error),
+      );
+    }
+  }
+
+  Future<void> chooseBook() async {
+    if (notebook.busy || notebook.editing) return;
+    final list = await loadBooks();
+    if (!mounted) return;
+    final selection = await showStudioDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: const Text('내 다이어리'),
+        children: [
+          for (final book in list)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, book['id']),
+              child: Text(book['title']),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialog, 'new'),
+            child: const Text('+ 다이어리 만들기'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || selection == null) return;
+    if (selection == 'new') {
+      await newDiary();
+    } else {
+      await openDiary(selection);
     }
   }
 
@@ -432,8 +491,14 @@ class _StudioState extends State<Studio> {
       }
     }
     if (!mounted) return;
-    if (!model.add(NotebookRepository.sticker(asset))) {
-      notify('이 화면에 스티커를 더 붙일 수 없어요.');
+    final photo = asset['kind'] == 'photo';
+    if (!model.add(
+      photo
+          ? NotebookRepository.polaroid(asset)
+          : NotebookRepository.sticker(asset),
+      photo: photo,
+    )) {
+      notify('이 화면에 더 붙일 수 없어요.');
       return;
     }
     setState(() {
@@ -506,10 +571,15 @@ class _StudioState extends State<Studio> {
           'id': uploadId,
           'name': stickerName,
           'state': 'failed',
-          'message': '${Api.demo ? '사진 저장 실패' : '사진 전송 실패'} · ${Api.errorMessage(e)}',
+          'message':
+              '${Api.demo ? '사진 저장 실패' : '사진 전송 실패'} · ${Api.errorMessage(e)}',
         });
       });
-      notify(Api.demo ? '사진을 저장하지 못했어요. 보물함에서 오류를 확인해 주세요.' : '사진을 보내지 못했어요. 에셋 화면에서 오류를 확인해 주세요.');
+      notify(
+        Api.demo
+            ? '사진을 저장하지 못했어요. 보물함에서 오류를 확인해 주세요.'
+            : '사진을 보내지 못했어요. 에셋 화면에서 오류를 확인해 주세요.',
+      );
     }
   }
 
@@ -566,7 +636,10 @@ class _StudioState extends State<Studio> {
 
   Future<void> showAccount() async {
     if (Api.demo) {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const DemoDataPage(community: true)));
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const DemoDataPage(community: true)),
+      );
       return;
     }
     if (accountDialogOpen) return;
@@ -593,9 +666,10 @@ class _StudioState extends State<Studio> {
         }
         await load();
       } else {
-        await Navigator.push(context, MaterialPageRoute<void>(
-          builder: (_) => const LoginPage(),
-        ));
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => const LoginPage()),
+        );
       }
     } catch (e) {
       notify(e.toString().replaceFirst('Exception: ', ''));
@@ -620,13 +694,20 @@ class _StudioState extends State<Studio> {
       0 => ListenableBuilder(
         listenable: notebook,
         builder: (_, _) => CabinetScreen(
-        model: cabinet,
-        diaryTitle: notebook.coverTitle,
-        wide: wide,
-        connected: health != null,
-        assets: stickerAssets,
-        onNotebook: () => navigate(2),
-        onAssets: () => navigate(1),
+          model: cabinet,
+          books: [
+            for (final book in books)
+              book['id'] == repository.bookId
+                  ? {...book, 'title': notebook.coverTitle}
+                  : book,
+          ],
+          wide: wide,
+          connected: health != null,
+          assets: stickerAssets,
+          polaroids: polaroidAssets,
+          onOpenBook: openDiary,
+          onNewBook: newDiary,
+          onAssets: () => navigate(1),
         ),
       ),
       1 =>
@@ -772,15 +853,16 @@ class _StudioState extends State<Studio> {
                 ),
                 if (asset['metadata']['goods']['url'] is String)
                   TextButton.icon(
-                  onPressed: () => web.window.open(
-                    asset['metadata']['goods']['url'],
-                    '_blank',
-                    'noopener,noreferrer',
+                    onPressed: () => web.window.open(
+                      asset['metadata']['goods']['url'],
+                      '_blank',
+                      'noopener,noreferrer',
+                    ),
+                    icon: const Icon(Icons.open_in_new, size: 16),
+                    label: const Text('연결한 굿즈 보기'),
                   ),
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: const Text('연결한 굿즈 보기'),
-                ),
-                if (asset['metadata']['goods']['product_image_asset'] case final String path when Api.demo)
+                if (asset['metadata']['goods']['product_image_asset']
+                    case final String path when Api.demo)
                   Image.asset(path, width: 88, height: 88, fit: BoxFit.contain),
                 ProductPhotoLink(
                   asset['metadata']['goods']['product_image_url'],
@@ -816,15 +898,14 @@ class _StudioState extends State<Studio> {
               child: Icon(Icons.close, semanticLabel: '닫기'),
             ),
           ),
-          if (asset['kind'] == 'sticker')
-            OutlinedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                addAsset(asset, toCabinet: true);
-              },
-              icon: const Icon(Icons.inventory_2_outlined, size: 17),
-              label: const Text('사물함에 붙이기'),
-            ),
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              addAsset(asset, toCabinet: true);
+            },
+            icon: const Icon(Icons.inventory_2_outlined, size: 17),
+            label: const Text('금고에 붙이기'),
+          ),
           FilledButton.icon(
             onPressed: () {
               Navigator.pop(ctx);

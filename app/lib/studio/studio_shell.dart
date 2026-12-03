@@ -111,7 +111,7 @@ class StudioShell extends StatelessWidget {
                           height: wide ? 60 : 52,
                           child: Row(
                             children: [
-                              if (!wide) Flexible(child: _logo()),
+                              if (!wide) _logo(),
                               const Spacer(),
                               if (Api.demo && connected)
                                 const Tooltip(
@@ -132,7 +132,10 @@ class StudioShell extends StatelessWidget {
                                 onPressed: onNearby,
                                 icon: Badge(
                                   isLabelVisible: nearbyActive,
-                                  child: studioEmoji('world_map'),
+                                  child: const Icon(
+                                    Icons.radar,
+                                    color: studioAccent,
+                                  ),
                                 ),
                               ),
                               IconButton(

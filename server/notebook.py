@@ -129,10 +129,10 @@ def register(app, data, connection, accessible, normalized_image, now):
                     or style.get('color', 'mint') not in ('mint', 'rose', 'sky', 'cream')
                     or style.get('size', 'large') not in ('compact', 'large', 'wide')):
                 raise HTTPException(422, '사물함 이름·색상·크기를 확인해 주세요.')
-            if body['diaryLayout'] or body.get('photo') is not None:
-                raise HTTPException(422, '사물함에는 스티커만 붙일 수 있어요.')
-            if any(not isinstance(item, dict) for item in body['items']):
-                raise HTTPException(422, '스티커 배치를 확인해 주세요.')
+            if body.get('photo') is not None:
+                raise HTTPException(422, '사물함에는 스티커와 폴라로이드만 붙일 수 있어요.')
+            if any(not isinstance(item, dict) for item in body['items'] + body['diaryLayout']):
+                raise HTTPException(422, '스티커·폴라로이드 배치를 확인해 주세요.')
             body['items'] = [{**item, 'finish': 'sticker'} for item in body['items']]
         with connection() as con:
             if key.startswith('book:'):

@@ -102,6 +102,8 @@ def test_publication_and_two_account_conversation(service):
     assert written.json()['own_note'] == '안녕하세요!'
     received_notes = http.get('/api/collectors/guestbook', headers=bh).json()['entries']
     assert [note['note'] for note in received_notes] == ['안녕하세요!']
+    assert received_notes[0]['diary_title'] and 'diary' not in received_notes[0]
+    assert http.get(notes, headers=ah).json()['own_note'] == '안녕하세요!'
     assert http.post(notes, headers=ah, json={'note': ''}).json()['own_note'] == ''
     friend_url = f"/api/collectors/friends/{cards[0]['id']}/request"
     assert http.post(friend_url, headers=ch).status_code == 404
