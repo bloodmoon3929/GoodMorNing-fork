@@ -1,0 +1,99 @@
+//! The frozen public copy of one diary page (`diary_shares.snapshot`).
+
+use serde::{Deserialize, Serialize};
+use serde_json::Number;
+
+/// Where a snapshot row's picture comes from: `{"asset": id}`,
+/// `{"file": id}` or `{"sample": name}`, as the Python API stored it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SnapshotMedia {
+    Asset(String),
+    File(String),
+    Sample(String),
+}
+
+/// Position, size and rotation of a row, already clamped.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotPlacement {
+    x: Number,
+    y: Number,
+    size: Number,
+    rotation: Number,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotRow {
+    kind: String,
+    media: SnapshotMedia,
+    #[serde(flatten)]
+    placement: SnapshotPlacement,
+    caption: String,
+    #[serde(rename = "goods_title")]
+    goodsTitle: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DiarySnapshot {
+    page: String,
+    title: String,
+    rows: Vec<SnapshotRow>,
+}
+
+impl SnapshotPlacement {
+    pub fn new([x, y, size, rotation]: [Number; 4]) -> Self {
+        Self { x, y, size, rotation }
+    }
+
+    pub fn getValues(&self) -> [&Number; 4] {
+        [&self.x, &self.y, &self.size, &self.rotation]
+    }
+}
+
+impl SnapshotRow {
+    pub fn new(kind: String, media: SnapshotMedia, placement: SnapshotPlacement, caption: String) -> Self {
+        Self { kind, media, placement, caption, goodsTitle: None }
+    }
+
+    pub fn getKind(&self) -> &str {
+        &self.kind
+    }
+
+    pub fn getMedia(&self) -> &SnapshotMedia {
+        &self.media
+    }
+
+    pub fn getPlacement(&self) -> &SnapshotPlacement {
+        &self.placement
+    }
+
+    pub fn getCaption(&self) -> &str {
+        &self.caption
+    }
+
+    pub fn getGoodsTitle(&self) -> Option<&str> {
+        self.goodsTitle.as_deref()
+    }
+
+    pub fn attachGoodsTitle(&mut self, goodsTitle: Option<String>) {
+        self.goodsTitle = goodsTitle;
+    }
+}
+
+impl DiarySnapshot {
+    pub fn new(page: String, title: String, rows: Vec<SnapshotRow>) -> Self {
+        Self { page, title, rows }
+    }
+
+    pub fn getPage(&self) -> &str {
+        &self.page
+    }
+
+    pub fn getTitle(&self) -> &str {
+        &self.title
+    }
+
+    pub fn getRows(&self) -> &[SnapshotRow] {
+        &self.rows
+    }
+}

@@ -1,0 +1,37 @@
+# Rust API + pgvector PostgreSQL on a Linux Docker host (see README.md).
+# Not used on the Windows server PC, which runs the same binary natively.
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17
+    environment:
+      POSTGRES_DB: goodmorning_v2
+      POSTGRES_USER: goodmorning
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the PostgreSQL administrator password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U goodmorning -d goodmorning_v2"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  api:
+    image: ${GOODMORNING_API_IMAGE:-goodmorning-api:local}
+    build:
+      context: ../../..
+      dockerfile: backend/containers/api/Dockerfile
+    environment:
+      # postgres://goodmorning_v2_api:<password>@db:5432/goodmorning_v2 (kept in the host's secret store)
+      GOODMORNING_V2_DATABASE_URL: ${GOODMORNING_V2_DATABASE_URL:?Set the API database URL}
+      GOODMORNING_FRONTEND_ORIGINS: ${GOODMORNING_FRONTEND_ORIGINS:-https://niraaah.github.io}
+      GOODMORNING_ML_WORKER_URL: ${GOODMORNING_ML_WORKER_URL:-http://127.0.0.1:8789}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - application:/var/lib/goodmorning
+
+volumes:
+  postgres:
+  application:

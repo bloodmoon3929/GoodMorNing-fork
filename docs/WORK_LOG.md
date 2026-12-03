@@ -429,3 +429,146 @@ Pages에서 공개 HTTPS API를 지정하는 구성과 브라우저별 시연 �
 
 다이어리 화면 제목을 다이어리 이름으로 바꾸고, 넓은 화면의 방명록 패널과 `새 장` 정확 일치로 `scripts/test_pages_demo.py`를 갱신했습니다. 로컬에서 CI와 같은 `/GoodMorNing/` 시연 빌드로 5단계 모두 통과했습니다.
 
+## 2026-12-04 저장소 구조 정리와 Rust 백엔드 1단계
+
+**구조:**
+- 저장소를 `frontend/`(Flutter, 기존 app), `backend/`(server·scripts와 새 Rust api), `db/`(모든 SQL)로 나눴습니다.
+- `data/`·`.venv`·`logs/`는 저장소 루트에 그대로 두어 기존 서버 PC의 데이터 위치는 바뀌지 않습니다.
+- 다음 경로를 새 구조에 맞췄습니다.
+  - Python 경로 계산, uvicorn `--app-dir backend`
+  - PowerShell 스크립트, 서버 관리 메뉴
+  - GitHub Actions, Docker 이미지 구성(저장소 구조를 그대로 반영)
+  - 커밋 훅, 문서
+
+**삭제:**
+- 쓰지 않는 구 웹 프로토타입(`server/reference`), Three.js 3D 뷰어(`server/scene`와 `/scene` 경로)
+- 구 화면 기준 브라우저 점검 스크립트
+- 이미 적용된 일회성 이관 스크립트 3개(SQLite→PostgreSQL, 계정, 소셜 로그인)
+- 폴라로이드 손글씨 글꼴은 배포에 빠져 404가 나던 것을 앱 에셋으로 옮겨 함께 고쳤습니다. AI 과정 이미지도 같은 글꼴 경로를 씁니다.
+
+**설계:** `docs/backend-rust-design.md`에 다음을 정리했습니다.
+- Rust 전환 목표와 MVVM 계층(controller → service → repository, model, constant)
+- 팀 코딩 규칙: private 필드와 의미 있는 setter, 상수·enum, 15줄 미만, else 금지, 동사+명사 이름
+- 새 DB 구조, Python AI 워커 경계(작업 대기열 표), 단계별 전환 계획
+
+**새 DB(`db/migrations/0001_core.sql`):**
+- 사용자·세션
+- 스티커와 소유 분리(공유 가능)
+- AI 작업 대기열
+- 권별 다이어리·장·금고
+- 다이어리별 공개 범위(친구/레이더/훔쳐보기)·방명록·방문
+- 친구·대화
+- 레이더 접속 상태(UNLOGGED, 좌표 반올림, 만료)
+- 상품·바코드·링크·이력
+- 사진 검색
+- 샘플 사진
+
+**Rust 1단계(`backend/api`):**
+- 설정, 오류(`{"detail"}`), 방문자 토큰(Python과 같은 서명)과 회원 세션 확인
+- `/auth/guest`, `/auth/me`, `/api/health`
+- 다이어리 권·장·표지·금고 API를 기존 계약 그대로 구현
+- 규칙 검사 스크립트 `backend/scripts/check_rust_style.py`와 CI의 rust-api 작업을 추가했습니다.
+
+**검증:**
+- Rust 단위 테스트 13개(Python과 서명 일치, 장 주소, 페이지·금고 규칙)
+- 실제 PostgreSQL 통합 테스트 4개(방문자, 권·장·표지, 다른 사용자 차단과 입력 검사, 금고 폴라로이드)
+- 이동 후 기존 Python DB 테스트 178개와 JS 콜백 테스트 6개
+- Flutter 분석, `/GoodMorNing/` 시연 빌드와 브라우저 시연 테스트 5단계
+- 민감정보 검사 0건
+- 서버 관리 메뉴 상태 확인
+
+Rust API는 아직 운영에 연결하지 않았습니다(포트 8790·별도 DB). 2~5단계는 설계서에 적었습니다.
+
+## 2026-12-04 Rust 백엔드 2단계: 보물함·파일·AI 작업 큐
+
+**Rust API(`backend/api`):**
+- 보물함: `GET /api/assets?include_deleted=`, `POST /api/assets/{id}/trash`(이름 확인, 샘플 403), `GET /api/trash`, `POST /api/trash/{id}/restore`
+- 파일: `GET /files/{id}/{file}` — 소유자(휴지통 포함)와 샘플만, 허용 파일 6종, 움직이는 폴라로이드는 `sticker.png` 요청에 GIF, `Cache-Control: private, no-store`
+- 다이어리 첨부: `POST /api/notebook/files`(16MB, GLB 헤더 확인, 그 밖은 PNG로 정규화, id는 sha256(소유자 id + NUL + 내용)), `GET /api/notebook/files/{id}`(내 파일만)
+- 사진: `POST /api/photos`(201). EXIF 회전, RGBA, 1600px 맞춤, 2,400만 화소·32px 규칙을 `image` 크레이트로 구현. GIF는 1600px·120프레임 이하로 `photo.gif`와 정지 `sticker.png`를 함께 저장
+- AI 작업 큐: `POST /api/stickers`(202)는 `data/assets/<id>/source.png`를 저장하고 `ml_jobs`에 넣은 뒤 `NOTIFY ml_jobs`. `GET /api/jobs`는 최근 30개. 서버 시작 시 `running`으로 남은 작업을 재시작 안내 문구와 함께 실패로 바꿈
+- 미리보기 `POST /api/stickers/preview`와 `/api/health`는 워커의 내부 HTTP를 호출(바쁨 429, 워커 문구 422 그대로, 워커 없음 503 / health는 200 유지)
+- 샘플 3개 시작 시 복사·등록, 휴지통 7일 뒤 자정(Asia/Seoul) 정리 작업
+- 업로드는 스트리밍으로 읽어 16MB 초과 시 JSON 413, 형식 오류도 JSON 422로 답함
+
+**Python AI 워커(`backend/server/ml_worker.py`, 신규):** `LISTEN ml_jobs`와 5초 폴링, `FOR UPDATE SKIP LOCKED`로 한 건씩 처리, 기존 `stickers.generate`·SAM 2.1·YOLO 깊이 재사용, 진행 문구 갱신, 완료 시 `stickers`·`sticker_ownership(created)` 저장, 실패 시 ValueError/RuntimeError 문구 또는 기본 문구. `127.0.0.1:8789`에서 `/health`, `/preview`(동시 1개). 기존 FastAPI 동작은 바꾸지 않았습니다.
+
+**검증:**
+- Rust 단위 테스트 26개(이미지 규칙, GLB 헤더, 파일 이름 허용 목록, 첨부 id, 휴지통 정리 시각, 상자 검사 포함)
+- 실제 PostgreSQL 통합 테스트 11개(기존 4 + 신규 7: 샘플 포함 목록·휴지통/복원·이름 불일치 422, 파일 접근 제어, 사진 규칙, 다이어리 첨부, 작업 등록·목록·대기열 가득·재시작 복구, 휴지통 정리, 가짜 워커로 health·미리보기 프록시)
+- 워커 pytest 9개(완료·실패 문구·잘못된 작업·SKIP LOCKED·NOTIFY 깨우기·미리보기 동시 1개·내부 HTTP). CI의 DB 검사 목록에 추가
+- 빌드 경고 0, `check_rust_style.py` 통과
+- 로컬 스모크: Rust 바이너리 시작(마이그레이션·샘플 복사) → 스티커 등록 → 워커 루프(가짜 생성 함수)가 처리 → `/api/jobs` 완료·`/api/assets`에 GLB 포함 확인
+
+실제 SAM 2.1·YOLO 모델로 워커를 돌린 확인과 앱 화면 확인은 아직 하지 않았습니다. 상품 연결(`goods_*` 필드 해석, `PUT /api/goods/assets/{id}/product`)은 4단계에서 합니다. Rust API는 아직 운영에 연결하지 않았습니다.
+
+
+## 2026-12-04 Rust 백엔드 3단계: 교류·레이더·공통 요청 규칙
+
+**Rust API(`backend/api`):**
+- 공통 규칙(미들웨어): GET/HEAD/OPTIONS가 아닌 요청의 Origin 검사(허용 목록 또는 같은 호스트가 아니면 403 `다른 사이트에서 보낸 요청은 허용되지 않습니다.`), 모든 응답에 `Referrer-Policy: no-referrer`·`X-Content-Type-Options: nosniff`·`X-Frame-Options: SAMEORIGIN`, `/api/nearby/`·`/api/admin/`·`/api/collectors/`에 `Cache-Control: no-store`. 회원 요청은 회원별 비동기 잠금으로 하나씩 처리(`/api/nearby/watch` 제외)
+- 회원 전용: 방문자는 교류 403 `수집가 교류는 프로필 설정을 마친 후 이용할 수 있어요.`, 레이더 403 `근처 알림은 소셜 로그인 후 켤 수 있어요.`, 프로필 미완료 회원은 428
+- 공개: `GET/POST /api/collectors/publication {page}` — 한 다이어리의 한 장을 Python `snapshot()` 규칙(종류·그림 출처·위치/크기/회전 범위 제한·캡션 70자·굿즈 이름)으로 고정해 `diary_shares`에 저장하고 새 revision을 붙임. 다른 다이어리 공개는 내림, `page:null`이면 공개 종료. 응답은 앱이 보낸 장 주소 그대로
+- 공개 다이어리: `GET /api/collectors/diaries/{id}`(본인·수락한 친구·지금 1km 안 레이더만, 방문 기록), `…/image/{slot}?revision=`(스티커·첨부·샘플 사진)
+- 방명록(다이어리별, 내 다이어리 422, 빈 글은 삭제), `GET /api/collectors/guestbook`, 방문 목록, 친구 요청(하루 20회, 닫힌 관계 409)·목록·응답, 대화(50개씩 `before` 페이지, 앱이 만든 id로 재전송 안전, 분당 15개, 공개 revision이 바뀌면 409)
+- 레이더: `POST /api/nearby/{start,update,watch,stop}`, `GET /api/nearby/collectors`. `presence` 표(UNLOGGED)에 저장하고 Python `nearby.py`와 같은 규칙(300/600/1000m 구간, 8방향, 가까우면 방향 없음, 90초 만료, 공유 시간 목록, 20초 갱신 제한, 10초 재시작 제한, 정원, 임대 확인, 10초 watch와 HMAC revision, 알림 10분 간격). 본문 1KB 초과 413, 형식 오류 422(값을 되돌려주지 않음). 만료 행은 1분마다 삭제, 로그아웃·탈퇴용 `stopPresence(userId)` 준비
+- 마이그레이션 `0002_collectors_radar.sql`: `presence` 재구성(32자 임대, 위치는 첫 갱신 뒤, 세션·정확도·마지막 갱신·공유 마감), `presence_marks`(UNLOGGED), `messages.goods_title`, 방문·친구 요청 색인
+
+**검증:**
+- Rust 단위 테스트 38개(신규 12: 거리·방위·구간·방향을 Python 공식 값과 비교, watch revision HMAC을 Python 값과 비교, 스냅숏 행 범위 제한·순서, Origin 판정, 회원별 잠금)
+- 실제 PostgreSQL 통합 테스트 18개(기존 11 + 신규 7: 공통 헤더·Origin 403·회원 전용 403/401/428, 공개·이미지·다른 다이어리 공개 시 이전 공개 종료, 모르는 사람 404·근처 공개·친구 공개·방문, 친구 요청·수락·거절 후 409·하루 20회 429, 다이어리별 방명록, 대화 페이지·재전송·revision 409·분당 15개 429, 레이더 시작·갱신·구간/방향·알림 간격·watch·종료·만료 삭제·`stopPresence`)
+- 빌드 경고 0, `check_rust_style.py` 통과, 민감정보 검사 0건
+
+앱 화면에서의 확인, 여러 API 프로세스를 함께 띄운 확인, 실제 소셜 로그인 회원으로의 확인(회원은 테스트에서 DB에 직접 넣음)은 하지 않았습니다. `presence` 표 사용은 `docs/PRIVACY.md`를 고친 뒤 운영에 적용합니다. Rust API는 아직 운영에 연결하지 않았습니다.
+
+## 2026-12-04 Rust 백엔드 4단계: 소셜 로그인·탈퇴·상품
+
+**바꾼 것(`backend/api`, `backend/server/ml_worker.py`):**
+- 소셜 로그인(Google·카카오·네이버): `/auth/providers`, `/auth/legal`, `/auth/{p}/start|complete`, `/auth/register`, `/auth/register/cancel`. Python과 같은 흐름(해시만 저장, 10분·1회·클라이언트당 30개, 콜백 출처 확인, 가입 티켓 메모리 600초). 방문자 승격 시 자료 유지와 옛 방문자 토큰 차단
+- 계정: `/auth/me` 회원 정보 전체, `/auth/profile`(NFKC 닉네임, 동의, 256×256 JPEG 아바타), `/auth/avatar`, `/auth/logout`(세션 폐기·레이더 종료), `/auth/delete`(확인 문구, 작업 중 409, 파일·행 삭제, 제공자 연결 해제, 200/202). 1분마다 계정 정리(만료 행·백업 7일·미완료 탈퇴 재시도)
+- 상품: 바코드 검사·조회 순서(내 연결 → 확인된 상품 → 기본 목록 → 검색 서비스, UPCitemdb 답 1일 기억), 사진 검색(서버 2개·회원 1개, 백그라운드), 상품 연결 규칙(`PUT /api/goods/assets/{id}/product`, 스티커 등록 시 확정해 작업에 저장), `/api/assets`에 내 연결 표시
+- 상품 관리 API(`/api/admin/catalog/{access,list,save,retire}`, 버전 충돌·바코드 중복·링크 허용 목록·이력), 공개 목록 `/api/presentation/catalog`, CLI `grant-catalog-admin`. 원격 SQL 콘솔·승인 경로는 옮기지 않고 410
+- 마이그레이션 `0003_accounts_goods.sql`(링크 순서, 회원당 진행 검색 1개, 탈퇴 대기·상품 색인). 워커는 완료 시 `metadata.goods`와 `sticker_goods`를 씀
+
+**확인한 것:**
+- Rust 단위 테스트 56개(신규: 바코드·확인 숫자, 상품 링크 허용 목록, 사진 주소, 닉네임, 아바타 변환, 제공자 설정·인가 주소·토큰/프로필 응답, 가입 티켓·제공자 토큰, 검색 사진 자르기, 기본 목록 읽기, LIKE 이스케이프)
+- 실제 PostgreSQL 통합 테스트 32개(기존 18 + 신규 14). 가짜 OAuth 제공자·가짜 검색 서비스(127.0.0.1)로 기존 회원 로그인·재사용 400·출처 400, 신규 가입·동의 422·아바타, 방문자 승격과 옛 토큰 401, 30회 제한 429, 프로필·로그아웃, 탈퇴(작업 중 409·파일 삭제·연결 해제), 정리 작업, 바코드 조회 순서·외부 조회 기억, 사진 검색 수명·후보 연결, 연결 규칙 문구, 스티커 등록 시 상품 확정과 완료 후 표시, 상품 관리 저장·충돌·삭제·공개 목록, 410
+- 워커 pytest 11개(신규 2: 확정 상품 저장, 옛 형식·빈 상품 무시), 빌드 경고 0, `check_rust_style.py`·`check_secrets.py` 통과
+- 바이너리 스모크: `migrate`, `grant-catalog-admin`, 서버 시작 후 `/auth/providers`·`/api/presentation/catalog`·설정 없는 로그인 503
+
+**확인하지 않은 것:** 실제 Google·카카오·네이버 로그인과 연결 해제, 실제 검색 서비스(UPCitemdb·사진 검색), 실제 워커(SAM 2.1)로 상품이 붙은 스티커 완료, 앱·관리 화면에서의 확인. Python의 탈퇴 기록 파일(백업 복원 대비)은 옮기지 않았습니다. Rust API는 아직 운영에 연결하지 않았습니다.
+
+## 2026-12-04 Rust 백엔드 5단계: 기존 DB 이전·운영 전환·Python API 삭제
+
+**이전 도구(`goodmorning-api import-legacy`):**
+- 기존 Python DB를 빈 `goodmorning_v2`로 한 트랜잭션에서 옮깁니다. 기본은 연습(끝에 되돌림)이고 `--apply`이면서 행 수가 모두 맞을 때만 저장합니다. 이미 자료가 있는 v2 DB(샘플 스티커 제외)는 거부합니다.
+- 기존 표마다 읽은 행·옮긴 행·건너뛴 행(이유별)을, 새 표마다 쓴 행과 실제 행을 출력합니다. 하나라도 다르면 되돌리고 0이 아닌 종료 코드로 끝납니다. 출력은 행 수뿐이고 DB 오류도 코드·표·제약 이름만 보여 줍니다.
+- 옮기는 것: 소유자(`guest-…`·`member-…`·`private` → `users.legacy_owner`, 회원·연결된 방문자는 기존 id 유지), 프로필·아바타·동의·탈퇴 상태, 소셜 연결, 살아 있는 세션(16진 해시 → bytea, 만료 유지, 다시 로그인 불필요), 막힌 방문자, 스티커·소유·휴지통, 굿즈 연결(`asset_product_links`, 없으면 확인된 `metadata.goods`), 장(`story:chiikawa`·`page:N`·`book:<id>:page:N`·표지·`home-note` → 다이어리·장·금고, 책 id = 다이어리 id), 첨부(id 유지), 공개 장(`snapshot.page` → 그 다이어리의 공유, revision 유지), 친구·대화·다이어리별 방명록·방문, 상품·바코드·링크·수정 이력, 상품 관리자(`data/catalog-admins.local.json`), 검색 카탈로그 표, 첫 편집기 다이어리.
+- 옮기지 않는 것: 진행 중이던 작업, 사진 검색 결과(하루짜리), 로그인 시도, 레이더 위치, 기존 구조 투영 표(`user_notebooks`·`diary_pages`·`diary_page_items`), 샘플 스티커 행. `data/assets`·`data/notebook-files` 파일은 그대로 둡니다.
+
+**탈퇴 기록:** Python의 `data/privacy-erasure/<user id>.json`을 Rust로 옮겼습니다. 탈퇴를 시작하기 전에 같은 형식으로 쓰고, 서버 시작 때와 1분마다 다시 적용(방문자 소유자 31일 차단, 남아 있는 회원은 탈퇴 처리 후 다시 삭제)하며 31일 지난 기록은 지웁니다. 이전 도구도 기존 기록을 적용합니다.
+
+**검색 서비스:** 마이그레이션 `0004_search_catalog.sql`(pgvector 판매처 목록·가격 이력·수집 기록·검색 캐시·이미지·임베딩, `prototype_diaries`)과 `backend/db/grants.sql`(`goodmorning_v2_api` 행 읽기·쓰기만, `goodmorning_search` 상품 읽기와 검색 표 쓰기만)을 추가했습니다. `server/db.py`는 검색 역할 전용으로 줄이고 v2 DB(`GOODMORNING_DATABASE_NAME`, 기본 `goodmorning_v2`)에 접속합니다. 판매처 상품은 `product_id`로 v2 상품을 가리킵니다.
+
+**Rust API 변경:** `serve`·`grant-catalog-admin`·`import-legacy`는 마이그레이션이 모두 적용된 DB에서만 동작하고 `migrate`만 구조를 바꿉니다(런타임 역할은 DDL 불가). `data/access.key`가 없으면 새로 만듭니다. 앱이 빈 첫 장에서 읽는 `GET /api/diaries`를 추가했습니다(Rust에 없어서 새 방문자의 첫 장 읽기가 실패할 수 있었음).
+
+**Windows 운영:** `start.ps1`은 Rust 바이너리(소스가 더 새로우면 `cargo build --release`)를 `127.0.0.1:8787`에서, AI 워커를 `python -m server.ml_worker`로, 검색 샌드박스를 함께 켭니다. `stop.ps1`은 API·워커·검색·터널을 끕니다(예전 uvicorn도 인식). 서버 관리 메뉴는 AI 워커 상태를 보여 주고, 업데이트는 받기 → Rust 빌드 → pip → v2 백업(`pg_restore --list` 확인) → `migrate`·권한 → 검색 이미지 → 재시작입니다. 한 번만 쓰는 `switch-to-rust.ps1`과 DB 준비·권한·백업용 `v2_database.py`, 공통 `rust-common.ps1`을 추가했습니다. 새 PC 설치(`setup-postgres.ps1`)도 v2 DB를 만듭니다.
+
+**삭제(의존 관계 확인 후):** `ml_worker.py`(stickers·gpu·depth·segmentation·gaussian·process·vendor)와 검색·크롤러(`goods/` worker·crawler_service·crawl·catalog·config·coupang·upcitemdb·barcode, `db.py`)가 import하지 않는 Python API 전체(`app.py`, `notebook.py`, `collectors.py`, `nearby.py`, `social_auth.py`, `access.py`, `accounts.py`, `account_policy.py`, `admin*.py`, `presentation.py`, `catalog_admin*.py`, `catalog_access.py`, `asset_trash.py`, `diary_store.py`, `bootstrap.py`, `db_security.py`, `goods/api.py`)와 그 테스트 8개, `backend/db/legacy`(테스트용 사본은 `backend/api/tests/fixtures/legacy_schema.sql`), Python API 전용 스크립트(`harden_database.py`, `migrate_diary_structure.py`, `setup_catalog_admin.py`, `build_api_image.py`). `backend/containers/api`는 Rust 다단계 Dockerfile과 compose로 바꿨습니다. CI의 database 작업은 남은 Python 테스트만 실행합니다.
+
+**검증:**
+- Rust 단위 테스트 68개(신규 12: 소유자 문자열, 회원 id 유지, 세션 해시 변환·만료, 장 주소 → 다이어리·장·금고, 공개 스냅숏 → 다이어리, 장 본문 한도, 바코드·굿즈, 인자 해석, 탈퇴 기록 형식·한 번만 쓰기)
+- 실제 PostgreSQL 통합 테스트 34개(기존 32 + 신규 2): 기존 스키마 DB에 방문자·회원(세션·아바타)·승격 방문자·탈퇴 회원·스티커(휴지통·굿즈 연결·샘플)·장(책·표지·금고)·첨부·공개·친구·대화·방명록·방문·상품(바코드·판매처·벡터)을 넣고, 연습 실행이 아무것도 쓰지 않는 것, 적용 후 행과 HTTP(회원 토큰 `/auth/me`, 다이어리·장, 보물함·휴지통, 공개·방명록·친구·대화·공개 다이어리, 바코드, 방문자 토큰의 장·금고·`/api/diaries`, 승격된 옛 방문자 토큰 401, 탈퇴 기록 회원 401과 정리), 두 번째 적용 거부, 탈퇴 때 기록 쓰기와 복원된 회원 재삭제를 확인
+- Python 테스트 46개(신규 `test_search_catalog.py` 3개: 검색 역할로 v2 카탈로그 기록·조회·이미지·벡터, 계정 표 접근 거부)
+- `cargo build --release` 경고 0, `check_rust_style.py`, `compileall`, JS 콜백 테스트 6개, `check_secrets.py` 0건
+- PowerShell 스크립트 14개 구문 검사, `GoodMorning-Server.cmd status`(이 PC: 모두 꺼짐 표시, 오류 없음)
+
+**확인하지 않은 것:** 실제 운영 DB로 `switch-to-rust.ps1` 실행(이 PC에 Docker·운영 DB 없음), Linux용 Rust 이미지 빌드(Docker 없음), 실제 소셜 로그인, 실제 SAM 2.1·YOLO 워커, 실제 검색 컨테이너, Flutter 앱을 Rust API에 연결한 화면. 레이더 위치를 DB(`presence`)에 두는 변화는 `docs/PRIVACY.md`를 고친 뒤 운영에 적용해야 하는데, 이번 전환 스크립트를 실행하면 그 상태로 운영됩니다.
+
+## 2026-12-03 개인정보 처리방침 v4 (Rust 서버 기준)
+
+**문제:** 5단계 전환 후 레이더 위치가 서버 메모리가 아니라 DB(`presence`, UNLOGGED)에 저장되고, 지도·관리자 DB 조회 화면·DB 행 단위 권한(RLS)은 없어졌으며, 방명록은 다이어리별로 공개 다이어리를 보는 회원에게 보입니다. `docs/PRIVACY.md`가 이전 Python 서버 기준이었고, `pg_dump`가 UNLOGGED 표의 좌표까지 백업에 넣고 있었습니다.
+
+**변경:** `PRIVACY.md`의 위치 저장(약 100m 반올림, WAL·백업 제외, 1분 정리), 레이더 다이어리 공개, 다이어리별 방명록, 지도·관리자 조회 제거, DB 역할 권한 분리를 고쳤습니다. 약관·개인정보 버전을 `2026-12-03-v4`로 올렸습니다(`PolicyVersion`, 테스트, `api-contract.md`, `TERMS.md` 머리말). 기존 회원은 다음 접속 때 프로필 화면에서 다시 동의합니다. `v2_database.py backup`에 `--no-unlogged-table-data`를 넣었습니다. `UPDATE.md`에 Rust 빌드용 C++ 빌드 도구 설치를 넣었습니다.
+
+**검증:** Rust 단위 68개·통합 34개, `check_rust_style.py`, `check_secrets.py`. 실제 백업 파일에서 `presence` 데이터가 빠지는지는 서버 PC에서 확인해야 합니다(이 PC에 Docker 없음).

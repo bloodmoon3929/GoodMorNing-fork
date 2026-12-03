@@ -1,5 +1,21 @@
 # GoodMorNing 보안 설계와 적용 기록
 
+## 2026-12-04 Rust API 전환 (v2 DB 권한)
+
+API는 Rust(`backend/api`), DB는 `goodmorning_v2`로 옮겼습니다. 아래 2026-11-27 이전 항목(RLS 12개 표, `goodmorning_reader`, 원격 SQL 조회 승인, 상품 관리 전용 DB 역할, `harden_database.py`)은 삭제한 Python API 기준 기록입니다.
+
+| 연결 | 범위 | 금지 |
+| --- | --- | --- |
+| `goodmorning_v2_api` | Rust API와 Python AI 워커. 모든 표의 행 읽기·쓰기 | 슈퍼유저, 역할·DB·표 생성·변경(DDL), 마이그레이션 기록 수정 |
+| `goodmorning_search` | 격리 검색. `products`·`product_barcodes`·검색 카탈로그 읽기, 검색 카탈로그 INSERT/UPDATE | 회원·세션·다이어리·스티커 표 접근, 삭제, DDL |
+| 관리자 `goodmorning` | `goodmorning-api migrate`·`import-legacy`·백업 | 실행 중인 서버의 연결로 쓰지 않음 |
+
+- 권한은 `backend/db/grants.sql`(마이그레이션 뒤마다 적용), 비밀번호는 `data/postgres-v2-api.key`·`data/postgres-search.key`(Git 제외)입니다. 서버는 구조를 바꾸지 않고, 마이그레이션이 덜 적용된 DB에서는 시작하지 않습니다.
+- v2 DB에는 행 단위 보안(RLS)이 없습니다. 회원 자료 분리는 Rust 쿼리가 서버가 확인한 사용자 id를 매개변수로 거는 방식에만 의존합니다(통합 테스트로 다른 사용자 차단을 확인). Python API의 RLS 같은 DB 쪽 이중 방어는 후속 과제입니다.
+- 원격 SQL 조회·승인(`/api/admin/summary|query|remote|approvals`)과 상품 관리자 등록 코드는 옮기지 않았고 410으로 답합니다. 상품 관리자는 `catalog_admins` 표이며 서버 PC에서 `goodmorning-api grant-catalog-admin`으로만 추가합니다.
+- 탈퇴 기록 `data/privacy-erasure/`는 Rust가 같은 형식으로 쓰고 시작·1분마다 다시 적용합니다(31일).
+- 이전 도구는 행 수만 출력하고, DB 오류도 코드·표·제약 이름만 보여 줍니다.
+
 ## 2026-12-03 소셜 로그인 기반 상품 관리
 
 Pages의 `admin/products.html`은 공개 정적 화면이지만 모든 상품 조회·쓰기 API에서 서버가 유효한 회원 세션과 로컬 관리자 계정 목록을 검증합니다. 화면의 비밀번호 잠금이나 숨김에 의존하지 않습니다. 첫 등록은 로그인한 계정이 받은 10분 유효 코드를 Windows loopback 소유자 콘솔에서 한 번 확인합니다. 코드만으로 원격 승격할 수 없으며, 이후에는 그 소셜 계정으로 로그인합니다. 기존 임시 SQL 조회 승인과 상품 관리 권한은 별개입니다.
@@ -29,7 +45,7 @@ AI가 악성 지시를 알아서 거부하는 데 의존하지 않습니다. 모
 
 실행 역할은 `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`로 설정하고 상위 역할 멤버십을 제거합니다. 각 역할의 비밀번호는 서로 다른 `data/postgres-api.key`, `postgres-search.key`, `postgres-reader.key`에 저장합니다. 기존 관리자 비밀번호는 `data/postgres.key`에 유지합니다. 모두 Git/배포 대상에서 제외합니다.
 
-`server/db.py`의 실행 연결은 `GOODMORNING_API_DATABASE_URL`·`GOODMORNING_SEARCH_DATABASE_URL`·`GOODMORNING_READER_DATABASE_URL` 또는 각 역할의 로컬 키만 사용합니다. 관리자 환경변수로 자동 대체하지 않습니다. 역할 이름·고권한 플래그·객체 소유 여부를 검사해 잘못된 연결은 거부합니다. 관리자 연결은 `GOODMORNING_ADMIN_DATABASE_URL`을 사용하고, 기존 `GOODMORNING_DATABASE_URL`은 유지보수용 호환 입력으로만 남깁니다.
+`backend/server/db.py`의 실행 연결은 `GOODMORNING_API_DATABASE_URL`·`GOODMORNING_SEARCH_DATABASE_URL`·`GOODMORNING_READER_DATABASE_URL` 또는 각 역할의 로컬 키만 사용합니다. 관리자 환경변수로 자동 대체하지 않습니다. 역할 이름·고권한 플래그·객체 소유 여부를 검사해 잘못된 연결은 거부합니다. 관리자 연결은 `GOODMORNING_ADMIN_DATABASE_URL`을 사용하고, 기존 `GOODMORNING_DATABASE_URL`은 유지보수용 호환 입력으로만 남깁니다.
 
 서버 시작 시 스키마를 만들거나 권한을 다시 부여하지 않습니다. 오프라인 설치가 적용되었는지만 확인합니다. 재시작 때문에 중단된 작업 상태 정리에는 입력값과 동적 SQL이 없는 `gm_recover_jobs()` 함수를 사용합니다. API 역할만 실행할 수 있고, 작업 실패 처리·오래된 검색 결과 정리 외 작업이나 결과 반환을 하지 않습니다.
 
@@ -61,12 +77,12 @@ AI가 악성 지시를 알아서 거부하는 데 의존하지 않습니다. 모
 ## 적용·검증 절차
 
 1. 이미지·검색 작업이 없는지 확인하고 두 API 서버를 멈춥니다. 터널은 유지할 수 있습니다.
-2. `python scripts/harden_database.py`가 DB 백업을 만들고 임시 DB에 실제 복원한 뒤 원본과 행 내용 지문을 비교합니다.
+2. `python backend/scripts/harden_database.py`가 DB 백업을 만들고 임시 DB에 실제 복원한 뒤 원본과 행 내용 지문을 비교합니다.
 3. 한 트랜잭션으로 역할·권한·RLS를 적용하고, 기존 테이블 내용과 소유권 보존을 검사합니다. 임시 복원 DB는 확인 뒤 제거합니다. 백업은 로컬에 남습니다.
-4. `scripts/start.ps1`로 서버를 시작하고 역할 플래그·RLS·로컬/외부 엔드포인트를 확인합니다.
+4. `backend/scripts/start.ps1`로 서버를 시작하고 역할 플래그·RLS·로컬/외부 엔드포인트를 확인합니다.
 5. CI에서 격리 DB를 사용한 권한 거부·회원 간 접근 차단·세션 보안 검증과 웹 빌드/비밀 검사를 실행합니다. 테스트 역할도 고유한 임시 이름을 사용해 운영 역할 비밀번호를 바꾸지 않습니다.
 
-신규 설치는 `scripts/setup-postgres.ps1`에서 같은 보안 설정을 적용합니다. 기존 설치에 다시 적용할 때도 서버를 먼저 멈춰야 합니다. 실패 시 서비스를 관리자 계정으로 되돌려 우회하지 말고 백업과 진단을 먼저 확인합니다.
+신규 설치는 `backend/scripts/setup-postgres.ps1`에서 같은 보안 설정을 적용합니다. 기존 설치에 다시 적용할 때도 서버를 먼저 멈춰야 합니다. 실패 시 서비스를 관리자 계정으로 되돌려 우회하지 말고 백업과 진단을 먼저 확인합니다.
 
 ## 이번 적용 결과와 남은 범위
 
@@ -101,7 +117,7 @@ AI가 악성 지시를 알아서 거부하는 데 의존하지 않습니다. 모
 
 **운영:** `setup-search.ps1`로 기존 모델 재사용 및 이미지 빌드, `start-search.ps1`로 최소 설정 동기화와 시작을 수행합니다. 이전 네이티브 검색은 소유권 검증 후 종료합니다. 이미지 ID·Compose·seccomp 지문이 바뀌면 재생성합니다. `stop.ps1 -SearchOnly`는 검색만, `-ServerOnly`는 API와 검색을 종료합니다. 컨테이너는 unless-stopped 정책을 사용하며 Windows API·터널 시작은 기존 스크립트가 담당합니다. 중첩된 키/검색 설정도 비밀 스캐너가 검사합니다.
 
-**검증:** 기존 DB·인증 20개 및 신규 격리 경계 22개, 총 42개 통과. 운영 컨테이너의 UID/capability·읽기 전용 루트·관리자 파일 부재·크롤러 DB 거부·검색/크롤러 직접 인터넷 및 사설망 거부·인증된 내부 연결을 확인했습니다. 게이트웨이의 금지 도메인·localhost·메타데이터 주소 거부, 허용 공식몰 robots.txt의 인증 없는 HTTPS HEAD 200, Chromium 샌드박스의 빈 페이지 실행, 모델 로드와 기존 API 응답을 확인했습니다. 재검증은 `python scripts/verify_search_sandbox.py`. 실제 사진 추론·쇼핑 수집·UI는 사용자 확인 대상입니다.
+**검증:** 기존 DB·인증 20개 및 신규 격리 경계 22개, 총 42개 통과. 운영 컨테이너의 UID/capability·읽기 전용 루트·관리자 파일 부재·크롤러 DB 거부·검색/크롤러 직접 인터넷 및 사설망 거부·인증된 내부 연결을 확인했습니다. 게이트웨이의 금지 도메인·localhost·메타데이터 주소 거부, 허용 공식몰 robots.txt의 인증 없는 HTTPS HEAD 200, Chromium 샌드박스의 빈 페이지 실행, 모델 로드와 기존 API 응답을 확인했습니다. 재검증은 `python backend/scripts/verify_search_sandbox.py`. 실제 사진 추론·쇼핑 수집·UI는 사용자 확인 대상입니다.
 
 **한계:** Docker/호스트 관리자 및 커널 취약점은 이 격리의 신뢰 경계 밖입니다. 검색 프로세스가 장악되면 받은 사진의 메모리·제한된 상품 DB 권한·쇼핑 키가 악용되거나 허용 도메인을 통해 유출될 수 있습니다. 공개 썸네일 저장 폴더의 총량 디스크 쿼터/용량 경보와 GPU API 자체의 OS 격리는 후속 과제입니다. 간접 프롬프트 공격을 완전히 제거한 것으로 표현하지 않습니다. RLS·입력 검증·모델의 도구 실행 금지를 함께 유지합니다.
 

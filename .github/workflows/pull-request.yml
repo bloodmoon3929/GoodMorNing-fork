@@ -28,11 +28,37 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install database test dependencies
-        run: pip install -r server/requirements.txt 'psycopg[binary]==3.3.9' 'psycopg-pool==3.3.3' 'pgvector==0.5.1' 'numpy==2.5.5' 'pytest==9.2.0' 'fastapi==0.165.0' 'httpx==0.28.1' 'python-multipart==0.0.34' 'Pillow>=12,<14'
-      - name: Check isolated database integrity
-        run: python -m pytest server/test_diary_store.py server/test_social_auth.py server/test_db_security.py server/test_search_isolation.py server/test_nearby.py server/test_collectors.py server/test_accounts.py server/test_segmentation.py server/test_catalog_admin.py -q
-      - name: Check still-PNG preview and animated Polaroid uploads
-        run: python -m pytest server/test_app.py -k "preview_keeps or gif_keeps" -q
+        run: pip install -r backend/server/requirements.txt 'psycopg[binary]==3.3.9' 'psycopg-pool==3.3.3' 'pgvector==0.5.1' 'numpy==2.5.5' 'pytest==9.2.0' 'fastapi==0.165.0' 'httpx==0.28.1' 'python-multipart==0.0.34' 'Pillow>=12,<14'
+      - name: Check the AI worker, search isolation, search catalog and segmentation
+        run: cd backend && python -m pytest server/test_ml_worker.py server/test_search_isolation.py server/test_search_catalog.py server/test_segmentation.py -q
+  rust-api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_DB: goodmorning
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:55433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:55433/goodmorning
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend/api
+      - name: Check team coding rules (no else, functions under 15 lines)
+        run: python3 backend/scripts/check_rust_style.py
+      - name: Test Rust API against PostgreSQL
+        run: cargo test --locked
+        working-directory: backend/api
   build:
     runs-on: ubuntu-latest
     steps:
@@ -45,27 +71,27 @@ jobs:
           channel: stable
           cache: true
       - name: Check Python syntax
-        run: python3 -m compileall -q server scripts
+        run: python3 -m compileall -q backend/server backend/scripts
       - name: Check catalog login navigation and management scripts
-        run: node --test scripts/test_catalog_callback.mjs
+        run: node --test backend/scripts/test_catalog_callback.mjs
       - name: Bundle Flutter barcode catalog
-        run: python3 scripts/bundle_flutter_samples.py
+        run: python3 backend/scripts/bundle_flutter_samples.py
       - run: flutter pub get
-        working-directory: app
+        working-directory: frontend
       - name: Analyze Flutter studio and collector screens
         run: flutter analyze lib/studio lib/collectors lib/demo
-        working-directory: app
+        working-directory: frontend
       - run: flutter test --platform chrome
-        working-directory: app
+        working-directory: frontend
       - run: flutter build web --release --no-web-resources-cdn --dart-define=GOODMORNING_DEMO=true --base-href "/${{ github.event.repository.name }}/"
-        working-directory: app
-      - run: python3 scripts/finalize_web.py --demo
+        working-directory: frontend
+      - run: python3 backend/scripts/finalize_web.py --demo
       - name: Test standalone storage and UI in Chrome
         env:
           PAGES_REPOSITORY: ${{ github.event.repository.name }}
         run: |
           python3 -m venv "$RUNNER_TEMP/pages-smoke"
           "$RUNNER_TEMP/pages-smoke/bin/pip" install 'playwright==1.65.3'
-          "$RUNNER_TEMP/pages-smoke/bin/python" scripts/test_pages_demo.py app/build/web "$PAGES_REPOSITORY"
+          "$RUNNER_TEMP/pages-smoke/bin/python" backend/scripts/test_pages_demo.py frontend/build/web "$PAGES_REPOSITORY"
       - name: Scan build artifact
-        run: python3 scripts/check_secrets.py --artifact app/build/web
+        run: python3 backend/scripts/check_secrets.py --artifact frontend/build/web

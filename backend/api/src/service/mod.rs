@@ -1,0 +1,57 @@
+//! Service layer (ViewModel): rules and orchestration between controllers
+//! and repositories.
+
+pub mod account_erasure;
+pub mod account_service;
+pub mod asset_presenter;
+pub mod asset_service;
+pub mod attachment_service;
+pub mod auth_service;
+pub mod catalog_service;
+pub mod collector_presenter;
+pub mod collector_service;
+pub mod diary_access;
+pub mod erasure_ledger;
+pub mod file_rules;
+pub mod friend_service;
+pub mod goods_catalog;
+pub mod goods_rules;
+pub mod goods_search_service;
+pub mod goods_selection;
+pub mod goods_service;
+pub mod health_service;
+pub mod image_rules;
+pub mod legacy_import;
+pub mod legacy_mapping;
+pub mod legacy_report;
+pub mod login_memory;
+pub mod member_lock;
+pub mod notebook_service;
+pub mod page_rules;
+pub mod photo_service;
+pub mod profile_rules;
+pub mod provider_rules;
+pub mod radar_math;
+pub mod radar_service;
+pub mod snapshot_rules;
+pub mod social_login_service;
+pub mod sticker_job_service;
+pub mod studio_maintenance;
+pub mod token_service;
+pub mod trash_schedule;
+pub mod upload_processing;
+
+pub use account_service::AccountService;
+pub use asset_service::AssetService;
+pub use attachment_service::AttachmentService;
+pub use auth_service::AuthService;
+pub use catalog_service::CatalogService;
+pub use collector_service::CollectorService;
+pub use friend_service::FriendService;
+pub use goods_search_service::GoodsSearchService;
+pub use goods_service::GoodsService;
+pub use notebook_service::NotebookService;
+pub use photo_service::PhotoService;
+pub use radar_service::{RadarService, stopPresence};
+pub use social_login_service::SocialLoginService;
+pub use sticker_job_service::StickerJobService;

@@ -6,7 +6,7 @@
 
 `C:\Users\meer\Downloads\goodmorning\data\auth.local.json`
 
-이 PC에는 빈 설정 파일을 준비합니다. 다른 PC에서는 `server/auth.example.json`을 위 경로로 복사하세요. 키는 다음 항목의 빈 따옴표 안에 넣습니다. `data/`와 `*.local.json`은 Git에서 제외되며, 프론트엔드/Pages/Actions 변수에 키를 넣지 않습니다.
+이 PC에는 빈 설정 파일을 준비합니다. 다른 PC에서는 `backend/server/auth.example.json`을 위 경로로 복사하세요. 키는 다음 항목의 빈 따옴표 안에 넣습니다. `data/`와 `*.local.json`은 Git에서 제외되며, 프론트엔드/Pages/Actions 변수에 키를 넣지 않습니다.
 
 | 항목 | 넣을 값 |
 | --- | --- |

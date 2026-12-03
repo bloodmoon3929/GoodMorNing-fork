@@ -29,9 +29,9 @@ jobs:
           flutter-version: '3.50.1'
           cache: true
       - name: Bundle Flutter barcode catalog
-        run: python3 scripts/bundle_flutter_samples.py
+        run: python3 backend/scripts/bundle_flutter_samples.py
       - run: flutter pub get
-        working-directory: app
+        working-directory: frontend
       - name: Configure Pages mode
         run: |
           if [ "$PAGES_DEMO" = true ]; then
@@ -43,25 +43,25 @@ jobs:
               exit 1
             fi
             export GOODMORNING_API_URL
-            python3 scripts/write_connection.py
+            python3 backend/scripts/write_connection.py
             echo "GOODMORNING_DEMO=false" >> "$GITHUB_ENV"
           fi
       - name: Build Flutter for Pages
         run: flutter build web --release --no-web-resources-cdn --dart-define="GOODMORNING_DEMO=$GOODMORNING_DEMO" --base-href "/$PAGES_REPOSITORY/"
-        working-directory: app
+        working-directory: frontend
       - name: Prepare Pages routes and version executable bundles
         run: |
           if [ "$GOODMORNING_DEMO" = true ]; then
-            python3 scripts/finalize_web.py --demo
+            python3 backend/scripts/finalize_web.py --demo
           else
-            python3 scripts/finalize_web.py
+            python3 backend/scripts/finalize_web.py
           fi
       - name: Check files before publishing
-        run: python3 scripts/check_secrets.py --artifact app/build/web
+        run: python3 backend/scripts/check_secrets.py --artifact frontend/build/web
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: app/build/web
+          path: frontend/build/web
   deploy:
     environment:
       name: github-pages

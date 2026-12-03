@@ -1,0 +1,166 @@
+//! HTTP-level tests against a real PostgreSQL. Each test makes its own
+//! database from TEST_DATABASE_URL (an admin connection) and drops it.
+//! Without TEST_DATABASE_URL the tests are skipped.
+
+#![allow(non_snake_case)]
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use sqlx::{Connection, Executor, PgConnection};
+use tower::ServiceExt;
+
+use goodmorning_api::buildRouter;
+use goodmorning_api::config::AppConfig;
+use goodmorning_api::database::{applyMigrations, connectDatabase};
+use goodmorning_api::state::AppState;
+
+const APP_ORIGIN: &str = "https://niraaah.github.io";
+
+struct TestServer {
+    router: Router,
+    adminUrl: String,
+    databaseName: String,
+}
+
+impl TestServer {
+    async fn start() -> Option<Self> {
+        let adminUrl = std::env::var("TEST_DATABASE_URL").ok()?;
+        let databaseName = format!("goodmorning_api_test_{}", uuid::Uuid::new_v4().simple());
+        let mut admin = PgConnection::connect(&adminUrl).await.unwrap();
+        // The name is generated here (hex only), so it is safe to splice in.
+        admin.execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE {databaseName}"))).await.unwrap();
+        let databaseUrl = replaceDatabaseName(&adminUrl, &databaseName);
+        let databasePool = connectDatabase(&databaseUrl).await.unwrap();
+        let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../db/migrations");
+        applyMigrations(&databasePool, &migrations).await.unwrap();
+        let appConfig = AppConfig::new(databaseUrl, std::env::temp_dir(), "integration-test-key".into());
+        let router = buildRouter(AppState::new(databasePool, appConfig));
+        Some(Self { router, adminUrl, databaseName })
+    }
+
+    async fn send(&self, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+        let mut request = Request::builder().method(method).uri(path).header("origin", APP_ORIGIN);
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        let requestBody = body.map(|value| Body::from(value.to_string())).unwrap_or_default();
+        let request = request.header("content-type", "application/json").body(requestBody).unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn createVisitor(&self) -> String {
+        let (status, body) = self.send("POST", "/auth/guest", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        body["token"].as_str().unwrap().to_owned()
+    }
+
+    async fn stop(self) {
+        drop(self.router);
+        let mut admin = PgConnection::connect(&self.adminUrl).await.unwrap();
+        let dropDatabase = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.databaseName);
+        admin.execute(sqlx::AssertSqlSafe(dropDatabase)).await.unwrap();
+    }
+}
+
+fn replaceDatabaseName(adminUrl: &str, databaseName: &str) -> String {
+    let (base, _) = adminUrl.rsplit_once('/').unwrap();
+    format!("{base}/{databaseName}")
+}
+
+#[tokio::test]
+async fn visitorFlowAndCallerDescription() {
+    let server = match TestServer::start().await {
+        Some(server) => server,
+        None => return,
+    };
+    let (status, body) = server.send("GET", "/auth/me", None, None).await;
+    assert_eq!((status, body["detail"].as_str()), (StatusCode::UNAUTHORIZED, Some("접속 링크로 먼저 로그인해 주세요.")));
+    let token = server.createVisitor().await;
+    assert!(token.starts_with("guest."));
+    let (status, body) = server.send("GET", "/auth/me", Some(&token), None).await;
+    assert_eq!((status, body), (StatusCode::OK, json!({"kind": "guest"})));
+    let (status, _) = server.send("GET", "/auth/me", Some("guest.1.2.3"), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn booksPagesAndCovers() {
+    let server = match TestServer::start().await {
+        Some(server) => server,
+        None => return,
+    };
+    let token = server.createVisitor().await;
+    let (_, books) = server.send("GET", "/api/notebook/books", Some(&token), None).await;
+    assert_eq!(books, json!([{"id": "", "title": "나의 수집 다이어리"}]));
+    let (status, created) = server.send("POST", "/api/notebook/books", Some(&token), Some(json!({"title": " 여름 굿즈 "}))).await;
+    assert_eq!((status, created["title"].as_str()), (StatusCode::CREATED, Some("여름 굿즈")));
+    let book = created["id"].as_str().unwrap().to_owned();
+    assert_eq!(book.len(), 32);
+    let (_, keys) = server.send("GET", &format!("/api/notebook/pages?book={book}"), Some(&token), None).await;
+    assert_eq!(keys, json!([]));
+    let (status, appended) = server.send("POST", &format!("/api/notebook/pages?book={book}"), Some(&token), None).await;
+    assert_eq!((status, appended["key"].as_str().map(str::to_owned)), (StatusCode::CREATED, Some(format!("book:{book}:page:2"))));
+    let page = json!({"items": [], "diaryLayout": [{"source": "photozone", "x": 10}], "paperStyle": {"color": "sky"}});
+    let (status, _) = server.send("PUT", &format!("/api/notebook/pages/book:{book}:page:1"), Some(&token), Some(page.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, stored) = server.send("GET", &format!("/api/notebook/pages/book:{book}:page:1"), Some(&token), None).await;
+    assert_eq!(stored, page);
+    let cover = json!({"title": "새 이름", "items": [], "diaryLayout": [], "photo": null});
+    server.send("PUT", &format!("/api/notebook/pages/book:{book}:cover"), Some(&token), Some(cover)).await;
+    let (_, books) = server.send("GET", "/api/notebook/books", Some(&token), None).await;
+    assert_eq!(books[1]["title"], "새 이름");
+    let (_, firstPage) = server.send("GET", "/api/notebook/pages/story:chiikawa", Some(&token), None).await;
+    assert_eq!(firstPage, Value::Null);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn diariesArePrivateAndInputIsChecked() {
+    let server = match TestServer::start().await {
+        Some(server) => server,
+        None => return,
+    };
+    let owner = server.createVisitor().await;
+    let stranger = server.createVisitor().await;
+    let (_, created) = server.send("POST", "/api/notebook/books", Some(&owner), Some(json!({"title": "비밀"}))).await;
+    let book = created["id"].as_str().unwrap().to_owned();
+    let (status, body) = server.send("GET", &format!("/api/notebook/pages/book:{book}:page:1"), Some(&stranger), None).await;
+    assert_eq!((status, body["detail"].as_str()), (StatusCode::NOT_FOUND, Some("다이어리를 찾지 못했어요.")));
+    let (status, _) = server.send("GET", "/api/notebook/pages/page:0", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let foreignSticker = json!({"items": [{"preview": {"__gmAsset": "not-mine", "part": "thumbnail"}}], "diaryLayout": []});
+    let (status, body) = server.send("PUT", "/api/notebook/pages/page:2", Some(&owner), Some(foreignSticker)).await;
+    assert_eq!((status, body["detail"].as_str()), (StatusCode::NOT_FOUND, Some("스티커를 찾지 못했어요.")));
+    let (status, _) = server.send("POST", "/api/notebook/books", Some(&owner), Some(json!({"title": "   "}))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn safeStoresStyleStickersAndPolaroids() {
+    let server = match TestServer::start().await {
+        Some(server) => server,
+        None => return,
+    };
+    let token = server.createVisitor().await;
+    let (_, empty) = server.send("GET", "/api/notebook/pages/home-note", Some(&token), None).await;
+    assert_eq!(empty, Value::Null);
+    let safe = json!({"items": [{"id": "s1", "finish": "magnet"}], "diaryLayout": [{"id": "p1", "source": "photozone"}],
+                      "photo": null, "cabinetStyle": {"name": "내 금고", "color": "sky", "size": "compact"}});
+    let (status, _) = server.send("PUT", "/api/notebook/pages/home-note", Some(&token), Some(safe)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, stored) = server.send("GET", "/api/notebook/pages/home-note", Some(&token), None).await;
+    assert_eq!(stored["items"][0]["finish"], "sticker");
+    assert_eq!(stored["diaryLayout"][0]["id"], "p1");
+    assert_eq!(stored["cabinetStyle"], json!({"name": "내 금고", "color": "sky", "size": "compact"}));
+    let (status, _) = server.send("PUT", "/api/notebook/pages/home-note", Some(&token), Some(json!({"items": [], "diaryLayout": [], "cabinetStyle": {"color": "gold"}}))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    server.stop().await;
+}
