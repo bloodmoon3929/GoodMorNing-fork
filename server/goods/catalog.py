@@ -148,6 +148,8 @@ def link_asset(con, asset_id, owner, goods):
     method=goods.get('match_method')
     if method not in ('manual','user_selected_recommendation'): return
     snapshot={k:goods[k] for k in ('title','url','source','affiliate','price','observed_at','match_method','confirmed_at','barcode','offer_id','variant_id') if k in goods}
+    if goods.get('product_image_url'):
+        snapshot['product_image_url'] = goods['product_image_url']
     con.execute('''INSERT INTO asset_product_links VALUES(%s,%s,%s,%s,%s,%s,to_timestamp(%s)) ON CONFLICT DO NOTHING''',
                 (asset_id,owner,offer['id'] if offer else None,offer['variant_id'] if offer else None,
                  method,Jsonb(snapshot),goods.get('confirmed_at') or time.time()))

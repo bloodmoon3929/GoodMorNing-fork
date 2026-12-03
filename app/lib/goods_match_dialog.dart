@@ -16,6 +16,34 @@ const goodsGuidance =
     '더 정확하게 찾고 스티커를 만들 수 있도록 밝은 곳에서 굿즈가 화면에 크게 나오게 선명하게 찍어 주세요. '
     '상품명·캐릭터명을 함께 입력하거나 상품 링크를 직접 연결할 수도 있어요.';
 
+class ProductPhotoLink extends StatelessWidget {
+  final Object? imageUrl;
+  const ProductPhotoLink(this.imageUrl, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = _productPhotoUri(imageUrl);
+    if (uri == null) return const SizedBox.shrink();
+    return TextButton.icon(
+      icon: const Icon(Icons.photo_outlined, size: 16),
+      label: const Text('상품 사진 보기'),
+      onPressed: () =>
+          web.window.open(uri.toString(), '_blank', 'noopener,noreferrer'),
+    );
+  }
+}
+
+Uri? _productPhotoUri(Object? value) {
+  final uri = value is String ? Uri.tryParse(value) : null;
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  return uri;
+}
+
 class GoodsMatchDialog extends StatefulWidget {
   final Map<String, dynamic> draft;
   const GoodsMatchDialog({super.key, required this.draft});
@@ -208,8 +236,79 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         '등록된 상품과 UPCitemdb에서 이 번호를 찾지 못했어요. 웹에서 찾은 상품 링크를 연결할 수 있어요.',
       'rate_limited' => '외부 조회 한도에 도달했어요. 잠시 후 다시 시도하거나 바코드 번호로 웹에서 검색해 주세요.',
       'unavailable' => '외부 상품 DB에 연결하지 못했어요. 바코드 번호로 웹에서 검색하거나 상품 링크를 연결해 주세요.',
+      'rejected' => '상품명을 입력해 사진으로 찾거나 올바른 상품 링크를 연결할 수 있어요.',
       _ => '아직 등록되지 않은 번호예요. 웹에서 상품을 찾은 뒤 아래에 이름과 링크를 연결해 주세요.',
     };
+  }
+
+  Future<void> useBarcodeProduct(Map<String, dynamic> item, String code) async {
+    final confirmationId = barcodeConfirmationId;
+    if (confirmationId == null) {
+      close({'goods_barcode': code});
+      return;
+    }
+    final photo = _productPhotoUri(item['product_image_url']);
+    final title = item['title'] as String;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('이 상품이 맞나요?'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (photo != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Image.network(
+                  photo.toString(),
+                  width: 260,
+                  height: 180,
+                  fit: BoxFit.contain,
+                  semanticLabel: '$title 상품 사진',
+                  webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                  errorBuilder: (_, _, _) =>
+                      const Text('사진을 열지 못했어요. 상품 출처에서 확인해 주세요.'),
+                ),
+              )
+            else
+              const Text('상품 이름과 출처로 확인해 주세요.'),
+            TextButton.icon(
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('상품 출처 보기'),
+              onPressed: () =>
+                  web.window.open(item['url'], '_blank', 'noopener,noreferrer'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('다른 상품이에요'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('맞아요 · 이 상품으로 만들기'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || finished || barcodeConfirmationId != confirmationId) return;
+    if (confirmed == true) {
+      close({
+        'goods_search_id': confirmationId,
+        'goods_candidate_id': item['id'] as String,
+      });
+    } else if (confirmed == false) {
+      setState(() {
+        barcodeItem = null;
+        barcodeConfirmationId = null;
+        barcodeLookupSource = null;
+        externalLookup = 'rejected';
+      });
+    }
   }
 
   Future<void> readPackageText() async {
@@ -390,6 +489,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                   if (barcodeConfirmationId == null &&
                       barcodeLookupSource != 'personal')
                     Text(item['source'] as String),
+                  ProductPhotoLink(item['product_image_url']),
                 ],
               ),
               trailing: IconButton(
@@ -405,17 +505,10 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           ),
         if (code != null && item != null)
           FilledButton(
-            onPressed: barcodeBusy
-                ? null
-                : () => close(
-                    barcodeConfirmationId == null
-                        ? {'goods_barcode': code}
-                        : {
-                            'goods_search_id': barcodeConfirmationId!,
-                            'goods_candidate_id': item['id'] as String,
-                          },
-                  ),
-            child: const Text('이 바코드 상품으로 만들기'),
+            onPressed: barcodeBusy ? null : () => useBarcodeProduct(item, code),
+            child: Text(
+              barcodeConfirmationId == null ? '이 바코드 상품으로 만들기' : '이 상품 확인하기',
+            ),
           ),
         const Divider(height: 24),
       ],

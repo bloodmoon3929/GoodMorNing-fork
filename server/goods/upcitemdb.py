@@ -3,6 +3,7 @@ from collections import OrderedDict, deque
 import json
 import threading
 import time
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -11,6 +12,26 @@ from .config import egress_proxy
 
 ENDPOINT = 'https://api.upcitemdb.com/prod/trial/lookup'
 SOURCE = 'UPCitemdb'
+IMAGE_HOSTS = {
+    'c1.neweggimages.com', 'i5.walmartimages.com', 'images10.newegg.com',
+    'img.shop.com', 'tshop.r10s.com', 'www.entertainmentearth.com',
+}
+
+
+def photo_url(value):
+    if not isinstance(value, str) or len(value) > 2048 or '\\' in value:
+        return None
+    if any(character.isspace() or ord(character) < 32 for character in value):
+        return None
+    try:
+        url = urlsplit(value)
+        if (url.scheme == 'https' and url.hostname in IMAGE_HOSTS
+                and url.username is None and url.password is None
+                and url.port in (None, 443) and url.path not in ('', '/')):
+            return url._replace(fragment='').geturl()
+    except ValueError:
+        pass
+    return None
 
 
 def result(state, item=None):
@@ -56,12 +77,20 @@ def fetch(digits, code):
             continue
         title = item.get('title')
         if isinstance(title, str) and title.strip():
-            return result('found', {
+            product = {
                 'title': title.strip()[:300],
                 'url': f'https://www.upcitemdb.com/upc/{value.strip()}',
                 'source': SOURCE,
                 'barcode': code,
-            })
+            }
+            images = item.get('images')
+            if isinstance(images, list):
+                for candidate in images:
+                    photo = photo_url(candidate)
+                    if photo:
+                        product['product_image_url'] = photo
+                        break
+            return result('found', product)
     return result('not_found')
 
 
