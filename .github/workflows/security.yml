@@ -11,7 +11,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
-          submodules: recursive
           persist-credentials: false
       - name: Install checksum-verified Gitleaks
         shell: bash
@@ -25,7 +24,7 @@ jobs:
         run: |
           python3 scripts/check_secrets.py --history
           gitleaks git --log-opts=--all --redact=100 --no-banner --ignore-gitleaks-allow
-      - name: Scan pinned upstream source contents
+      - name: Scan bundled assets and vendored source
         run: |
-          gitleaks dir prototype --redact=100 --no-banner --ignore-gitleaks-allow
-          gitleaks dir sticker-engine --redact=100 --no-banner --ignore-gitleaks-allow
+          gitleaks dir app/assets --redact=100 --no-banner --ignore-gitleaks-allow
+          gitleaks dir server/vendor --redact=100 --no-banner --ignore-gitleaks-allow

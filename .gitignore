@@ -28,5 +28,7 @@ app/web/runtime-config.json
 *.sqlite3
 *.db
 
-/app/assets/samples/*.png
-/app/assets/samples/*.jpg
+/prototype/
+/sticker-engine/
+
+/app/assets/samples/barcodes.json

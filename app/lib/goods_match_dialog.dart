@@ -75,6 +75,12 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
     query = TextEditingController(
       text: name == filename.split('.').first ? '' : name,
     );
+    if (widget.draft['demo_barcode'] case final String digits when Api.demo) {
+      barcodeText.text = digits;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) findBarcode();
+      });
+    }
   }
 
   @override
@@ -97,7 +103,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
       items = [];
       sources = [];
       searchId = null;
-      status = '저장된 상품과 판매처 후보를 찾아 사진을 비교하고 있어요. 처음에는 조금 걸릴 수 있어요.';
+      status = Api.demo ? '시연 상품 목록에서 이름을 찾아요.' : '저장된 상품과 판매처 후보를 찾아 사진을 비교하고 있어요. 처음에는 조금 걸릴 수 있어요.';
     });
     try {
       final fields = Map<String, String>.from(widget.draft['fields']);
@@ -107,13 +113,13 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         widget.draft['filename'],
         {
           'query': query.text.trim(),
-          'box': fields['background'] == 'keep' ? '[0,0,1,1]' : fields['box']!,
+          'box': fields['background'] == 'keep' ? '[0,0,1,1]' : (fields['box'] ?? '[0,0,1,1]'),
         },
       );
       if (!mounted || token != generation) return;
       searchId = result['id'];
       for (var i = 0; i < 160; i++) {
-        await Future<void>.delayed(const Duration(seconds: 2));
+        if (!Api.demo) await Future<void>.delayed(const Duration(seconds: 2));
         if (!mounted || token != generation) return;
         final response = await Api.get('/api/goods/searches/$searchId');
         if (!mounted || token != generation) return;
@@ -219,6 +225,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
       barcodeLookupUnavailable || (barcodeCode != null && barcodeItem == null);
 
   String get barcodeSourceLabel => switch (barcodeLookupSource) {
+    'demo' => '시연용 기본 상품 목록',
     'personal' => '내 스티커 연결 기록',
     'catalog' => '굿모닝 상품 DB',
     'seed' => '굿모닝 기본 상품 목록',
@@ -229,6 +236,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
   };
 
   String get barcodeLinkMessage {
+    if (Api.demo) return '이 브라우저의 연결 기록과 시연 목록에서 찾지 못했어요. 상품 링크를 직접 연결할 수 있어요.';
     if (barcodeLookupUnavailable) {
       return '자동 조회를 사용할 수 없어요. 웹에서 바코드 번호로 검색하거나 상품 링크를 연결할 수 있어요.';
     }
@@ -244,7 +252,8 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
 
   Future<void> useBarcodeProduct(Map<String, dynamic> item, String code) async {
     final confirmationId = barcodeConfirmationId;
-    if (confirmationId == null) {
+    final samplePhoto = Api.demo ? item['product_image_asset'] as String? : null;
+    if (confirmationId == null && samplePhoto == null) {
       close({'goods_barcode': code});
       return;
     }
@@ -260,6 +269,8 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (samplePhoto != null)
+              Image.asset(samplePhoto, width: 260, height: 180, fit: BoxFit.contain),
             if (photo != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -276,7 +287,8 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
               )
             else
               const Text('상품 이름과 출처로 확인해 주세요.'),
-            TextButton.icon(
+            if (item['url'] is String)
+              TextButton.icon(
               icon: const Icon(Icons.open_in_new, size: 16),
               label: const Text('상품 출처 보기'),
               onPressed: () =>
@@ -299,8 +311,10 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
     if (!mounted || finished || barcodeConfirmationId != confirmationId) return;
     if (confirmed == true) {
       close({
-        'goods_search_id': confirmationId,
-        'goods_candidate_id': item['id'] as String,
+        if (confirmationId != null) ...{
+          'goods_search_id': confirmationId,
+          'goods_candidate_id': item['id'] as String,
+        } else 'goods_barcode': code,
       });
     } else if (confirmed == false) {
       setState(() {
@@ -412,6 +426,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
 
   Widget barcodeSearch() {
     final item = barcodeItem;
+    final samplePhoto = Api.demo ? (item?['product_image_asset'] as String?) : null;
     final photo = _productPhotoUri(item?['product_image_url']);
     final code = barcodeCode;
     final loading = barcodeBusy || readingText;
@@ -478,7 +493,9 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         if (code != null && item != null)
           Card(
             child: ListTile(
-              leading: photo == null
+              leading: samplePhoto != null
+                  ? Image.asset(samplePhoto, width: 55, height: 55, fit: BoxFit.contain)
+                  : photo == null
                   ? null
                   : Image.network(
                       photo.toString(),
@@ -506,7 +523,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                   ProductPhotoLink(item['product_image_url']),
                 ],
               ),
-              trailing: IconButton(
+              trailing: item['url'] == null ? null : IconButton(
                 tooltip: '상품 출처 보기',
                 icon: const Icon(Icons.open_in_new),
                 onPressed: () => web.window.open(
@@ -521,7 +538,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           FilledButton(
             onPressed: barcodeBusy ? null : () => useBarcodeProduct(item, code),
             child: Text(
-              barcodeConfirmationId == null
+              barcodeConfirmationId == null && samplePhoto == null
                   ? (widget.relink ? '이 바코드 상품으로 변경' : '이 바코드 상품으로 만들기')
                   : '이 상품 확인하기',
             ),
@@ -559,7 +576,9 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
               SizedBox(
                 width: 64,
                 height: 72,
-                child: item['image_data'] is String
+                child: item['product_image_asset'] is String
+                    ? Image.asset(item['product_image_asset'], fit: BoxFit.contain)
+                    : item['image_data'] is String
                     ? Image.memory(
                         base64Decode(item['image_data']),
                         fit: BoxFit.contain,
@@ -588,7 +607,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                       style: const TextStyle(fontSize: 11),
                     ),
                     Text(
-                      item['basis'] == 'image' ? '사진을 비교한 후보' : '상품 설명을 비교한 후보',
+                      Api.demo ? '시연 목록에서 이름이 일치한 후보' : item['basis'] == 'image' ? '사진을 비교한 후보' : '상품 설명을 비교한 후보',
                       style: const TextStyle(
                         fontSize: 10,
                         color: Color(0xff6b8088),
@@ -602,7 +621,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                           color: Color(0xff6b8088),
                         ),
                       ),
-                    TextButton(
+                    if (item['url'] is String) TextButton(
                       onPressed: () => web.window.open(
                         item['url'],
                         '_blank',
@@ -654,7 +673,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                 OutlinedButton.icon(
                   onPressed: busy || readingText ? null : search,
                   icon: const Icon(Icons.search),
-                  label: const Text('사진으로 후보 찾기'),
+                  label: const Text(Api.demo ? '상품명으로 후보 찾기' : '사진으로 후보 찾기'),
                 ),
                 TextButton.icon(
                   onPressed: busy || readingText || barcodeBusy

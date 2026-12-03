@@ -1,5 +1,6 @@
 const firstNotebookPage = 'story:chiikawa';
 const cabinetPage = 'home-note';
+const diaryCoverPage = 'diary-cover';
 
 class NotebookDocument {
   NotebookDocument(this.key, Map<String, dynamic>? record)
@@ -37,5 +38,6 @@ class NotebookDocument {
 abstract interface class NotebookStore {
   Future<List<String>> keys();
   Future<NotebookDocument> read(String key);
+  Future<NotebookDocument> append();
   Future<void> write(NotebookDocument document);
 }

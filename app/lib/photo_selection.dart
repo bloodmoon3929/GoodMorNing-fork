@@ -96,7 +96,7 @@ class _PhotoSelectionState extends State<PhotoSelection> {
                   children: [
                     Image.memory(
                       widget.bytes,
-                      fit: BoxFit.fill,
+                      fit: BoxFit.contain,
                       gaplessPlayback: true,
                     ),
                     if (box != null && widget.enabled)

@@ -16,28 +16,46 @@ jobs:
   build:
     needs: security
     runs-on: ubuntu-latest
+    env:
+      GOODMORNING_API_URL: ${{ vars.APP_API_URL }}
+      GOODMORNING_GPU_URL: ${{ vars.GPU_API_URL }}
+      PAGES_DEMO: ${{ vars.PAGES_DEMO }}
+      PAGES_REPOSITORY: ${{ github.event.repository.name }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.50.1'
           cache: true
-      - name: Bundle Flutter sample thumbnails
+      - name: Bundle Flutter barcode catalog
         run: python3 scripts/bundle_flutter_samples.py
       - run: flutter pub get
         working-directory: app
-      - name: Configure automatic GPU connection
-        env:
-          GOODMORNING_GPU_URL: ${{ vars.GPU_API_URL }}
-        run: python3 scripts/write_connection.py
-      - name: Build Flutter for repository URL
-        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+      - name: Configure Pages mode
+        run: |
+          if [ "$PAGES_DEMO" = true ]; then
+            echo "GOODMORNING_DEMO=true" >> "$GITHUB_ENV"
+          else
+            GOODMORNING_API_URL="${GOODMORNING_API_URL:-$GOODMORNING_GPU_URL}"
+            if [ -z "$GOODMORNING_API_URL" ]; then
+              echo "::error::Set APP_API_URL to the shared HTTPS API, or set PAGES_DEMO=true to deploy a demo."
+              exit 1
+            fi
+            export GOODMORNING_API_URL
+            python3 scripts/write_connection.py
+            echo "GOODMORNING_DEMO=false" >> "$GITHUB_ENV"
+          fi
+      - name: Build Flutter for Pages
+        run: flutter build web --release --no-web-resources-cdn --dart-define="GOODMORNING_DEMO=$GOODMORNING_DEMO" --base-href "/$PAGES_REPOSITORY/"
         working-directory: app
-      - name: Version executable bundles
-        run: python3 scripts/finalize_web.py
+      - name: Prepare Pages routes and version executable bundles
+        run: |
+          if [ "$GOODMORNING_DEMO" = true ]; then
+            python3 scripts/finalize_web.py --demo
+          else
+            python3 scripts/finalize_web.py
+          fi
       - name: Check files before publishing
         run: python3 scripts/check_secrets.py --artifact app/build/web
       - uses: actions/configure-pages@v5

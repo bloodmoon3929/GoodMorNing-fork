@@ -1,0 +1,173 @@
+"""Exercise the finalized Pages demo in Chrome with backend requests blocked."""
+import functools
+import re
+import sys
+import tempfile
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright, expect
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+artifact = Path(sys.argv[1]).resolve()
+repository = sys.argv[2] if len(sys.argv) > 2 else 'GoodMorNing'
+
+with tempfile.TemporaryDirectory() as temp:
+    (Path(temp) / repository).symlink_to(artifact, target_is_directory=True)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Handler, directory=temp))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    origin = f'http://127.0.0.1:{server.server_port}'
+    base = f'{origin}/{repository}/'
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel='chrome')
+        context = browser.new_context(
+            viewport={'width': 1280, 'height': 860}, reduced_motion='reduce',
+        )
+        def serve_static_only(route):
+            url = route.request.url
+            if not url.startswith(base) or any(name in url for name in (
+                '/api/', '/auth/', 'runtime-config.json',
+            )):
+                route.abort()
+            else:
+                route.continue_()
+
+        context.route('**/*', serve_static_only)
+        page = context.new_page()
+        page.set_default_timeout(7000)
+        errors, requests = [], []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.on('request', lambda request: requests.append(request.url))
+        page.on('response', lambda response: print('HTTP', response.status, response.url, flush=True) if response.status >= 400 else None)
+        def accessible(p):
+            p.wait_for_selector('flutter-view')
+            p.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+            p.wait_for_selector('flt-semantics', state='attached')
+        def open_url(path):
+            page.goto(base + path)
+            accessible(page)
+
+        open_url('')
+        expect(page.get_by_text('내 사물함')).to_be_visible()
+        page.get_by_role('button', name='시연 레이더', exact=True).click()
+        page.get_by_role('button', name='시연 레이더 켜기').click()
+        page.get_by_role('button', name=re.compile('구름 수집가')).click()
+        expect(page.get_by_text('구름 수집가의 다이어리')).to_be_visible()
+        page.get_by_role('button', name='방명록').click()
+        entry = page.get_by_role('textbox', name='방문 인사')
+        entry.click()
+        expect(entry).to_be_focused()
+        page.keyboard.insert_text('시연 방명록 인사')
+        page.get_by_role('button', name='인사 남기기').click()
+        expect(page.get_by_role('button', name='인사 수정')).to_be_visible()
+        page.get_by_role('button', name='Back').first.click()
+        page.get_by_role('button', name='친구 요청', exact=True).click()
+        page.get_by_role('button', name='대화', exact=True).click()
+        message = page.get_by_role('textbox', name='메시지')
+        message.click()
+        expect(message).to_be_focused()
+        page.wait_for_timeout(160)
+        page.keyboard.insert_text('시연 질문입니다')
+        expect(message).to_have_value('시연 질문입니다')
+        expect(page.get_by_text('992 characters remaining').first).to_be_visible()
+        page.get_by_role('button', name='보내기').click()
+        expect(page.get_by_role('group', name=re.compile('시연용 답장이에요'))).to_be_visible(timeout=10000)
+        print('Radar, diary and chat passed.', flush=True)
+        open_url('admin/')
+        expect(page.get_by_text('이 브라우저의 시연 저장소')).to_be_visible()
+        expect(page.get_by_role('group', name=re.compile('대화 메시지 2개'))).to_be_visible()
+        open_url('db/')
+        catalog_input = page.get_by_role('textbox', name='상품명 또는 바코드')
+        catalog_input.click()
+        page.wait_for_timeout(160)
+        catalog_input.press_sequentially('4521329188485', delay=20)
+        expect(catalog_input).to_have_value('4521329188485')
+        expect(page.get_by_text('등신대 피카츄 인형 스마일', exact=False)).to_be_visible()
+        expect(page.get_by_text('잠만보 봉제 인형', exact=False)).to_have_count(0)
+        open_url('')
+        page.get_by_role('button', name='내 보물함', exact=True).first.click()
+        page.get_by_role('button', name='스티커 만들기').click()
+        with page.expect_file_chooser() as chooser:
+            page.get_by_role('button', name='사진 선택', exact=True).click()
+        chooser.value.set_files(artifact / 'assets/assets/samples/rabbit.png')
+        page.get_by_role('button', name='미리보기', exact=True).click()
+        expect(page.get_by_role('img', name='굿즈 미리보기')).to_be_visible()
+        page.get_by_role('button', name='영역 다시 선택').click()
+        page.get_by_role('checkbox', name='사진 전체 사용').click()
+        page.get_by_role('button', name='미리보기', exact=True).click()
+        sticker_name = page.get_by_role('textbox', name='스티커 이름')
+        sticker_name.click()
+        expect(sticker_name).to_be_focused()
+        page.wait_for_timeout(160)
+        sticker_name.press('Control+A')
+        page.keyboard.insert_text('브라우저 토끼 스티커')
+        expect(sticker_name).to_have_value('브라우저 토끼 스티커')
+        expect(page.get_by_text(f"{60 - len('브라우저 토끼 스티커')} characters remaining").first).to_be_visible()
+        page.get_by_role('button', name='다음 · 굿즈 연결').click()
+        barcode = page.get_by_role('textbox', name='바코드 번호')
+        barcode.click()
+        page.wait_for_timeout(160)
+        barcode.press_sequentially('2000000000015', delay=20)
+        expect(barcode).to_have_value('2000000000015')
+        page.get_by_role('button', name='번호로 찾기').click()
+        expect(page.get_by_role('img', name=re.compile('토끼인형 시연용 기본 상품 목록'))).to_be_visible()
+        page.get_by_role('button', name='이 상품 확인하기').click()
+        expect(page.get_by_text('이 상품이 맞나요?')).to_be_visible()
+        page.get_by_role('button', name='맞아요 · 이 상품으로 만들기').click()
+        expect(page.get_by_role('button', name=re.compile('브라우저 토끼 스티커'))).to_be_visible()
+        open_url('admin/')
+        expect(page.get_by_text('브라우저 토끼 스티커', exact=False)).to_be_visible()
+        expect(page.get_by_text('토끼인형 · 2000000000015', exact=False)).to_be_visible()
+        open_url('')
+        page.get_by_role('button', name='내 보물함', exact=True).first.click()
+        page.get_by_role('button', name='스티커 만들기').click()
+        page.get_by_role('button', name=re.compile('루캅 미니어처 컬렉션 은혼')).click()
+        page.get_by_role('button', name='미리보기', exact=True).click()
+        page.get_by_role('button', name='다음 · 굿즈 연결').click()
+        expect(page.get_by_role('group', name=re.compile('루캅.*가샤폰 공식 링크'))).to_be_visible()
+        demo_code = page.get_by_role('textbox', name='바코드 번호')
+        demo_code.click()
+        expect(demo_code).to_have_value('4535123852138')
+        expect(page.get_by_role('button', name='상품 출처 보기')).to_be_visible()
+        page.get_by_role('button', name='이 바코드 상품으로 만들기').click()
+        expect(page.get_by_role('button', name=re.compile('루캅 미니어처 컬렉션 은혼'))).to_be_visible()
+        open_url('admin/')
+        expect(page.get_by_text('루캅 미니어처 컬렉션 은혼 · 4535123852138', exact=False)).to_be_visible()
+        print('Photo sticker and sample barcode save passed.', flush=True)
+        open_url('')
+        page.get_by_role('button', name='다이어리', exact=True).click()
+        page.get_by_role('button', name='다이어리 목록').click()
+        page.get_by_text('+ 다이어리 만들기', exact=True).click()
+        book = page.get_by_role('textbox', name='다이어리 이름')
+        book.click()
+        expect(book).to_be_focused()
+        page.keyboard.insert_text('별도의 수집 다이어리')
+        page.get_by_role('button', name='만들기', exact=True).click()
+        expect(page.get_by_text('별도의 수집 다이어리', exact=False)).to_be_visible()
+        page.get_by_role('button', name=re.compile('다이어리 표지 열기')).click()
+        page.get_by_role('button', name='새 장').click()
+        expect(page.get_by_text('2번째 장', exact=True).last).to_be_visible()
+        expect(page.get_by_role('button', name='편집', exact=True)).to_be_visible()
+        expect(page.get_by_role('button', name='게시', exact=True)).to_have_count(0)
+        print('A separate diary and a new page in reading mode passed.', flush=True)
+        print('Catalog and admin persistence passed.', flush=True)
+        assert not errors, errors
+        assert not [url for url in requests if '/api/' in url or '/auth/' in url or 'runtime-config' in url or not url.startswith(origin)], requests
+        context.close()
+        fresh = browser.new_context(
+            viewport={'width': 390, 'height': 844}, is_mobile=True,
+            has_touch=True, device_scale_factor=2,
+        )
+        fresh.route('**/*', serve_static_only)
+        page = fresh.new_page()
+        open_url('admin/')
+        expect(page.get_by_role('group', name=re.compile('대화 메시지 0개'))).to_be_visible()
+        open_url('')
+        expect(page.get_by_text('내 사물함')).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+        print('Mobile layout and browser isolation passed.', flush=True)
+        browser.close()

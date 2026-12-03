@@ -5,13 +5,16 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:web/web.dart' as web;
 
+import 'demo/demo_api.dart';
+
 class Api {
+  static const demo = bool.fromEnvironment('GOODMORNING_DEMO');
   static String base = const String.fromEnvironment('API_BASE');
   static String token = '';
   static bool _automaticReady = false;
   static final _images = <String, Future<Uint8List>>{};
   static bool get hosted => Uri.base.host.endsWith('github.io');
-  static bool get configured => base.isNotEmpty || !hosted;
+  static bool get configured => demo || base.isNotEmpty || !hosted;
   static Map<String, String> get headers =>
       token.isEmpty ? {} : {'Authorization': 'Bearer $token'};
   static void clearAfterWithdrawal() {
@@ -23,6 +26,10 @@ class Api {
   }
 
   static Future<void> initialize() async {
+    if (demo) {
+      token = 'member.pages-demo';
+      return;
+    }
     // Discard the obsolete withdrawal-resume flag without resuming any action.
     web.window.sessionStorage.removeItem('goodmorning-withdraw-after-login');
     if (web.window.localStorage.getItem('goodmorning-clear-browser') == '1') {
@@ -103,7 +110,7 @@ class Api {
   }
 
   static Future<void> autoConnect() async {
-    if (!hosted || _automaticReady) return;
+    if (demo || !hosted || _automaticReady) return;
     final configResponse = await http
         .get(
           staticUri('runtime-config.json').replace(
@@ -171,6 +178,7 @@ class Api {
   }
 
   static String? get signupTicket {
+    if (demo) return null;
     try {
       final raw = web.window.sessionStorage.getItem('goodmorning-signup');
       if (raw == null) return null;
@@ -247,7 +255,9 @@ class Api {
           );
   }
 
-  static Future<Uint8List> image(String path) =>
+  static Future<Uint8List> image(String path) => demo
+      ? DemoApi.instance.image(path)
+      :
       _images.putIfAbsent(path, () async {
         final response = await http
             .get(uri(path), headers: headers)
@@ -282,6 +292,7 @@ class Api {
   }
 
   static Future<dynamic> get(String path, {bool allowMissing = false}) async {
+    if (demo) return DemoApi.instance.get(path);
     final response = await http
         .get(uri(path), headers: headers)
         .timeout(const Duration(seconds: 20));
@@ -289,38 +300,41 @@ class Api {
     return check(response);
   }
 
-  static Future<dynamic> save(Map<String, dynamic> diary) async => check(
-    await http
-        .put(
-          uri('/api/diaries/${diary['id']}'),
-          headers: {...headers, 'Content-Type': 'application/json'},
-          body: jsonEncode(diary),
-        )
-        .timeout(const Duration(seconds: 20)),
-  );
+  static Future<dynamic> put(String path, Map<String, dynamic> body) async {
+    if (demo) return DemoApi.instance.put(path, body);
+    return check(
+      await http.put(uri(path), headers: {...headers, 'Content-Type': 'application/json'},
+        body: jsonEncode(body)).timeout(const Duration(seconds: 20)),
+    );
+  }
+
+  static Future<dynamic> save(Map<String, dynamic> diary) =>
+      put('/api/diaries/${diary['id']}', diary);
+
   static Future<dynamic> post(
     String path, [
     Map<String, dynamic> body = const {},
-  ]) async => check(
-    await http
-        .post(
-          uri(path),
-          headers: {...headers, 'Content-Type': 'application/json'},
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 20)),
-  );
+  ]) async {
+    if (demo) return DemoApi.instance.post(path, body);
+    return check(
+      await http.post(uri(path), headers: {...headers, 'Content-Type': 'application/json'},
+        body: jsonEncode(body)).timeout(const Duration(seconds: 20)),
+    );
+  }
+
   static Future<dynamic> upload(
     String path,
     Uint8List bytes,
     String filename,
-    Map<String, String> fields,
-  ) async {
+    Map<String, String> fields, {
+    String fileField = 'photo',
+  }) async {
+    if (demo) return DemoApi.instance.upload(path, bytes, filename, fields);
     final request = http.MultipartRequest('POST', uri(path))
       ..headers.addAll(headers)
       ..fields.addAll(fields)
       ..files.add(
-        http.MultipartFile.fromBytes('photo', bytes, filename: filename),
+        http.MultipartFile.fromBytes(fileField, bytes, filename: filename),
       );
     return check(
       await http.Response.fromStream(

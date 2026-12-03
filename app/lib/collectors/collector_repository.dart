@@ -1,11 +1,12 @@
 import '../api.dart';
 
 class CollectorCard {
-  const CollectorCard(this.id, this.name);
+  const CollectorCard(this.id, this.name, [this.title]);
   factory CollectorCard.fromJson(Map row) =>
-      CollectorCard(row['id'], row['name']);
+      CollectorCard(row['id'], row['name'], row['title'] as String?);
 
   final String id, name;
+  final String? title;
 }
 
 class CollectorRepository {

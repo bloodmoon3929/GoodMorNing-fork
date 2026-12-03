@@ -1,3 +1,4 @@
+import base64
 import importlib
 import io
 import json
@@ -109,6 +110,42 @@ def test_reject_invalid_upload_and_geometry(client):
     assert c.post('/api/stickers',data={'name':'bad','box':'[0,0,0,0]'},files={'photo':('a.png',photo(),'image/png')}).status_code==422
     assert c.get('/files/anything/source.png').status_code==404
     assert c.get('/api/unknown').status_code==404
+
+
+def test_preview_keeps_aspect_and_alpha_and_leaves_collection_unchanged(client):
+    c, _, _ = client
+    guest = c.post('/auth/guest', headers={'Origin': 'https://niraaah.github.io'})
+    assert guest.status_code == 200
+    headers = {'Authorization': 'Bearer ' + guest.json()['token']}
+    before = c.get('/api/assets', headers=headers).json()
+    result = c.post('/api/stickers/preview', headers=headers, data={'box': '[0,0,1,1]'},
+                    files={'photo': ('tall.png', photo(), 'image/png')})
+    assert result.status_code == 200, result.text
+    with Image.open(io.BytesIO(base64.b64decode(result.json()['preview_png']))) as preview:
+        assert preview.size == (200, 240)
+        assert preview.getpixel((0, 0))[3] == 0
+        assert preview.getpixel((100, 120))[3] == 255
+    assert c.get('/api/assets', headers=headers).json() == before
+
+
+def test_gif_keeps_animation_as_photo_and_is_rejected_as_sticker(client):
+    c, _, _ = client
+    guest = c.post('/auth/guest', headers={'Origin': 'https://niraaah.github.io'})
+    assert guest.status_code == 200
+    headers = {'Authorization': 'Bearer ' + guest.json()['token']}
+    first = Image.new('RGB', (64, 95), 'red')
+    second = Image.new('RGB', first.size, 'blue')
+    animation = io.BytesIO()
+    first.save(animation, 'GIF', save_all=True, append_images=[second], duration=150)
+    disguised = {'photo': ('renamed.png', animation.getvalue(), 'image/png')}
+    for path in ('/api/stickers', '/api/stickers/preview'):
+        assert c.post(path, headers=headers, data={'name': 'GIF'}, files=disguised).status_code == 400
+    saved = c.post('/api/photos', headers=headers, files={'photo': ('photo.gif', animation.getvalue(), 'image/gif')})
+    assert saved.status_code == 201, saved.text
+    loaded = c.get(saved.json()['thumbnail'], headers=headers)
+    assert loaded.headers['content-type'].startswith('image/gif')
+    with Image.open(io.BytesIO(loaded.content)) as image:
+        assert image.n_frames == 2 and image.size == (64, 95)
 
 
 def test_origin_and_unknown_asset_rejected(client):

@@ -2,9 +2,11 @@ from pathlib import Path
 from urllib.request import urlretrieve, urlopen
 import json
 import hashlib
+import os
 
 root = Path(__file__).resolve().parent.parent
-dest = root / 'data' / 'models' / 'sam2'
+data = Path(os.getenv('GOODMORNING_DATA', str(root / 'data')))
+dest = data / 'models' / 'sam2'
 dest.mkdir(parents=True, exist_ok=True)
 revision = '814a066640debee5a91e70aa401fb8e17e030503'
 base = f'https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/{revision}/'
@@ -23,7 +25,7 @@ for file in files:
 print(json.dumps(manifest, indent=2))
 
 # Ultralytics YOLO26n-depth (AGPL-3.0) as published ONNX, pinned by release and SHA-256.
-depth = root / 'data' / 'models' / 'yolo-depth'
+depth = data / 'models' / 'yolo-depth'
 depth.mkdir(parents=True, exist_ok=True)
 release = 'https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n-depth.onnx'
 expected = '6583ec12521a7e75eacb209db63393158c7e0e772cda9fdad8c8c0fe74af2a1e'

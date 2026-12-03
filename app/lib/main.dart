@@ -1,12 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
-import 'photo_selection.dart';
+import 'collectors/collector_screens.dart';
+import 'demo/demo_data_page.dart';
+import 'studio/sticker_dialog.dart';
 import 'studio_dialog.dart';
 import 'asset_actions.dart';
 import 'goods_match_dialog.dart';
@@ -20,6 +19,7 @@ import 'studio/notebook_screen.dart';
 import 'studio/notebook_view_model.dart';
 import 'studio/sample_notebooks.dart';
 import 'studio/studio_shell.dart';
+import 'studio/sticker_preview.dart';
 import 'studio/treasure.dart';
 import 'package:web/web.dart' as web;
 
@@ -101,7 +101,11 @@ class GoodMorning extends StatelessWidget {
         ),
       ),
     ),
-    home: const Studio(),
+    home: Api.demo && Uri.base.queryParameters.containsKey('demo-admin')
+        ? const DemoDataPage()
+        : Api.demo && Uri.base.queryParameters.containsKey('demo-catalog')
+        ? const DemoDataPage(catalog: true)
+        : const Studio(),
   );
 }
 
@@ -139,7 +143,7 @@ class _StudioState extends State<Studio> {
   Timer? poll;
   final repository = NotebookRepository();
   late final notebook = NotebookViewModel(repository);
-  late final cabinet = NotebookViewModel(repository);
+  final cabinet = NotebookViewModel(NotebookRepository());
   @override
   void initState() {
     super.initState();
@@ -175,7 +179,7 @@ class _StudioState extends State<Studio> {
         context,
         MaterialPageRoute(
           builder: (_) => NearbyPage(
-            diaryPage: notebook.document?.key ?? firstNotebookPage,
+            diaryPage: repository.storageKey(notebook.document?.key ?? firstNotebookPage),
           ),
         ),
       );
@@ -241,6 +245,7 @@ class _StudioState extends State<Studio> {
       if (!mounted) return;
       if (_session != Api.token) {
         _session = Api.token;
+        repository.bookId = '';
         notebook.reset();
         cabinet.reset();
         bookOpen = false;
@@ -249,11 +254,12 @@ class _StudioState extends State<Studio> {
         assets = List<Map<String, dynamic>>.from(result[0]);
         jobs = List<Map<String, dynamic>>.from(result[1]);
         health = Map<String, dynamic>.from(result[2]);
-        accountLabel = result[3]['kind'] == 'member' ? '내 계정' : '로그인';
+        accountLabel = Api.demo ? '시연 저장소' : result[3]['kind'] == 'member' ? '내 계정' : '로그인';
         loading = false;
         error = null;
       });
       if (!cabinet.editing) await cabinet.open(cabinetPage);
+      await notebook.loadCover();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -292,10 +298,10 @@ class _StudioState extends State<Studio> {
           assets = library;
         });
       }
-      if (completed) notify('새 볼록 스티커가 내 보물함에 도착했어요!');
+      if (completed) notify(Api.demo ? '사진 스티커를 보물함에 저장했어요!' : '새 볼록 스티커가 내 보물함에 도착했어요!');
     } catch (e) {
       if (mounted) {
-        setState(() => error = '서버 연결을 확인해 주세요. 만들던 작업은 서버에 남아 있어요.');
+        setState(() => error = Api.demo ? Api.errorMessage(e) : '서버 연결을 확인해 주세요. 만들던 작업은 서버에 남아 있어요.');
       }
     } finally {
       polling = false;
@@ -311,6 +317,66 @@ class _StudioState extends State<Studio> {
     if (!await notebook.open(key, refreshPages: true) || !mounted) return false;
     setState(() => bookOpen = true);
     return true;
+  }
+
+  Future<void> chooseBook() async {
+    if (notebook.busy || notebook.editing) return;
+    try {
+      final books = await repository.books();
+      if (!mounted) return;
+      final selection = await showStudioDialog<String>(
+        context: context,
+        builder: (dialog) => SimpleDialog(
+          title: const Text('내 다이어리'),
+          children: [
+            for (final book in books)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, book['id']),
+                child: Text(book['title']),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, 'new'),
+              child: const Text('+ 다이어리 만들기'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || selection == null) return;
+      var book = selection;
+      if (book == 'new') {
+        var value = '';
+        final title = await showStudioDialog<String>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('새 다이어리'),
+            content: TextField(
+              maxLength: 24,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: '다이어리 이름'),
+              onChanged: (name) => value = name.trim(),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('취소')),
+              FilledButton(
+                onPressed: () {
+                  if (value.isNotEmpty) Navigator.pop(dialog, value);
+                },
+                child: const Text('만들기'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || title == null) return;
+        book = await repository.createBook(title);
+      }
+      if (!mounted || notebook.busy || notebook.editing || book == repository.bookId) return;
+      repository.bookId = book;
+      notebook.reset();
+      setState(() => bookOpen = false);
+      await notebook.loadCover();
+    } catch (error) {
+      if (mounted) notify(Api.errorMessage(error));
+    }
   }
 
   Future<void> addAsset(
@@ -355,7 +421,8 @@ class _StudioState extends State<Studio> {
       );
       if (!mounted || key == null) return;
       if (key == 'new') {
-        await model.newPage();
+        if (!await model.newPage()) return;
+        model.edit();
       } else {
         if (key != model.document?.key && !await model.open(key)) {
           if (model.error != null) notify(Api.errorMessage(model.error!));
@@ -407,7 +474,7 @@ class _StudioState extends State<Studio> {
         'name': stickerName,
         'state': 'uploading',
         'progress': 0,
-        'message': '사진을 보내고 있어요…',
+        'message': Api.demo ? '사진을 저장하고 있어요…' : '사진을 보내고 있어요…',
       });
       tab = 1;
     });
@@ -427,7 +494,7 @@ class _StudioState extends State<Studio> {
           ...result,
           'name': stickerName,
           'progress': 0,
-          'message': '누끼를 준비하고 있어요',
+          'message': Api.demo ? '사진을 저장하고 있어요…' : '누끼를 준비하고 있어요',
         });
       });
       pollJobs();
@@ -439,10 +506,10 @@ class _StudioState extends State<Studio> {
           'id': uploadId,
           'name': stickerName,
           'state': 'failed',
-          'message': '사진 전송 실패: ${Api.errorMessage(e)}',
+          'message': '${Api.demo ? '사진 저장 실패' : '사진 전송 실패'} · ${Api.errorMessage(e)}',
         });
       });
-      notify('사진을 보내지 못했어요. 에셋 화면에서 오류를 확인해 주세요.');
+      notify(Api.demo ? '사진을 저장하지 못했어요. 보물함에서 오류를 확인해 주세요.' : '사진을 보내지 못했어요. 에셋 화면에서 오류를 확인해 주세요.');
     }
   }
 
@@ -483,7 +550,25 @@ class _StudioState extends State<Studio> {
 
   void navigate(int value) => setState(() => tab = value);
 
+  Future<void> showFriends() async {
+    try {
+      final account = await Api.get('/auth/me');
+      if (!mounted) return;
+      if (account['kind'] == 'member') {
+        await openCollectorsInbox(context);
+      } else {
+        await showAccount();
+      }
+    } catch (failure) {
+      if (mounted) notify(Api.errorMessage(failure));
+    }
+  }
+
   Future<void> showAccount() async {
+    if (Api.demo) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const DemoDataPage(community: true)));
+      return;
+    }
     if (accountDialogOpen) return;
     accountDialogOpen = true;
     try {
@@ -508,10 +593,9 @@ class _StudioState extends State<Studio> {
         }
         await load();
       } else {
-        await showStudioDialog<void>(
-          context: context,
-          builder: (_) => const AccountDialog(),
-        );
+        await Navigator.push(context, MaterialPageRoute<void>(
+          builder: (_) => const LoginPage(),
+        ));
       }
     } catch (e) {
       notify(e.toString().replaceFirst('Exception: ', ''));
@@ -524,6 +608,7 @@ class _StudioState extends State<Studio> {
   Widget build(BuildContext context) => StudioShell(
     tab: tab,
     onNavigate: navigate,
+    onFriends: showFriends,
     onNearby: showNearby,
     onAccount: showAccount,
     accountLabel: accountLabel,
@@ -532,13 +617,17 @@ class _StudioState extends State<Studio> {
     loading: loading,
     nearbyActive: nearby.active,
     body: (wide) => switch (tab) {
-      0 => CabinetScreen(
+      0 => ListenableBuilder(
+        listenable: notebook,
+        builder: (_, _) => CabinetScreen(
         model: cabinet,
+        diaryTitle: notebook.coverTitle,
         wide: wide,
         connected: health != null,
         assets: stickerAssets,
         onNotebook: () => navigate(2),
         onAssets: () => navigate(1),
+        ),
       ),
       1 =>
         loading
@@ -571,6 +660,7 @@ class _StudioState extends State<Studio> {
         wide: wide,
         open: bookOpen,
         onOpen: openBook,
+        onBooks: chooseBook,
         onClose: () => setState(() => bookOpen = false),
         onAssets: () => navigate(1),
       ),
@@ -637,16 +727,9 @@ class _StudioState extends State<Studio> {
           choice.containsKey('retry_photo')) {
         return;
       }
-      final response = Api.check(
-        await http
-            .put(
-              Api.uri(
-                '/api/goods/assets/${Uri.encodeComponent(asset['id'])}/product',
-              ),
-              headers: {...Api.headers, 'Content-Type': 'application/json'},
-              body: jsonEncode(choice),
-            )
-            .timeout(const Duration(seconds: 20)),
+      final response = await Api.put(
+        '/api/goods/assets/${Uri.encodeComponent(asset['id'])}/product',
+        choice,
       );
       if (!mounted) return;
       setState(() {
@@ -674,7 +757,11 @@ class _StudioState extends State<Studio> {
           height: 340,
           child: Column(
             children: [
-              Expanded(child: thumbnail(asset)),
+              Expanded(
+                child: asset['kind'] == 'sticker'
+                    ? StickerPreview(child: thumbnail(asset))
+                    : thumbnail(asset),
+              ),
               if (asset['metadata']?['goods'] is Map) ...[
                 const SizedBox(height: 10),
                 Text(
@@ -683,7 +770,8 @@ class _StudioState extends State<Studio> {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12),
                 ),
-                TextButton.icon(
+                if (asset['metadata']['goods']['url'] is String)
+                  TextButton.icon(
                   onPressed: () => web.window.open(
                     asset['metadata']['goods']['url'],
                     '_blank',
@@ -692,6 +780,8 @@ class _StudioState extends State<Studio> {
                   icon: const Icon(Icons.open_in_new, size: 16),
                   label: const Text('연결한 굿즈 보기'),
                 ),
+                if (asset['metadata']['goods']['product_image_asset'] case final String path when Api.demo)
+                  Image.asset(path, width: 88, height: 88, fit: BoxFit.contain),
                 ProductPhotoLink(
                   asset['metadata']['goods']['product_image_url'],
                 ),
@@ -997,188 +1087,4 @@ class _StudioState extends State<Studio> {
       ],
     );
   }
-}
-
-class StickerDialog extends StatefulWidget {
-  const StickerDialog({super.key});
-  @override
-  State<StickerDialog> createState() => _StickerDialogState();
-}
-
-class _StickerDialogState extends State<StickerDialog> {
-  final name = TextEditingController();
-  Uint8List? bytes;
-  String filename = '', error = '';
-  bool keep = false, marked = false, finished = false;
-  double ratio = 1;
-  Rect box = const Rect.fromLTRB(.05, .05, .95, .95);
-  @override
-  void dispose() {
-    name.dispose();
-    super.dispose();
-  }
-
-  Future<void> pick() async {
-    FocusScope.of(context).unfocus();
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        withData: true,
-      );
-      if (result == null || !mounted) return;
-      final f = result.files.single;
-      if (f.size > 16 * 1024 * 1024) {
-        setState(() => error = '사진은 16MB 이하로 선택해 주세요.');
-        return;
-      }
-      final codec = await ui.instantiateImageCodec(f.bytes!);
-      final frame = await codec.getNextFrame();
-      final value = frame.image.width / frame.image.height;
-      frame.image.dispose();
-      codec.dispose();
-      if (mounted) {
-        setState(() {
-          bytes = f.bytes;
-          filename = f.name;
-          ratio = value;
-          marked = false;
-          box = const Rect.fromLTRB(.05, .05, .95, .95);
-          error = '';
-          if (name.text.isEmpty) name.text = f.name.split('.').first;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => error = '사진을 열 수 없어요. PNG, JPEG, WebP를 선택해 주세요.');
-      }
-    }
-  }
-
-  void close([Map<String, dynamic>? result]) {
-    if (finished || !mounted) return;
-    finished = true;
-    FocusScope.of(context).unfocus();
-    Navigator.of(context, rootNavigator: true).pop(result);
-  }
-
-  void submit() {
-    if (finished) return;
-    if (bytes == null || name.text.trim().isEmpty) {
-      setState(() => error = '사진과 스티커 이름을 입력해 주세요.');
-      return;
-    }
-    if (!keep && (!marked || box.width < .02 || box.height < .02)) {
-      setState(() => error = '사진에서 굿즈를 감싸는 사각형을 먼저 그려 주세요.');
-      return;
-    }
-    close({
-      'name': name.text.trim(),
-      'photo': bytes!,
-      'filename': filename,
-      'fields': <String, String>{
-        'name': name.text.trim(),
-        'engine': 'sam2-gaussian',
-        'background': keep ? 'keep' : 'auto',
-        'box': jsonEncode([box.left, box.top, box.right, box.bottom]),
-      },
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('볼록 스티커 만들기'),
-        if (error.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              error,
-              style: const TextStyle(color: Colors.red, fontSize: 12),
-            ),
-          ),
-      ],
-    ),
-    content: SizedBox(
-      width: 470,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '좋아하는 굿즈가 잘 보이는 사진 한 장을 골라 주세요.',
-              style: TextStyle(fontSize: 12, color: blue),
-            ),
-            const SizedBox(height: 18),
-            TextField(
-              controller: name,
-              maxLength: 60,
-              enabled: !finished,
-              decoration: const InputDecoration(
-                labelText: '스티커 이름',
-                hintText: '예: 나의 토끼 키링',
-              ),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: finished ? null : pick,
-                icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: Text(bytes == null ? '사진 선택' : '다른 사진 선택'),
-              ),
-            ),
-            if (bytes != null) ...[
-              const SizedBox(height: 12),
-              const Text(
-                '사진 위는 영역 선택, 사진 밖은 스크롤입니다.',
-                style: TextStyle(fontSize: 11, color: blue),
-              ),
-              const SizedBox(height: 8),
-              PhotoSelection(
-                key: ValueKey(bytes),
-                bytes: bytes!,
-                ratio: ratio,
-                selection: marked ? box : null,
-                enabled: !keep,
-                onChanged: (value) => setState(() {
-                  box = value;
-                  marked = value.width >= .02 && value.height >= .02;
-                  error = marked ? '' : '선택 영역을 조금 더 크게 그려 주세요.';
-                }),
-              ),
-              CheckboxListTile(
-                value: keep,
-                onChanged: (v) => setState(() {
-                  keep = v!;
-                  error = '';
-                }),
-                title: const Text(
-                  '배경을 포함한 사진 전체로 만들기',
-                  style: TextStyle(fontSize: 11),
-                ),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-              ),
-            ],
-            const SizedBox(height: 12),
-            const Text(
-              'SAM 2 누끼 → YOLO 깊이 추정 → 볼록 스티커\n사진과 결과는 내 PC에 저장돼요.',
-              style: TextStyle(fontSize: 11, color: blue, height: 1.8),
-            ),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(onPressed: () => close(), child: const Text('취소')),
-      FilledButton(
-        onPressed: bytes == null ? null : submit,
-        child: const Text('다음 · 굿즈 연결'),
-      ),
-    ],
-  );
 }

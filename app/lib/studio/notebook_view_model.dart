@@ -14,6 +14,34 @@ class NotebookViewModel extends ChangeNotifier {
   bool busy = false;
   Object? error;
   int? selection;
+  String coverTitle = defaultCoverTitle;
+  static const defaultCoverTitle = '나의 수집 다이어리';
+
+  Future<void> loadCover() async {
+    final revision = _coverRevision;
+    try {
+      final cover = await store.read(diaryCoverPage);
+      if (_disposed || revision != _coverRevision) return;
+      final title = cover.data['title'];
+      coverTitle = title is String && title.isNotEmpty
+          ? title
+          : defaultCoverTitle;
+      notifyListeners();
+    } catch (_) {
+      // The cover can still open with its default title.
+    }
+  }
+
+  int _coverRevision = 0;
+
+  Future<void> renameCover(String title) async {
+    final revision = ++_coverRevision;
+    await store.write(NotebookDocument(diaryCoverPage, {'title': title}));
+    if (_disposed || revision != _coverRevision) return;
+    coverTitle = title.isEmpty ? defaultCoverTitle : title;
+    notifyListeners();
+  }
+
   bool photoSelected = false;
   int _operation = 0;
   bool _disposed = false;
@@ -35,6 +63,8 @@ class NotebookViewModel extends ChangeNotifier {
 
   void reset() {
     _operation++;
+    _coverRevision++;
+    coverTitle = defaultCoverTitle;
     busy = false;
     error = null;
     pages = [firstNotebookPage];
@@ -78,18 +108,13 @@ class NotebookViewModel extends ChangeNotifier {
     final index = pages.indexOf(document?.key ?? '');
     if (index < 0) return false;
     final next = index + direction;
+    if (direction == 1 && next == pages.length) return newPage();
     return next >= 0 && next < pages.length && await open(pages[next]);
   }
 
-  Future<void> newPage() async {
-    if (busy || editing) return;
-    final next = _pageNumber(pages.last) + 1;
-    if (next > 9999) return;
-    // Keep the previously open page until the new draft publishes.
-    draft = NotebookDocument('page:$next', null);
-    selection = null;
-    error = null;
-    notifyListeners();
+  Future<bool> newPage() async {
+    if (busy || editing) return false;
+    return _write(store.append);
   }
 
   void edit() {
@@ -110,12 +135,19 @@ class NotebookViewModel extends ChangeNotifier {
   Future<bool> publish() async {
     final value = draft;
     if (busy || value == null) return false;
+    return _write(() async {
+      await store.write(value);
+      return value;
+    });
+  }
+
+  Future<bool> _write(Future<NotebookDocument> Function() save) async {
     final operation = ++_operation;
     error = null;
     busy = true;
     notifyListeners();
     try {
-      await store.write(value);
+      final value = await save();
       if (_disposed || operation != _operation) return false;
       document = value;
       draft = null;

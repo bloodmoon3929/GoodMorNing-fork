@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 import 'api.dart';
 import 'nearby_map.dart';
+import 'studio/studio_shell.dart';
 import 'collectors/collector_repository.dart';
 import 'collectors/collector_screens.dart';
 
@@ -26,7 +27,7 @@ class NearbyController extends ChangeNotifier {
   }
   late final JSFunction _visibility, _pagehide;
   bool active = false, starting = false;
-  String message = '위치 공유가 꺼져 있어요.';
+  String message = Api.demo ? '시연 레이더가 꺼져 있어요.' : '위치 공유가 꺼져 있어요.';
   int alertSerial = 0, _epoch = 0;
   List<RadarGroup> groups = [];
   List<CollectorCard> collectors = [];
@@ -183,6 +184,20 @@ class NearbyController extends ChangeNotifier {
   /// publishes that diary page for as long as sharing stays on.
   Future<void> start({String? diaryPage}) async {
     if (active || starting) return;
+    if (Api.demo) {
+      final epoch = ++_epoch;
+      active = true;
+      updatedAt = DateTime.now();
+      groups = const [RadarGroup(0, 1, 1), RadarGroup(1, 5, 1)];
+      message = '시연용 수집가의 다이어리를 열어 볼 수 있어요.';
+      if (duration > 0) {
+        _expiry = Timer(Duration(seconds: duration), () => stop('시연 레이더 시간이 끝났어요.'));
+      }
+      notifyListeners();
+      await _loadCollectors(epoch);
+      if (epoch == _epoch && diaryPage != null) await _publishDiary(epoch, diaryPage);
+      return;
+    }
     if (!web.window.isSecureContext ||
         web.document.visibilityState != 'visible') {
       message = 'HTTPS로 열린 앱 화면에서 위치 공유를 켜 주세요.';
@@ -238,6 +253,7 @@ class NearbyController extends ChangeNotifier {
       active = true;
       starting = false;
       _schedule(epoch);
+      unawaited(_watch(epoch, lease));
       notifyListeners();
       if (diaryPage != null) unawaited(_publishDiary(epoch, diaryPage));
     } catch (error) {
@@ -254,7 +270,7 @@ class NearbyController extends ChangeNotifier {
         return;
       }
       _publishedDiary = true;
-      diaryNote = '보던 다이어리 장도 공유하는 동안 공개돼요.';
+      diaryNote = Api.demo ? '다이어리 장의 공유 상태는 이 브라우저에만 기록돼요.' : '보던 다이어리 장도 공유하는 동안 공개돼요.';
     } catch (error) {
       if (epoch != _epoch) return;
       diaryNote = '다이어리는 공개하지 못했어요: ${Api.errorMessage(error)}';
@@ -343,6 +359,36 @@ class NearbyController extends ChangeNotifier {
     unawaited(_loadCollectors(epoch));
   }
 
+  Future<void> _watch(int epoch, String lease) async {
+    var revision = '';
+    while (epoch == _epoch && active) {
+      final Map<String, dynamic> result;
+      try {
+        result = await _request(_origin, _token, 'watch', {
+          'lease': lease,
+          'revision': revision,
+        });
+      } catch (_) {
+        // A slow or older deployment can still refresh on the location heartbeat.
+        if (epoch != _epoch) return;
+        await Future<void>.delayed(const Duration(seconds: 5));
+        continue;
+      }
+      if (epoch != _epoch || !active) return;
+      final next = result['revision'];
+      if (next is! String || next == revision) continue;
+      revision = next;
+      groups = (result['clusters'] as List)
+          .map((row) => RadarGroup.fromJson(Map<String, dynamic>.from(row)))
+          .toList();
+      message = result['nearby'] == true
+          ? '약 1km 안에서 위치 공유를 켠 사용자가 있어요.'
+          : '근처에서 위치 공유를 켠 사용자를 기다리고 있어요.';
+      notifyListeners();
+      await _loadCollectors(epoch);
+    }
+  }
+
   Future<void> _loadCollectors(int epoch) async {
     List<CollectorCard> result;
     try {
@@ -355,7 +401,7 @@ class NearbyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void stop([String reason = '위치 공유를 껐어요. 연결이 끊긴 경우에도 서버에서 90초 안에 만료돼요.']) {
+  void stop([String? reason]) {
     final lease = _lease, origin = _origin, token = _token;
     ++_epoch;
     _lease = null;
@@ -373,7 +419,9 @@ class NearbyController extends ChangeNotifier {
     mapCenter = null;
     remainingSeconds = null;
     diaryNote = null;
-    message = reason;
+    message = reason ?? (Api.demo
+        ? '시연 레이더를 껐어요.'
+        : '위치 공유를 껐어요. 연결이 끊긴 경우에도 서버에서 90초 안에 만료돼요.');
     notifyListeners();
     if (lease != null) unawaited(_closeLease(origin, token, lease));
     if (_publishedDiary) {
@@ -519,10 +567,10 @@ class _NearbyPageState extends State<NearbyPage> {
           .where((group) => group.key == selected)
           .firstOrNull;
       return Scaffold(
-        backgroundColor: const Color(0xffeef7fc),
+        backgroundColor: studioBackground,
         appBar: AppBar(
-          title: const Text('근처 수집가'),
-          backgroundColor: const Color(0xffeef7fc),
+          title: const Text(Api.demo ? '시연 레이더' : '근처 수집가'),
+          backgroundColor: studioBackground,
           actions: [
             if (member == true)
               IconButton(
@@ -530,7 +578,7 @@ class _NearbyPageState extends State<NearbyPage> {
                 icon: const Icon(Icons.forum_outlined),
                 onPressed: () => openCollectorsInbox(context),
               ),
-            IconButton(
+            if (!Api.demo) IconButton(
               tooltip: '거리·방향 공유 안내',
               icon: const Icon(Icons.info_outline),
               onPressed: () => showDialog<void>(
@@ -566,7 +614,7 @@ class _NearbyPageState extends State<NearbyPage> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    active
+                    Api.demo ? (active ? '레이더 시연 중' : '시연 레이더 꺼짐') : active
                         ? '위치 공유 중'
                         : controller.starting
                         ? '위치 확인 중'
@@ -585,7 +633,7 @@ class _NearbyPageState extends State<NearbyPage> {
               const SizedBox(height: 20),
               Text(
                 active && controller.updatedAt != null
-                    ? '우리 근처에 ${controller.count}명'
+                    ? (Api.demo ? '시연 수집가 ${controller.count}명' : '우리 근처에 ${controller.count}명')
                     : '우리 근처, 누가 있을까요?',
                 style: const TextStyle(
                   fontSize: 25,
@@ -595,7 +643,7 @@ class _NearbyPageState extends State<NearbyPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                active ? controller.message : '서로 공유를 켠 수집가의 거리와 방향을 가볍게 살펴봐요.',
+                active ? controller.message : Api.demo ? '예시 거리와 수집가를 표시해요. 현재 위치는 요청하지 않아요.' : '서로 공유를 켠 수집가의 거리와 방향을 가볍게 살펴봐요.',
                 style: const TextStyle(color: muted, height: 1.5),
               ),
               const SizedBox(height: 16),
@@ -607,7 +655,7 @@ class _NearbyPageState extends State<NearbyPage> {
                     '로그인과 첫 프로필 설정을 마치면 사용할 수 있어요.',
                     style: TextStyle(color: muted),
                   ),
-                if (member == true) ...[
+                if (member == true && !Api.demo) ...[
                   Row(
                     children: [
                       const Text('공유 시간', style: TextStyle(color: ink)),
@@ -832,12 +880,12 @@ class _NearbyPageState extends State<NearbyPage> {
                     label: const Text('목록으로 보기'),
                   ),
                 ),
-                Text(
+                if (!Api.demo) Text(
                   controller.updatedAt == null
                       ? '위치를 확인하고 있어요…'
                       : controller.remainingSeconds == null
-                      ? '30초마다 갱신 · 앱을 켜 둔 동안 계속 공유'
-                      : '30초마다 갱신 · 공유 약 ${_remaining(controller.remainingSeconds!)} 남음',
+                      ? '수집가 변경 즉시 갱신 · 앱을 켜 둔 동안 공유'
+                      : '수집가 변경 즉시 갱신 · 공유 약 ${_remaining(controller.remainingSeconds!)} 남음',
                   style: const TextStyle(fontSize: 12, color: muted),
                 ),
                 if (controller.diaryNote != null)
@@ -905,7 +953,7 @@ class _NearbyPageState extends State<NearbyPage> {
                           }
                         : member == false
                         ? () => Navigator.pop(context, true)
-                        : member == true && agreed
+                        : member == true && (Api.demo || agreed)
                         ? () {
                             setState(() => agreed = false);
                             controller.start(diaryPage: widget.diaryPage);
@@ -919,7 +967,7 @@ class _NearbyPageState extends State<NearbyPage> {
                           : Icons.radar,
                     ),
                     label: Text(
-                      active || controller.starting
+                      Api.demo ? (active ? '시연 레이더 끄기' : '시연 레이더 켜기') : active || controller.starting
                           ? '위치 공유 끄기'
                           : member == false
                           ? '로그인 / 프로필 설정'

@@ -231,3 +231,24 @@ def test_unlisted_duration_is_rejected(service,duration):
     response=client.post('/api/nearby/start',json={'consent':True,'radar':True,'duration':duration},headers=headers())
     assert response.status_code==422
     assert not registry.entries
+
+
+def test_active_watch_updates_after_join_and_leave_without_new_location(service):
+    client, registry, _ = service
+    a = start(client)
+    update(client, a)
+    initial_seen = registry.entries['a'].seen
+    empty = client.post('/api/nearby/watch', json={'lease': a}, headers=headers()).json()
+    b = start(client, 'b')
+    update(client, b, 'b')
+    joined = client.post('/api/nearby/watch', json={'lease': a, 'revision': empty['revision']},
+                         headers=headers()).json()
+    assert joined['nearby'] and joined['revision'] != empty['revision']
+    assert set(joined) == {'revision', 'nearby', 'clusters'}
+    client.post('/api/nearby/stop', json={'lease': b}, headers=headers('b'))
+    left = client.post('/api/nearby/watch', json={'lease': a, 'revision': joined['revision']},
+                       headers=headers()).json()
+    assert left == empty
+    assert registry.entries['a'].seen == initial_seen
+    assert client.post('/api/nearby/watch', json={'lease': a},
+                       headers=headers('b')).status_code == 409

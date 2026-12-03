@@ -10,15 +10,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import account_policy, nearby
 from .db import Jsonb, connection
+from .notebook import DIARY_PAGE
 
-PAGE = r'(?:story:chiikawa|page:[1-9][0-9]{0,3})'
 ASSET = r'[A-Za-z0-9_-]{1,80}'
 FILE = r'[0-9a-f]{64}'
 
 
 class Publication(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    page: str | None = Field(default=None, pattern=f'^{PAGE}$')
+    page: str | None = Field(default=None, pattern=f'^{DIARY_PAGE}$')
 
 
 class FriendAction(BaseModel):
@@ -32,6 +32,11 @@ class Message(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     goods_slot: int | None = Field(default=None, ge=0, lt=160)
     publication: UUID | None = None
+
+
+class GuestNote(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    note: str = Field(max_length=300)
 
 
 def member(request):
@@ -129,7 +134,11 @@ def snapshot(con, body):
 
 
 def card(row):
-    return {'id': str(row['public_id']), 'name': row['nickname']}
+    result = {'id': str(row['public_id']), 'name': row['nickname']}
+    title = row.get('title') or (row.get('snapshot') or {}).get('title')
+    if title:
+        result['title'] = title
+    return result
 
 
 def state(relation, owner):
@@ -138,6 +147,15 @@ def state(relation, owner):
     if relation['status'] in ('accepted', 'closed'):
         return relation['status']
     return 'sent' if relation['requested_by'] == owner else 'received'
+
+
+def guestbook(con, owner, viewer):
+    rows = con.execute("""SELECT visitor_name AS name, note, visitor=%s AS own
+        FROM collector_guestbook WHERE diary_owner=%s ORDER BY updated_at DESC LIMIT 50""",
+        (viewer, owner)).fetchall()
+    own = con.execute("SELECT note FROM collector_guestbook WHERE diary_owner=%s AND visitor=%s",
+                      (owner, viewer)).fetchone()
+    return {'entries': [dict(row) for row in rows], 'own_note': own['note'] if own else ''}
 
 
 def register(app, data):
@@ -159,7 +177,12 @@ def register(app, data):
                     (current['owner'], value.page)).fetchone()
                 if not row:
                     raise HTTPException(404, '편집 화면에서 장을 먼저 게시해 주세요.')
+                cover_key = ':'.join(value.page.split(':')[:2]) + ':cover' if value.page.startswith('book:') else 'diary-cover'
+                cover = con.execute("SELECT body->>'title' AS title FROM notebook_pages WHERE owner=%s AND page_key=%s",
+                                    (current['owner'], cover_key)).fetchone()
                 exported = {'page': value.page, **snapshot(con, row['body'])}
+                if cover and cover['title']:
+                    exported['title'] = cover['title']
                 if not exported['rows']:
                     raise HTTPException(422, '공개할 사진이나 스티커가 있는 장을 선택해 주세요.')
             con.execute('UPDATE collector_profiles SET snapshot=%s,updated_at=now() WHERE owner=%s',
@@ -173,17 +196,75 @@ def register(app, data):
         if not owners:
             return nearby.response([])
         with connection() as con:
-            rows = con.execute("""SELECT c.public_id,c.nickname FROM collector_profiles c JOIN account_profiles p ON p.owner=c.owner
+            rows = con.execute("""SELECT c.public_id,c.nickname,c.snapshot->>'title' AS title FROM collector_profiles c JOIN account_profiles p ON p.owner=c.owner
                 WHERE c.owner=ANY(%s) AND c.snapshot IS NOT NULL AND NOT p.deleting AND p.profile_ready
                 AND p.terms_version=%s AND p.privacy_version=%s ORDER BY c.public_id LIMIT 60""",
                 (list(owners), account_policy.VERSION, account_policy.VERSION)).fetchall()
         return nearby.response([card(row) for row in rows])
+
+    @app.get('/api/collectors/guestbook')
+    def own_guestbook(request: Request):
+        current = member(request)
+        with connection() as con:
+            return nearby.response(guestbook(con, current['owner'], current['owner']))
+
+    @app.get('/api/collectors/visits')
+    def history(request: Request):
+        current = member(request)
+        with connection() as con:
+            rows = con.execute("""SELECT v.public_id, v.diary_name AS nickname, v.visited_at, v.diary_owner,
+                    EXISTS(SELECT 1 FROM collector_friendships f WHERE f.status='accepted'
+                        AND f.owner_a=least(v.visitor,v.diary_owner)
+                        AND f.owner_b=greatest(v.visitor,v.diary_owner)) AS friend,
+                    EXISTS(SELECT 1 FROM collector_profiles c JOIN account_profiles a ON a.owner=c.owner
+                        WHERE c.owner=v.diary_owner AND c.snapshot IS NOT NULL
+                        AND NOT a.deleting AND a.profile_ready
+                        AND a.terms_version=%s AND a.privacy_version=%s) AS published
+                FROM collector_visits v
+                WHERE v.visitor=%s ORDER BY v.visited_at DESC LIMIT 50""",
+                (account_policy.VERSION, account_policy.VERSION, current['owner'])).fetchall()
+            visible = nearby.registry.visible_owners(current['owner'], current['token_hash'])
+            return nearby.response([{**card(row), 'visited_at': row['visited_at'].isoformat(),
+                'available': row['published'] and (row['friend'] or row['diary_owner'] in visible)}
+                for row in rows])
+
+    @app.get('/api/collectors/diaries/{ident}/guestbook')
+    def read_guestbook(request: Request, ident: UUID):
+        current = member(request)
+        with connection() as con:
+            row, _ = view_snapshot(con, ident, current)
+            return nearby.response(guestbook(con, row['owner'], current['owner']))
+
+    @app.post('/api/collectors/diaries/{ident}/guestbook')
+    def save_guestbook(request: Request, ident: UUID, value: GuestNote):
+        current = member(request)
+        with connection() as con:
+            row, _ = view_snapshot(con, ident, current)
+            visitor, owner = current['owner'], row['owner']
+            if visitor == owner:
+                raise HTTPException(422, '내 방명록에는 방문 글을 남길 수 없어요.')
+            if value.note:
+                profile(con, current)
+                con.execute("""INSERT INTO collector_guestbook(diary_owner,visitor,visitor_name,note)
+                    VALUES(%s,%s,%s,%s) ON CONFLICT(diary_owner,visitor) DO UPDATE SET
+                    note=excluded.note,visitor_name=excluded.visitor_name,updated_at=now()""",
+                    (owner, visitor, current['display_name'], value.note))
+            else:
+                con.execute("DELETE FROM collector_guestbook WHERE diary_owner=%s AND visitor=%s",
+                            (owner, visitor))
+            return nearby.response(guestbook(con, owner, visitor))
 
     @app.get('/api/collectors/diaries/{ident}')
     def public_diary(request: Request, ident: UUID):
         current = member(request)
         with connection() as con:
             row, relation = view_snapshot(con, ident, current)
+            if row['owner'] != current['owner']:
+                profile(con, current)
+                con.execute("""INSERT INTO collector_visits(visitor,diary_owner,public_id,diary_name)
+                    VALUES(%s,%s,%s,%s) ON CONFLICT(visitor,diary_owner) DO UPDATE SET
+                    diary_name=excluded.diary_name,visited_at=now()""",
+                    (current['owner'], row['owner'], row['public_id'], row['nickname']))
         return nearby.response({
             **card(row), 'self': row['owner'] == current['owner'],
             'friendship': str(relation['id']) if relation and relation['status'] != 'closed' else None,
@@ -205,15 +286,17 @@ def register(app, data):
             raise HTTPException(404)
         media = row['snapshot']['rows'][slot]['media']
         if 'asset' in media:
-            path = data / 'assets' / media['asset'] / 'sticker.png'
+            folder = data / 'assets' / media['asset']
+            animation = folder / 'photo.gif'
+            path = animation if animation.is_file() else folder / 'sticker.png'
         elif 'file' in media:
             path = data / 'notebook-files' / media['file']
         else:
             path = Path(__file__).resolve().parents[1] / 'app' / 'assets' / 'samples' / f"{media['sample']}.jpg"
         if not path.is_file():
             raise HTTPException(404)
-        return FileResponse(path, media_type='image/jpeg' if 'sample' in media else 'image/png',
-            headers={'Cache-Control': 'private, no-store'})
+        mime = {'.gif': 'image/gif', '.jpg': 'image/jpeg'}.get(path.suffix, 'image/png')
+        return FileResponse(path, media_type=mime, headers={'Cache-Control': 'private, no-store'})
 
     @app.post('/api/collectors/friends/{ident}/request')
     def request_friend(request: Request, ident: UUID):

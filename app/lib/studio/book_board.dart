@@ -57,6 +57,7 @@ class _NotebookImageState extends State<NotebookImage> {
   }
 
   Future<Uint8List> _publicBytes(String path) async {
+    if (Api.demo) return Api.image(path);
     final response = await http
         .get(Api.uri(path), headers: Api.headers)
         .timeout(const Duration(seconds: 15));
@@ -260,12 +261,12 @@ class BookBoard extends StatelessWidget {
                                                 ),
                                                 colors: [
                                                   Colors.transparent,
-                                                  const Color(
-                                                    0xffffedb9,
-                                                  ).withValues(alpha: strength),
+                                                  const Color(0xfffbe5ba).withValues(alpha: strength * .28),
+                                                  Colors.white.withValues(alpha: strength),
+                                                  const Color(0xfffbe5ba).withValues(alpha: strength * .24),
                                                   Colors.transparent,
                                                 ],
-                                                stops: const [.36, .50, .64],
+                                                stops: const [.31, .45, .50, .53, .65],
                                               ).createShader(rect),
                                           child: NotebookImage(ref: ref),
                                         )

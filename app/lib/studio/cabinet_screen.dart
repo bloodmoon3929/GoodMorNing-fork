@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../studio_dialog.dart';
 import 'book_board.dart';
+import 'asset_drawer.dart';
 import 'notebook_model.dart';
+import 'notebook_repository.dart';
 import 'notebook_screen.dart';
 import 'notebook_view_model.dart';
 import 'studio_art.dart';
@@ -14,6 +16,7 @@ class CabinetScreen extends StatefulWidget {
   const CabinetScreen({
     super.key,
     required this.model,
+    required this.diaryTitle,
     required this.wide,
     required this.connected,
     required this.assets,
@@ -21,6 +24,7 @@ class CabinetScreen extends StatefulWidget {
     required this.onAssets,
   });
   final NotebookViewModel model;
+  final String diaryTitle;
   final bool wide, connected;
   final List<Map<String, dynamic>> assets;
   final VoidCallback onNotebook, onAssets;
@@ -51,7 +55,20 @@ class _CabinetScreenState extends State<CabinetScreen> {
         'wide' => 1.0,
         _ => .91,
       };
+      final drawer = NotebookAssetDrawer(
+        stickers: widget.assets,
+        polaroids: const [],
+        onAssets: widget.onAssets,
+        stickersOnly: true,
+        horizontal: !widget.wide,
+        onAdd: (asset) {
+          if (model.busy || !widget.connected || model.document == null) return;
+          if (!model.editing) model.edit();
+          model.add(NotebookRepository.sticker(asset));
+        },
+      );
       return StudioBookLayout(
+        after: widget.wide ? SizedBox(width: 215, child: drawer) : null,
         title: name.isEmpty ? '내 사물함' : name,
         subtitle: model.editing ? '스티커를 끌어 위치를 정하고 저장하세요.' : null,
         wide: widget.wide,
@@ -73,27 +90,35 @@ class _CabinetScreenState extends State<CabinetScreen> {
                   return SafeBody(
                     swing: swing,
                     interior: SafeDiary(
+                      title: widget.diaryTitle,
                       onTap: unlocked && !model.editing
                           ? widget.onNotebook
                           : null,
                     ),
-                    door: IgnorePointer(
-                      ignoring: unlocked && !model.editing,
-                      child: SafeDoor(
-                        color: color,
-                        board: doc.items.isNotEmpty || model.editing
-                            ? BookBoard(
-                                document: doc,
-                                model: model,
-                                cabinet: true,
-                              )
-                            : const SizedBox.shrink(),
-                        dial: model.editing
-                            ? null
-                            : SafeDial(
-                                turn: spin,
-                                onTap: () => setState(() => unlocked = true),
-                              ),
+                    door: Semantics(
+                      label: unlocked ? '금고 문 닫기' : null,
+                      button: unlocked ? true : null,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: unlocked && !model.editing
+                            ? () => setState(() => unlocked = false)
+                            : null,
+                        child: SafeDoor(
+                          color: color,
+                          board: doc.items.isNotEmpty || model.editing
+                              ? BookBoard(
+                                  document: doc,
+                                  model: model,
+                                  cabinet: true,
+                                )
+                              : const SizedBox.shrink(),
+                          dial: model.editing
+                              ? null
+                              : SafeDial(
+                                  turn: spin,
+                                  onTap: () => setState(() => unlocked = true),
+                                ),
+                        ),
                       ),
                     ),
                   );
@@ -106,6 +131,7 @@ class _CabinetScreenState extends State<CabinetScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (!widget.wide) drawer,
             if (model.busy) const LinearProgressIndicator(),
             if (model.error != null) Text(Api.errorMessage(model.error!)),
             Wrap(
@@ -113,16 +139,6 @@ class _CabinetScreenState extends State<CabinetScreen> {
               runSpacing: 6,
               children: [
                 if (model.editing) ...[
-                  OutlinedButton(
-                    onPressed: model.busy
-                        ? null
-                        : () => pickNotebookSticker(
-                            context,
-                            model,
-                            widget.assets,
-                          ),
-                    child: const Text('스티커'),
-                  ),
                   OutlinedButton(
                     onPressed: model.busy ? null : () => _style(context, style),
                     child: const Text('이름·색·크기'),
@@ -136,12 +152,7 @@ class _CabinetScreenState extends State<CabinetScreen> {
                     child: const Text('저장'),
                   ),
                 ] else ...[
-                  if (unlocked)
-                    OutlinedButton(
-                      onPressed: () => setState(() => unlocked = false),
-                      child: const Text('금고 닫기'),
-                    )
-                  else
+                  if (!unlocked)
                     FilledButton(
                       onPressed: () => setState(() => unlocked = true),
                       child: const Text('금고 열기'),
@@ -154,10 +165,6 @@ class _CabinetScreenState extends State<CabinetScreen> {
                         ? model.edit
                         : null,
                     child: const Text('사물함 꾸미기'),
-                  ),
-                  TextButton(
-                    onPressed: widget.onAssets,
-                    child: const Text('내 보물함'),
                   ),
                 ],
               ],

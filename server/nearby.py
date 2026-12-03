@@ -4,6 +4,9 @@ Single API process only. Never persist presence to DB/logs or share it with AI.
 """
 import asyncio
 from dataclasses import dataclass
+import hashlib
+import hmac
+import json
 import math
 import secrets
 import threading
@@ -70,6 +73,7 @@ class Registry:
         self.clock=clock
         self.lock=threading.RLock()
         self.entries={}
+        self.watch_secret=secrets.token_bytes(32)
         self.alerts={}
         self.starts={}
 
@@ -111,6 +115,20 @@ class Registry:
             if notify:self.alerts[owner]=now
             return {'nearby':nearby,'notify':notify,'remaining_seconds':None if entry.deadline==math.inf else max(0,int(entry.deadline-now)),
                     'clusters':clusters,'count':sum(group['count'] for group in clusters)}
+
+    def snapshot(self, owner, session, lease):
+        """Read a radar revision without asking for, or extending, a position."""
+        with self.lock:
+            self.purge()
+            entry = self.entries.get(owner)
+            if (not entry or entry.session != session or entry.position is None
+                    or not secrets.compare_digest(entry.lease, lease)):
+                raise HTTPException(409, '위치 공유가 끝났어요. 다시 켜 주세요.')
+            owners = sorted(self.visible_owners(owner, session))
+            clusters = radar(entry.position, entry.accuracy, (self.entries[key] for key in owners))
+            payload = json.dumps([lease, owners, clusters], separators=(',', ':')).encode()
+            revision = hmac.new(self.watch_secret, payload, hashlib.sha256).hexdigest()
+            return {'revision': revision, 'clusters': clusters, 'nearby': bool(clusters)}
 
     def visible_owners(self, owner, session):
         with self.lock:
@@ -164,6 +182,10 @@ class Lease(BaseModel):
     lease:str=Field(pattern=r'^[A-Za-z0-9_-]{32}$')
 
 
+class Watch(Lease):
+    revision: str = Field(default='', pattern=r'^([0-9a-f]{64})?$')
+
+
 class Location(Lease):
     latitude:float=Field(ge=-90,le=90)
     longitude:float=Field(ge=-180,le=180)
@@ -206,6 +228,21 @@ def attach(app):
         owner,session=member(request)
         value=await body(request,Location)
         return response(registry.update(owner,session,value))
+
+    @app.post('/api/nearby/watch')
+    async def watch(request: Request):
+        owner, session = member(request)
+        value = await body(request, Watch)
+        # Only keep the request alive while sharing remains valid. Return as
+        # soon as the visible memberships or their anonymous radar bins change.
+        for _ in range(20):
+            snapshot = registry.snapshot(owner, session, value.lease)
+            if snapshot['revision'] != value.revision:
+                return response(snapshot)
+            if await request.is_disconnected():
+                return response({'revision': value.revision})
+            await asyncio.sleep(.5)
+        return response({'revision': value.revision})
 
     @app.post('/api/nearby/stop')
     async def stop(request:Request):

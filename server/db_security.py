@@ -10,7 +10,8 @@ CATALOG_TABLES = ('catalog_products','catalog_variants','catalog_malls','catalog
     'catalog_offer_history','catalog_collect_jobs','catalog_raw_listings','catalog_query_cache',
     'catalog_query_offers','catalog_images','catalog_embeddings')
 SEARCH_WRITE_TABLES = tuple(t for t in CATALOG_TABLES if t not in ('catalog_products','catalog_variants'))
-COLLECTOR_TABLES = ('collector_profiles', 'collector_friendships', 'collector_messages')
+COLLECTOR_TABLES = ('collector_profiles', 'collector_friendships', 'collector_messages',
+                    'collector_guestbook', 'collector_visits')
 PRIVATE_AUTH = ('auth_identities','account_profiles','account_sessions','oauth_attempts','retired_guest_owners',*COLLECTOR_TABLES)
 RLS_TABLES = ('ownership','assets','jobs','diaries','notebook_pages','notebook_files','asset_trash',
               'goods_searches','asset_product_links','user_notebooks','diary_pages','diary_page_items')
@@ -64,6 +65,8 @@ def provision(con, passwords):
     con.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE,DELETE ON {} TO {}').format(identifiers(API_TABLES),api))
     con.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE ON collector_profiles,collector_friendships TO {}').format(api))
     con.execute(sql.SQL('GRANT SELECT,INSERT ON collector_messages TO {}').format(api))
+    con.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE,DELETE ON collector_guestbook TO {}').format(api))
+    con.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE ON collector_visits TO {}').format(api))
     con.execute(sql.SQL('GRANT SELECT ON {} TO {},{}').format(identifiers((*CATALOG_TABLES,'schema_migrations')),api,search))
     con.execute(sql.SQL('GRANT INSERT,UPDATE ON {} TO {}').format(identifiers(SEARCH_WRITE_TABLES),search))
     con.execute(sql.SQL('GRANT USAGE ON SEQUENCE catalog_offer_history_id_seq,catalog_raw_listings_id_seq TO {}').format(search))
@@ -116,6 +119,17 @@ def _collector_policies(con, api):
             ('read', 'SELECT', participant, None),
             ('insert', 'INSERT', None, f"({participant}) AND requested_by={viewer} AND status='pending'"),
             ('update', 'UPDATE', participant, participant),
+        ],
+        'collector_guestbook': [
+            ('read', 'SELECT', f"{viewer} IN (diary_owner,visitor)", None),
+            ('insert', 'INSERT', None, f"visitor={viewer}"),
+            ('update', 'UPDATE', f"visitor={viewer}", f"visitor={viewer}"),
+            ('delete', 'DELETE', f"visitor={viewer}", None),
+        ],
+        'collector_visits': [
+            ('read', 'SELECT', f"visitor={viewer}", None),
+            ('insert', 'INSERT', None, f"visitor={viewer}"),
+            ('update', 'UPDATE', f"visitor={viewer}", f"visitor={viewer}"),
         ],
         'collector_messages': [
             ('read', 'SELECT',

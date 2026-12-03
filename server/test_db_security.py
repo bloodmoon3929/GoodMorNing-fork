@@ -462,3 +462,15 @@ def test_cabinet_settings_stickers_are_owner_scoped(secured, monkeypatch, tmp_pa
         # Saving a diary page still uses its original independent key and layout.
         assert client.put('/api/notebook/pages/page:2',json={'items':[], 'diaryLayout':[]}).status_code == 200
         assert client.get(path).json() == stored
+        root = '/api/notebook'
+        separate = client.post(root + '/books', json={'title': '두 번째 다이어리'})
+        assert separate.status_code == 201, separate.text
+        book = separate.json()['id']
+        assert client.get(root + '/pages?book=' + book).json() == []
+        result = client.post(root + '/pages?book=' + book)
+        assert result.status_code == 201, result.text
+        assert result.json()['key'] == f'book:{book}:page:2'
+        assert client.post(root + '/pages').json()['key'] == 'page:3'
+        assert client.get(root + '/pages?book=' + book).json() == [f'book:{book}:page:2']
+        assert client.post(root + '/pages?book=' + book,
+                           headers={'x-test-owner': 'guest-cabinet-b'}).status_code == 404

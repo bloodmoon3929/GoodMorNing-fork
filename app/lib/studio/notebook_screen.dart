@@ -26,6 +26,7 @@ class NotebookScreen extends StatelessWidget {
     required this.open,
     required this.onOpen,
     required this.onClose,
+    required this.onBooks,
     required this.onAssets,
     this.polaroids = const [],
     this.onPolaroidCreated,
@@ -42,7 +43,7 @@ class NotebookScreen extends StatelessWidget {
   final ValueChanged<Map<String, dynamic>>? onPolaroidCreated;
   final bool wide, open;
   final Future<bool> Function() onOpen;
-  final VoidCallback onClose, onAssets;
+  final VoidCallback onClose, onAssets, onBooks;
 
   /// Picks a photo, saves it to the treasure box as a polaroid and tapes it
   /// onto the page (entering edit mode when reading).
@@ -143,6 +144,42 @@ class NotebookScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _renameCover(BuildContext context) async {
+    final controller = TextEditingController(text: model.coverTitle);
+    try {
+      final title = await showStudioDialog<String>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('다이어리 이름'),
+          content: TextField(
+            controller: controller,
+            maxLength: 24,
+            autofocus: true,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, controller.text.trim()),
+              child: const Text('저장'),
+            ),
+          ],
+        ),
+      );
+      if (title != null && context.mounted) await model.renameCover(title);
+    } catch (failure) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(Api.errorMessage(failure))));
+      }
+    } finally {
+      controller.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: model,
@@ -158,18 +195,12 @@ class NotebookScreen extends StatelessWidget {
           ? BookBoard(document: doc, model: model)
           : BookMotion(
               document: doc,
+              title: model.coverTitle,
               open: open,
               onOpen: onOpen,
               appendsPage: atLastPage,
               onItemTap: (item, photo) => _showLink(context, item, photo),
-              onTurn: (direction) async {
-                // Turning past the last page starts a new blank page.
-                if (direction > 0 && atLastPage) {
-                  await model.newPage();
-                  return true;
-                }
-                return model.turn(direction);
-              },
+              onTurn: model.turn,
               canTurn: (direction) {
                 final index = model.pages.indexOf(model.document?.key ?? '');
                 return !model.busy &&
@@ -232,7 +263,7 @@ class NotebookScreen extends StatelessWidget {
         subtitle: open && !editing ? '오른쪽 모서리를 왼쪽으로 끌어 장을 넘겨요.' : null,
         wide: wide,
         board: book,
-        before: editing && wide
+        before: drawerOpen && wide
             ? SizedBox(width: 145, child: pagePicker)
             : null,
         after: drawerOpen && wide ? SizedBox(width: 236, child: drawer) : null,
@@ -249,27 +280,23 @@ class NotebookScreen extends StatelessWidget {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-            if (editing) ...[
-              if (!wide)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: NotebookAssetDrawer(
-                    stickers: assets,
-                    polaroids: polaroids,
-                    onNewPolaroid: model.busy ? null : () => _addPhoto(context),
-                    onAssets: onAssets,
-                    onAdd: (asset) => _addTreasure(context, asset),
-                    horizontal: true,
-                  ),
+            if (!wide && drawerOpen)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: NotebookAssetDrawer(
+                  stickers: assets,
+                  polaroids: polaroids,
+                  onNewPolaroid: model.busy ? null : () => _addPhoto(context),
+                  onAssets: onAssets,
+                  onAdd: (asset) => _addTreasure(context, asset),
+                  horizontal: true,
                 ),
+              ),
+            if (editing) ...[
               Wrap(
                 spacing: 8,
                 runSpacing: 5,
                 children: [
-                  OutlinedButton(
-                    onPressed: model.busy ? null : () => _addPhoto(context),
-                    child: const Text('사진'),
-                  ),
                   OutlinedButton(
                     onPressed: model.busy ? null : () => _paper(context, model),
                     child: const Text('속지'),
@@ -323,39 +350,44 @@ class NotebookScreen extends StatelessWidget {
                     onPressed: model.busy ? null : onClose,
                     child: const Text('표지 닫기'),
                   ),
-                  OutlinedButton(
-                    onPressed: model.busy ? null : onAssets,
-                    child: const Text('내 보물함으로'),
-                  ),
-                  OutlinedButton(
-                    onPressed: model.busy
-                        ? null
-                        : () => showStudioDialog<void>(
-                            context: context,
-                            builder: (_) => AlertDialog(
-                              title: const Text('장 선택'),
-                              content: SizedBox(width: 320, child: pagePicker),
+                  if (!wide)
+                    OutlinedButton(
+                      onPressed: model.busy
+                          ? null
+                          : () => showStudioDialog<void>(
+                              context: context,
+                              builder: (_) => AlertDialog(
+                                title: const Text('장 선택'),
+                                content: SizedBox(
+                                  width: 320,
+                                  child: pagePicker,
+                                ),
+                              ),
                             ),
-                          ),
-                    child: const Text('장 선택'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: model.busy ? null : model.newPage,
-                    icon: const Icon(Icons.note_add_outlined, size: 18),
-                    label: const Text('새 장'),
-                  ),
+                      child: const Text('장 선택'),
+                    ),
                   FilledButton(
                     onPressed: model.busy ? null : model.edit,
                     child: const Text('편집'),
                   ),
                 ],
               ),
-            ] else
+            ] else ...[
+              TextButton.icon(
+                onPressed: onBooks,
+                icon: const Icon(Icons.library_books_outlined),
+                label: const Text('다이어리 목록'),
+              ),
+              TextButton(
+                onPressed: () => _renameCover(context),
+                child: const Text('다이어리 이름 바꾸기'),
+              ),
               Text(
                 model.document == null
                     ? '표지를 열어 첫 장을 보세요.'
                     : '최근에 보던 장 · ${doc.pageLabel}',
               ),
+            ],
           ],
         ),
       );
@@ -515,8 +547,10 @@ class _PagePicker extends StatelessWidget {
           OutlinedButton.icon(
             onPressed: model.busy
                 ? null
-                : () => _leaveEditThen(context, model.newPage),
-            icon: const Icon(Icons.note_add_outlined, size: 18),
+                : () => _leaveEditThen(context, () async {
+                    await model.newPage();
+                  }),
+            icon: const Icon(Icons.add, size: 18),
             label: const Text('새 장'),
           ),
         ],
