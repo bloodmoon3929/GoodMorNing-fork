@@ -5,12 +5,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../studio_dialog.dart';
+import 'asset_drawer.dart';
 import 'book_board.dart';
 import 'book_motion.dart';
 import 'notebook_model.dart';
 import 'notebook_repository.dart';
 import 'notebook_view_model.dart';
 import 'studio_shell.dart';
+
+final _dropTarget = GlobalKey(debugLabel: 'notebook-drop-target');
 
 class NotebookScreen extends StatelessWidget {
   const NotebookScreen({
@@ -67,13 +70,38 @@ class NotebookScreen extends StatelessWidget {
     }
   }
 
+  /// Sticks [asset] on the page, entering edit mode first when reading.
+  /// [at] is the drop point as a fraction of the board (0..1).
+  void _addSticker(
+    BuildContext context,
+    Map<String, dynamic> asset, {
+    Offset? at,
+  }) {
+    if (!model.editing) model.edit();
+    if (!model.editing) return;
+    if (!model.add(NotebookRepository.sticker(asset))) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('이 장에 스티커를 더 붙일 수 없어요.')));
+      return;
+    }
+    if (at != null) {
+      final size = (model.selected?['size'] as num? ?? 23).toDouble();
+      model.patch({
+        'x': (at.dx * 100 - size / 2).clamp(0, 100 - size),
+        'y': (at.dy * 100 - size / 2).clamp(0, 100 - size),
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: model,
     builder: (context, _) {
       final doc = model.visible ?? NotebookDocument(firstNotebookPage, null);
       final editing = model.editing;
-      final book = editing
+      final drawerOpen = editing || (open && model.document != null);
+      final page = editing
           ? BookBoard(document: doc, model: model)
           : BookMotion(
               document: doc,
@@ -88,6 +116,47 @@ class NotebookScreen extends StatelessWidget {
                     index + direction < model.pages.length;
               },
             );
+      // Stickers can be dropped straight onto the page from the drawer.
+      final book = drawerOpen
+          ? DragTarget<Map<String, dynamic>>(
+              onWillAcceptWithDetails: (_) => !model.busy,
+              onAcceptWithDetails: (details) {
+                final target = _dropTarget.currentContext?.findRenderObject();
+                if (target is! RenderBox || !target.hasSize) {
+                  _addSticker(context, details.data);
+                  return;
+                }
+                final local = target.globalToLocal(details.offset);
+                _addSticker(
+                  context,
+                  details.data,
+                  at: Offset(
+                    local.dx / target.size.width,
+                    local.dy / target.size.height,
+                  ),
+                );
+              },
+              builder: (_, hovering, _) => KeyedSubtree(
+                key: _dropTarget,
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: hovering.isEmpty
+                        ? null
+                        : Border.all(color: const Color(0xff337668), width: 3),
+                  ),
+                  child: page,
+                ),
+              ),
+            )
+          : page;
+      final drawer = NotebookAssetDrawer(
+        assets: assets,
+        onAssets: onAssets,
+        onAdd: (asset) => _addSticker(context, asset),
+        header: editing ? _PhotoMemo(model: model) : null,
+      );
       final selection = _SelectionTools(model: model);
       final pagePicker = _PagePicker(model: model);
       return StudioBookLayout(
@@ -102,7 +171,7 @@ class NotebookScreen extends StatelessWidget {
         before: editing && wide
             ? SizedBox(width: 145, child: pagePicker)
             : null,
-        after: editing && wide ? SizedBox(width: 220, child: selection) : null,
+        after: drawerOpen && wide ? SizedBox(width: 236, child: drawer) : null,
         footer: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -117,6 +186,16 @@ class NotebookScreen extends StatelessWidget {
                 ),
               ),
             if (editing) ...[
+              if (!wide)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: NotebookAssetDrawer(
+                    assets: assets,
+                    onAssets: onAssets,
+                    onAdd: (asset) => _addSticker(context, asset),
+                    horizontal: true,
+                  ),
+                ),
               Wrap(
                 spacing: 8,
                 runSpacing: 5,
@@ -124,12 +203,6 @@ class NotebookScreen extends StatelessWidget {
                   OutlinedButton(
                     onPressed: model.busy ? null : () => _addPhoto(context),
                     child: const Text('사진'),
-                  ),
-                  OutlinedButton(
-                    onPressed: model.busy
-                        ? null
-                        : () => pickNotebookSticker(context, model, assets),
-                    child: const Text('스티커'),
                   ),
                   OutlinedButton(
                     onPressed: model.busy ? null : () => _paper(context, model),
@@ -337,6 +410,25 @@ class _PagePicker extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Memo field for a selected polaroid, shown at the top of the drawer.
+class _PhotoMemo extends StatelessWidget {
+  const _PhotoMemo({required this.model});
+  final NotebookViewModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = model.selected;
+    if (row == null || !model.photoSelected) return const SizedBox.shrink();
+    return TextFormField(
+      key: ValueKey(row['id'] ?? model.selection),
+      initialValue: row['caption'] as String? ?? '',
+      maxLength: 70,
+      decoration: const InputDecoration(labelText: '폴라로이드 메모', isDense: true),
+      onChanged: (value) => model.patch({'caption': value}),
+    );
+  }
 }
 
 class _SelectionTools extends StatelessWidget {
