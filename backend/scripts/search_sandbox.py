@@ -12,7 +12,7 @@ import time
 import urllib.request
 
 ROOT=Path(__file__).resolve().parents[2]
-COMPOSE=ROOT/'containers/search/compose.json'
+COMPOSE=ROOT/'backend/containers/search/compose.json'
 NETWORK='goodmorning-sandbox'
 SUBNET='172.30.74.0/24'
 

@@ -31,7 +31,7 @@ def build(tag):
         scripts = context / 'backend' / 'scripts'
         scripts.mkdir(parents=True)
         shutil.copy2(ROOT / 'backend' / 'scripts' / 'setup_models.py', scripts)
-        shutil.copy2(ROOT / 'containers' / 'api' / 'Dockerfile', context)
+        shutil.copy2(ROOT / 'backend' / 'containers' / 'api' / 'Dockerfile', context)
         subprocess.run(['docker', 'build', '--tag', tag, str(context)], check=True)
 
 

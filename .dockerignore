@@ -1,7 +1,7 @@
 **
-!containers/
-!containers/search/
-!containers/search/**
+!backend/containers/
+!backend/containers/search/
+!backend/containers/search/**
 !backend/
 !backend/server/
 !backend/server/__init__.py

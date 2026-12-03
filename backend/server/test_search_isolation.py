@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from server.goods import config, crawler_service, upcitemdb
 
 ROOT=Path(__file__).resolve().parents[2]
-spec=importlib.util.spec_from_file_location('egress_gateway',ROOT/'containers/search/gateway.py')
+spec=importlib.util.spec_from_file_location('egress_gateway',ROOT/'backend/containers/search/gateway.py')
 gateway=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gateway)
 
@@ -137,7 +137,7 @@ def test_crawler_rejects_unauthorized_or_photo_payload(tmp_path,monkeypatch):
 
 
 def test_container_file_and_privilege_boundaries():
-    compose=json.loads((ROOT/'containers/search/compose.json').read_text())
+    compose=json.loads((ROOT/'backend/containers/search/compose.json').read_text())
     services=compose['services']
     for name in ('search','crawler','gateway'):
         service=services[name]

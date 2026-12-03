@@ -19,8 +19,8 @@ GoodMorNing/
 │  ├─ api/                   Rust API (새로 작성, 이 설계서의 대상)
 │  ├─ server/                Python: 현재 운영 API + AI 처리(전환 후 AI 워커만 남음)
 │  ├─ scripts/               Windows 운영 스크립트·빌드·검증 도구
+│  ├─ containers/            검색 격리 컨테이너, Linux API 이미지
 │  └─ db/                    SQL: migrations(새 스키마, Rust가 순서대로 적용), legacy(현재 Python 스키마)
-├─ containers/               검색 격리 컨테이너, Linux API 이미지
 └─ GoodMorning-Server.cmd    서버 관리 메뉴
 ```
 

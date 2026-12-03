@@ -18,8 +18,8 @@
         }
       },
       "build": {
-        "context": "../..",
-        "dockerfile": "containers/search/Dockerfile",
+        "context": "../../..",
+        "dockerfile": "backend/containers/search/Dockerfile",
         "target": "guard"
       },
       "image": "goodmorning-network-guard:local",
@@ -73,8 +73,8 @@
         }
       },
       "build": {
-        "context": "../..",
-        "dockerfile": "containers/search/Dockerfile",
+        "context": "../../..",
+        "dockerfile": "backend/containers/search/Dockerfile",
         "target": "guard"
       },
       "image": "goodmorning-network-guard:local",
@@ -131,8 +131,8 @@
         }
       },
       "build": {
-        "context": "../..",
-        "dockerfile": "containers/search/Dockerfile",
+        "context": "../../..",
+        "dockerfile": "backend/containers/search/Dockerfile",
         "target": "guard"
       },
       "image": "goodmorning-network-guard:local",
@@ -185,8 +185,8 @@
         }
       },
       "build": {
-        "context": "../..",
-        "dockerfile": "containers/search/Dockerfile",
+        "context": "../../..",
+        "dockerfile": "backend/containers/search/Dockerfile",
         "target": "gateway"
       },
       "image": "goodmorning-gateway:local",
@@ -223,8 +223,8 @@
         }
       },
       "build": {
-        "context": "../..",
-        "dockerfile": "containers/search/Dockerfile",
+        "context": "../../..",
+        "dockerfile": "backend/containers/search/Dockerfile",
         "target": "search"
       },
       "image": "goodmorning-search:local",
@@ -334,8 +334,8 @@
         }
       },
       "build": {
-        "context": "../..",
-        "dockerfile": "containers/search/Dockerfile",
+        "context": "../../..",
+        "dockerfile": "backend/containers/search/Dockerfile",
         "target": "crawler"
       },
       "image": "goodmorning-crawler:local",
