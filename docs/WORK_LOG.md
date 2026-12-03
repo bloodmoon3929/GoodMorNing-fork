@@ -594,3 +594,9 @@ Rust API는 아직 운영에 연결하지 않았습니다(포트 8790·별도 DB
 사용자가 Docker 전환을 원하지 않고 Windows 실행 차단은 직접 처리하겠다고 요청했습니다. 이에 Docker API 컨테이너를 중지·제거하고 Docker 실행기·모드 분기·관련 CI 테스트 및 안내 변경을 되돌렸습니다. PR #53은 병합하지 않고 닫았습니다. 이전 항목의 Docker 외부 연결 성공은 전환 검증 당시의 결과이며 **현재 API는 중지 상태**입니다.
 
 최신 Rust 소스, 구버전 선택 테이블 이관 보완, 검색 테스트의 독립 역할 수정, 새 엔진의 중복 시작 검사는 유지합니다. 기존 goodmorning DB, 이관 완료된 goodmorning_v2, 양쪽 검증된 백업, 로그인 키·사진·모델은 보존합니다. GPU 워커와 검색·DB·터널은 준비된 상태로 두고 Windows 보안 설정은 변경하지 않습니다. 네이티브 Rust release를 다시 빌드하려 했지만 serde 의존성의 빌드 실행 파일도 Windows 정책(4551)에 차단되었습니다. 따라서 최종 네이티브 실행 파일 재생성·실행은 완료하지 못했고, 추가 실행 시도는 중지했습니다. 차단 처리 후 저장소 폴더에서 `GoodMorning-Server.cmd start`로 API를 시작하면 되며, 이미 완료한 `switch-to-rust.ps1` 이관을 반복할 필요는 없습니다. `UPDATE.md`의 기본 네이티브 Rust 운영 방식을 유지합니다.
+
+### 2026-12-04 네이티브 Rust 서버 재실행 완료
+
+사용자가 Windows 스마트 앱 컨트롤 설정을 변경했다고 알린 뒤 재시도했습니다. 상태 조회에서 Off를 확인했으며 에이전트가 보안 설정을 변경하지는 않았습니다. `backend/scripts/start.ps1`을 통해 Windows Rust release 빌드가 1분 10초에 성공했고, 지정된 `goodmorning-api.exe` 프로세스가 직접 실행 중인 것을 확인했습니다. DB 재이관이나 데이터 초기화는 하지 않았습니다.
+
+로컬 및 Pages가 사용하는 외부 API의 `/api/health`가 모두 HTTP 200, `engine=goodmorning-rust-v2`, `worker_ready=true`, `photo_ready=true`, `depth_ready=true`로 응답했습니다. 비로그인 상품 관리 요청은 HTTP 401입니다. 기존 GPU 워커·검색·DB·터널을 유지했습니다. 앞선 API 중지/빌드 차단 기록은 이전 시점의 상태이며 현재는 네이티브 Rust API가 실행 중입니다. 실제 사진 추론과 사용자 화면 평가는 이번 재실행에서 수행하지 않았습니다.
