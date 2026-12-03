@@ -16,6 +16,28 @@ const goodsGuidance =
     '더 정확하게 찾고 스티커를 만들 수 있도록 밝은 곳에서 굿즈가 화면에 크게 나오게 선명하게 찍어 주세요. '
     '상품명·캐릭터명을 함께 입력하거나 상품 링크를 직접 연결할 수도 있어요.';
 
+class ProductPhotoLink extends StatelessWidget {
+  final Object? imageUrl;
+  const ProductPhotoLink(this.imageUrl, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = imageUrl is String ? Uri.tryParse(imageUrl as String) : null;
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return const SizedBox.shrink();
+    }
+    return TextButton.icon(
+      icon: const Icon(Icons.photo_outlined, size: 16),
+      label: const Text('상품 사진 보기'),
+      onPressed: () =>
+          web.window.open(uri.toString(), '_blank', 'noopener,noreferrer'),
+    );
+  }
+}
+
 class GoodsMatchDialog extends StatefulWidget {
   final Map<String, dynamic> draft;
   const GoodsMatchDialog({super.key, required this.draft});
@@ -390,6 +412,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                   if (barcodeConfirmationId == null &&
                       barcodeLookupSource != 'personal')
                     Text(item['source'] as String),
+                  ProductPhotoLink(item['product_image_url']),
                 ],
               ),
               trailing: IconButton(

@@ -846,6 +846,9 @@ class _StudioState extends State<Studio> {
                   icon: const Icon(Icons.open_in_new, size: 16),
                   label: const Text('연결한 굿즈 보기'),
                 ),
+                ProductPhotoLink(
+                  asset['metadata']['goods']['product_image_url'],
+                ),
                 if (asset['metadata']['goods']['affiliate'] == true)
                   const Text(
                     '쿠팡 파트너스 링크를 통해 구매하면 운영자가 일정액의 수수료를 제공받을 수 있습니다.',

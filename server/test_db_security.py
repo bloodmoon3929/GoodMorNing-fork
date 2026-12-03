@@ -243,6 +243,7 @@ def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secur
     db.initialize()
     raw = '4002293401102'
     code = barcode.normalize(raw)
+    photo = 'https://i5.walmartimages.com/test.jpg'
     calls = []
 
     def external(digits):
@@ -251,6 +252,7 @@ def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secur
             return {'state': 'rate_limited'}
         return {'state': 'found', 'cached': len(calls) > 1,
                 'item': {'barcode': code, 'title': '상품 후보',
+                'product_image_url': photo,
                 'url': 'https://www.upcitemdb.com/upc/'+raw}}
 
     monkeypatch.setattr(api, 'external_barcode', external)
@@ -274,6 +276,7 @@ def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secur
         candidate = client.get('/api/goods/barcodes/'+raw).json()
         search_id, candidate_id = candidate['confirmation_search_id'], candidate['item']['id']
         assert candidate['lookup_source'] == 'upcitemdb_live'
+        assert candidate['item']['product_image_url'] == photo
         assert client.get('/api/goods/barcodes/'+code).json() == {
             **candidate, 'lookup_source': 'upcitemdb_cached',
         }
@@ -292,6 +295,7 @@ def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secur
             catalog.link_asset(con, 'upc-asset', 'guest-a', goods)
         linked = client.get('/api/goods/barcodes/'+raw).json()
         assert linked['item']['title'] == goods['title']
+        assert linked['item']['product_image_url'] == photo
         assert linked['lookup_source'] == 'personal'
         assert 'confirmation_search_id' not in linked and calls == [raw]
         other = client.get('/api/goods/barcodes/'+raw, headers={'x-test-owner': 'guest-b'}).json()

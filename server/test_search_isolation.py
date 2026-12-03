@@ -39,7 +39,10 @@ def test_upcitemdb_selects_only_matching_gtin(monkeypatch):
         assert 'authorization' not in request.headers
         return httpx.Response(200, json={'code': 'OK', 'items': [
             {'ean': '4580416905367', 'title': 'Different product'},
-            {'ean': digits, 'title': ' Matching product ', 'offers': [{'link': 'ignored'}]},
+            {'ean': digits, 'title': ' Matching product ', 'offers': [{'link': 'ignored'}],
+             'images': ['http://i5.walmartimages.com/test.jpg',
+                        'https://i5.walmartimages.com@localhost/test.jpg',
+                        'https://i5.walmartimages.com/test.jpg#unused']},
         ]})
 
     with httpx.Client(transport=httpx.MockTransport(upstream)) as client:
@@ -53,6 +56,7 @@ def test_upcitemdb_selects_only_matching_gtin(monkeypatch):
         assert upcitemdb.fetch(digits, code) == {'state': 'found', 'item': {
             'barcode': code, 'title': 'Matching product', 'source': 'UPCitemdb',
             'url': 'https://www.upcitemdb.com/upc/'+digits,
+            'product_image_url': 'https://i5.walmartimages.com/test.jpg',
         }}
         assert upcitemdb.fetch(digits, '06978312625515')['state'] == 'not_found'
 

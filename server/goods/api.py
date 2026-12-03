@@ -9,7 +9,7 @@ import httpx
 from fastapi import Request, Response, UploadFile, File, Form, HTTPException
 from ..db import Jsonb, owner_scope
 from .config import DATA, GUIDANCE, product_url
-from . import barcode
+from . import barcode, upcitemdb
 
 DAY = "now() - interval '1 day'"
 
@@ -51,10 +51,12 @@ def stored_barcode_candidate(con, owner, code):
                 'confirmation_search_id': row['id'], 'lookup_source': 'upcitemdb_cached'}
 
 
-def save_barcode_candidate(con, owner, code, title, url, lookup_source):
+def save_barcode_candidate(con, owner, code, title, url, lookup_source, photo=None):
     ident = uuid.uuid4().hex
     pending = {'id': 'upcitemdb-'+code, 'barcode': code, 'title': title,
                'url': url, 'source': 'UPCitemdb'}
+    if photo:
+        pending['product_image_url'] = photo
     con.execute(f"DELETE FROM goods_searches WHERE owner=%s AND created<{DAY}", (owner,))
     con.execute("INSERT INTO goods_searches VALUES(%s,%s,'completed',%s,now())",
                 (ident, owner, Jsonb({'provider': 'upcitemdb', 'barcode': code, 'items': [pending]})))
@@ -138,6 +140,7 @@ def register(app,connection,uploaded_image):
                 with connection() as con:
                     return stored_barcode_candidate(con, owner, code) or save_barcode_candidate(
                         con, owner, code, title.strip()[:300], url, lookup_source,
+                        photo=upcitemdb.photo_url(item.get('product_image_url')),
                     )
         return {'barcode': code, 'item': None,
                 'external_lookup': state if state in ('not_found', 'rate_limited') else 'unavailable'}
