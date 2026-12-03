@@ -71,8 +71,14 @@
   $('logout').onclick=async()=>{try{await api('/auth/logout');sessionStorage.removeItem('goodmorning-token');$('code').textContent='';await refreshAccess();}catch(e){message('로그아웃을 완료하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.',true);}};
   async function login(provider){try{const result=await api('/auth/'+provider+'/start',{keep_guest:false});sessionStorage.setItem('goodmorning-oauth',JSON.stringify({provider,state:result.state,verifier:result.verifier,server:base,guestToken:'',expires:Date.now()+600000,returnTo:'catalog'}));location.assign(result.authorize_url);}catch(e){message(e.message,true);}}
   async function initialize(){try{const config=await (await fetch('../runtime-config.json',{cache:'no-store',signal:AbortSignal.timeout(15000)})).json();const address=new URL(config.apiBase);if(address.protocol!=='https:'||address.username||address.password||address.pathname!=='/'||address.search||address.hash)throw new Error('서버 연결 설정을 확인해 주세요.');base=address.origin;const providers=await api('/auth/providers',undefined,'GET');for(const [name,label] of [['google','Google'],['kakao','카카오'],['naver','네이버']]){const button=el('button',label+' 로그인');button.type='button';button.disabled=!providers[name]?.enabled;button.onclick=()=>login(name);$('providers').append(button);}await refreshAccess();}catch(e){message('서버에 연결하지 못했어요. PC 서버가 켜져 있는지 확인한 뒤 새로고침해 주세요.',true);}}
-  // Recheck on return; product records are never persisted in browser storage.
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){lock();}else if(base)refreshAccess();});
+  // Recheck on return without losing unsaved edits while copying a product link.
+  // Product records and edit drafts are never persisted in browser storage.
+  document.addEventListener('visibilitychange',async()=>{
+    if(document.hidden||!base)return;
+    if(!token()){await refreshAccess();return;}
+    try{const result=await api(root+'/access');if(!result.allowed){lock();$('enrollment').hidden=false;message('상품 관리 권한이 없어요.');}else if($('workspace').hidden){await refreshAccess();}}
+    catch(e){message(e.message,true);}
+  });
   initialize();
 })();
 </script></body></html>
