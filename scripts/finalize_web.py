@@ -11,7 +11,7 @@ for name in (
     'reference/index.html', 'reference/diary_bridge.js', 'scene/scene.js', 'auth/callback.js',
     'nearby/index.html', 'nearby/nearby-map.js', 'nearby/nearby-map.css',
     'goods-input.js',
-    'admin/index.html',
+    'admin/index.html', 'db/index.html',
 ):
     source = root / name
     if source.exists():
