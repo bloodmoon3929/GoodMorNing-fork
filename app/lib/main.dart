@@ -3,10 +3,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
-import 'diary_scene.dart';
-import 'reference_view.dart';
 import 'photo_selection.dart';
 import 'studio_dialog.dart';
 import 'asset_actions.dart';
@@ -14,12 +13,19 @@ import 'goods_match_dialog.dart';
 import 'account_dialog.dart';
 import 'account_page.dart';
 import 'nearby.dart';
+import 'studio/cabinet_screen.dart';
+import 'studio/notebook_model.dart';
+import 'studio/notebook_repository.dart';
+import 'studio/notebook_screen.dart';
+import 'studio/notebook_view_model.dart';
+import 'studio/sample_notebooks.dart';
+import 'studio/studio_shell.dart';
 import 'package:web/web.dart' as web;
 
-const ink = Color(0xff294653),
+const ink = studioInk,
     blue = Color(0xff659bb7),
-    sky = Color(0xffeef7fc),
-    line = Color(0xffd5e5ed);
+    sky = studioBackground,
+    line = studioLine;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
@@ -62,17 +68,20 @@ class GoodMorning extends StatelessWidget {
     theme: ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: sky,
-      fontFamily: 'Malgun Gothic',
-      colorScheme: ColorScheme.fromSeed(seedColor: blue, surface: Colors.white),
+      fontFamily: 'Pretendard',
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: studioAccent,
+        surface: Colors.white,
+      ),
       textTheme: const TextTheme(
         bodyMedium: TextStyle(color: ink),
         titleLarge: TextStyle(color: ink, fontWeight: FontWeight.w700),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: ink,
+          backgroundColor: studioAccent,
           foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -80,7 +89,7 @@ class GoodMorning extends StatelessWidget {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xfff6fafc),
+        fillColor: const Color(0xfffbfbfd),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: line),
@@ -102,32 +111,29 @@ class Studio extends StatefulWidget {
 }
 
 class _StudioState extends State<Studio> {
-  List<Map<String, dynamic>> assets = [], diaries = [], jobs = [];
+  List<Map<String, dynamic>> assets = [], jobs = [];
   List<Map<String, dynamic>> get stickerAssets =>
       assets.where((asset) => asset['kind'] == 'sticker').toList();
   Map<String, dynamic>? health;
-  String? error, diaryId, selected, pendingNotebookAsset;
+  String? error;
+  String _session = '';
+  bool bookOpen = false;
   int tab = Uri.base.queryParameters.containsKey('browse')
       ? 3
       : Uri.base.queryParameters.containsKey('magnets')
       ? 2
       : 0;
-  bool loading = true, tilt = false, saving = false, polling = false;
+  bool loading = true, polling = false;
   bool stickerDialogOpen = false, trashDialogOpen = false;
   bool accountDialogOpen = false, nearbyDialogOpen = false;
   int nearbyAlertSerial = 0;
   final nearby = NearbyController.instance;
   String accountLabel = '로그인';
-  String search = '', saveStatus = '저장됨';
-  Timer? poll, saveTimer;
-  final pending = <String, String>{};
-  final sceneKey = GlobalKey<DiarySceneState>();
-  Map<String, dynamic>? get diary =>
-      diaries.where((d) => d['id'] == diaryId).firstOrNull;
-  List<Map<String, dynamic>> get placements =>
-      List<Map<String, dynamic>>.from(diary?['placements'] ?? []);
-  Map<String, dynamic>? get selection =>
-      placements.where((p) => p['id'] == selected).firstOrNull;
+  String search = '';
+  Timer? poll;
+  final repository = NotebookRepository();
+  late final notebook = NotebookViewModel(repository);
+  late final cabinet = NotebookViewModel(repository);
   @override
   void initState() {
     super.initState();
@@ -141,7 +147,8 @@ class _StudioState extends State<Studio> {
     nearby.removeListener(nearbyChanged);
     nearby.stop();
     poll?.cancel();
-    saveTimer?.cancel();
+    notebook.dispose();
+    cabinet.dispose();
     super.dispose();
   }
 
@@ -169,26 +176,28 @@ class _StudioState extends State<Studio> {
   }
 
   void notify(String text) {
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
       );
+    }
   }
 
   Future<void> load() async {
     try {
       await Api.autoConnect();
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           loading = false;
           health = null;
           error = Api.errorMessage(e);
         });
+      }
       return;
     }
     if (!Api.configured) {
-      setState(() => loading = false);
+      if (mounted) setState(() => loading = false);
       return;
     }
     try {
@@ -215,35 +224,42 @@ class _StudioState extends State<Studio> {
       }
       final result = await Future.wait([
         Api.get('/api/assets'),
-        Api.get('/api/diaries'),
         Api.get('/api/jobs'),
         Api.get('/api/health'),
         Api.get('/auth/me'),
       ]);
       if (!mounted) return;
+      if (_session != Api.token) {
+        _session = Api.token;
+        notebook.reset();
+        cabinet.reset();
+        bookOpen = false;
+      }
       setState(() {
         assets = List<Map<String, dynamic>>.from(result[0]);
-        diaries = List<Map<String, dynamic>>.from(result[1]);
-        jobs = List<Map<String, dynamic>>.from(result[2]);
-        health = Map<String, dynamic>.from(result[3]);
-        accountLabel = result[4]['kind'] == 'member' ? '내 계정' : '로그인';
-        diaryId ??= diaries.firstOrNull?['id'];
+        jobs = List<Map<String, dynamic>>.from(result[1]);
+        health = Map<String, dynamic>.from(result[2]);
+        accountLabel = result[3]['kind'] == 'member' ? '내 계정' : '로그인';
         loading = false;
         error = null;
       });
+      if (!cabinet.editing) await cabinet.open(cabinetPage);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           loading = false;
           health = null;
           error = Api.errorMessage(e);
         });
+      }
     }
   }
 
   Future<void> pollJobs() async {
-    if (polling || !jobs.any((j) => ['queued', 'running'].contains(j['state'])))
+    if (polling ||
+        !jobs.any((j) => ['queued', 'running'].contains(j['state']))) {
       return;
+    }
     polling = true;
     try {
       final fresh = List<Map<String, dynamic>>.from(await Api.get('/api/jobs'));
@@ -257,7 +273,7 @@ class _StudioState extends State<Studio> {
       final library = completed
           ? List<Map<String, dynamic>>.from(await Api.get('/api/assets'))
           : assets;
-      if (mounted)
+      if (mounted) {
         setState(() {
           jobs = [
             ...jobs.where((j) => j['id'].toString().startsWith('upload-')),
@@ -265,158 +281,88 @@ class _StudioState extends State<Studio> {
           ];
           assets = library;
         });
+      }
       if (completed) notify('새 볼록 스티커가 에셋함에 도착했어요!');
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = '서버 연결을 확인해 주세요. 만들던 작업은 서버에 남아 있어요.');
+      }
     } finally {
       polling = false;
     }
   }
 
-  void changed() {
-    if (diary == null) return;
-    pending[diary!['id']] = jsonEncode(diary);
-    saveStatus = '저장 중…';
-    saveTimer?.cancel();
-    saveTimer = Timer(const Duration(milliseconds: 450), flush);
+  Future<bool> openBook() async {
+    if (health == null) {
+      notify('저장한 다이어리를 보려면 서버에 다시 연결해 주세요.');
+      return false;
+    }
+    final key = notebook.document?.key ?? firstNotebookPage;
+    if (!await notebook.open(key, refreshPages: true) || !mounted) return false;
+    setState(() => bookOpen = true);
+    return true;
   }
 
-  Future<void> flush() async {
-    if (saving || pending.isEmpty) return;
-    saving = true;
-    while (pending.isNotEmpty) {
-      final entry = pending.entries.first;
-      try {
-        await Api.save(Map<String, dynamic>.from(jsonDecode(entry.value)));
-        if (pending[entry.key] == entry.value) pending.remove(entry.key);
-      } catch (e) {
-        if (mounted) setState(() => saveStatus = '저장 실패 · 다시 시도');
-        saving = false;
+  Future<void> addAsset(
+    Map<String, dynamic> asset, {
+    bool toCabinet = false,
+  }) async {
+    final model = toCabinet ? cabinet : notebook;
+    if (model.busy) return;
+    if (toCabinet) {
+      if (model.document == null && !await model.open(cabinetPage)) {
+        notify(Api.errorMessage(model.error ?? Exception('사물함을 불러오지 못했어요.')));
         return;
       }
-    }
-    saving = false;
-    if (mounted) setState(() => saveStatus = '모든 변경 저장됨');
-  }
-
-  void addAsset(Map<String, dynamic> asset, {int targetTab = 2}) {
-    setState(() {
-      pendingNotebookAsset = asset['id'] as String;
-      tab = targetTab;
-    });
-  }
-
-  void patch(String field, double value) {
-    if (selection == null) return;
-    setState(() {
-      selection![field] = value;
-      changed();
-    });
-  }
-
-  void removeSelection() {
-    setState(() {
-      diary!['placements'] = placements
-          .where((p) => p['id'] != selected)
-          .toList();
-      selected = null;
-      changed();
-    });
-  }
-
-  Future<void> newDiary() async {
-    final id = DateTime.now().microsecondsSinceEpoch.toString();
-    final value = <String, dynamic>{
-      'id': id,
-      'title': '나의 새로운 하루',
-      'date': DateTime.now().toIso8601String().substring(0, 10),
-      'note': '',
-      'paper': '#fff9eb',
-      'placements': <Map<String, dynamic>>[],
-    };
-    try {
-      await Api.save(value);
-      if (mounted)
-        setState(() {
-          diaries.insert(0, value);
-          diaryId = id;
-          selected = null;
-          tab = 2;
-        });
-    } catch (e) {
-      notify(e.toString());
-    }
-  }
-
-  Future<void> editDiary() async {
-    if (diary == null) return;
-    final title = TextEditingController(text: diary!['title']),
-        note = TextEditingController(text: diary!['note']);
-    final accepted = await showStudioDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('오늘의 기록'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: title,
-                maxLength: 60,
-                decoration: const InputDecoration(labelText: '다이어리 제목'),
+      if (!model.editing) model.edit();
+    } else if (!model.editing) {
+      if (!await model.open(
+            model.document?.key ?? firstNotebookPage,
+            refreshPages: true,
+          ) ||
+          !mounted) {
+        if (mounted && model.error != null) {
+          notify(Api.errorMessage(model.error!));
+        }
+        return;
+      }
+      final key = await showStudioDialog<String>(
+        context: context,
+        builder: (dialog) => SimpleDialog(
+          title: const Text('어느 장에 붙일까요?'),
+          children: [
+            for (final page in model.pages)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, page),
+                child: Text(NotebookDocument(page, null).pageLabel),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: note,
-                maxLines: 5,
-                maxLength: 1000,
-                decoration: const InputDecoration(labelText: '남기고 싶은 이야기'),
-              ),
-            ],
-          ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, 'new'),
+              child: const Text('새 장에 넣기'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('기록하기'),
-          ),
-        ],
-      ),
-    );
-    if (accepted == true && title.text.trim().isNotEmpty && mounted)
-      setState(() {
-        diary!['title'] = title.text.trim();
-        diary!['note'] = note.text;
-        changed();
-      });
-    // Dialog fields still exist during the dismissal animation.
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    title.dispose();
-    note.dispose();
-  }
-
-  Future<void> uploadPhoto() async {
-    try {
-      final files = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        withData: true,
       );
-      if (files == null || files.files.single.bytes == null) return;
-      final f = files.files.single;
-      final asset = Map<String, dynamic>.from(
-        await Api.upload('/api/photos', f.bytes!, f.name, {'name': '나의 사진'}),
-      );
-      if (!mounted) return;
-      addAsset(asset);
-    } catch (e) {
-      notify(e.toString());
+      if (!mounted || key == null) return;
+      if (key == 'new') {
+        await model.newPage();
+      } else {
+        if (key != model.document?.key && !await model.open(key)) {
+          if (model.error != null) notify(Api.errorMessage(model.error!));
+          return;
+        }
+        model.edit();
+      }
     }
+    if (!mounted) return;
+    if (!model.add(NotebookRepository.sticker(asset))) {
+      notify('이 화면에 스티커를 더 붙일 수 없어요.');
+      return;
+    }
+    setState(() {
+      if (!toCabinet) bookOpen = true;
+      tab = toCabinet ? 0 : 2;
+    });
   }
 
   Future<void> createSticker() async {
@@ -513,31 +459,6 @@ class _StudioState extends State<Studio> {
           : const Center(child: CircularProgressIndicator(strokeWidth: 2)),
     ),
   );
-  Widget pill(String text, {Color? color}) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-    decoration: BoxDecoration(
-      color: color ?? const Color(0xffe7f1f6),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-      text,
-      style: const TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        color: ink,
-      ),
-    ),
-  );
-  Widget headerDivider() => const ExcludeSemantics(
-    child: Padding(
-      padding: EdgeInsets.symmetric(horizontal: 3),
-      child: Text(
-        '|',
-        style: TextStyle(color: Color(0xffa5b8c0), fontSize: 14),
-      ),
-    ),
-  );
-
   Future<void> reconnect() async {
     if (loading) return;
     nearby.stop();
@@ -563,6 +484,18 @@ class _StudioState extends State<Studio> {
           context,
           MaterialPageRoute(builder: (_) => const AccountPage()),
         );
+        if (!mounted) return;
+        if (_session != Api.token) {
+          notebook.reset();
+          cabinet.reset();
+          setState(() {
+            assets = [];
+            jobs = [];
+            health = null;
+            bookOpen = false;
+            loading = true;
+          });
+        }
         await load();
       } else {
         await showStudioDialog<void>(
@@ -578,209 +511,60 @@ class _StudioState extends State<Studio> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (tab == 0 || tab == 2 || tab == 3) {
-      return Scaffold(
-        body: ReferenceView(
-          tab: tab,
-          onNavigate: navigate,
-          onAccount: showAccount,
-          onNearby: showNearby,
-          nearbyActive: nearby.active,
-          accountLabel: accountLabel,
-          connectionReady: health != null,
-          connectionError: error,
-          diaryId: diaryId,
-          pendingAsset: pendingNotebookAsset,
-          onAssetAdded: (id) {
-            if (pendingNotebookAsset == id)
-              setState(() => pendingNotebookAsset = null);
-          },
-          onError: notify,
-        ),
-      );
-    }
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 568),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: SizedBox(
-                    height: 60,
-                    child: Row(
-                      children: [
-                        GestureDetector(
-                          onTap: () => navigate(0),
-                          child: Image.asset(
-                            'assets/brand-banner.jpg',
-                            width:
-                                MediaQuery.sizeOf(
-                                  context,
-                                ).width.clamp(294, 454) *
-                                .34,
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          onPressed: showNearby,
-                          tooltip: nearby.active
-                              ? '위치 공유 중 · 끄기/설정'
-                              : '근처 수집가 알림',
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 40,
-                          ),
-                          padding: const EdgeInsets.all(4),
-                          icon: Icon(
-                            nearby.active ? Icons.map : Icons.map_outlined,
-                            size: 20,
-                            color: nearby.active
-                                ? const Color(0xff168264)
-                                : ink,
-                          ),
-                        ),
-                        headerDivider(),
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(0, 44),
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            side: BorderSide.none,
-                          ),
-                          onPressed: showAccount,
-                          child: Text(
-                            accountLabel,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                        headerDivider(),
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(0, 44),
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            side: BorderSide.none,
-                          ),
-                          onPressed: loading || health != null
-                              ? null
-                              : reconnect,
-                          child: Text(
-                            health == null ? '다시 연결' : '연결됨',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : (!Api.configured || error != null && assets.isEmpty)
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(28),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Text(
-                                  '수집방을 불러오지 못했어요',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  error == null
-                                      ? '잠시 후 다시 시도해 주세요.'
-                                      : '잠시 연결이 끊겼어요. 저장된 자료는 그대로 보관돼요.',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    height: 1.7,
-                                  ),
-                                ),
-                                const SizedBox(height: 20),
-                                FilledButton(
-                                  onPressed: reconnect,
-                                  child: const Text('다시 시도'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : tab == 1
-                      ? library()
-                      : editor(false),
-                ),
-                SizedBox(
-                  height: 71,
-                  child: ReferenceView(
-                    navigationOnly: true,
-                    tab: tab,
-                    onNavigate: navigate,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+  Widget build(BuildContext context) => StudioShell(
+    tab: tab,
+    onNavigate: navigate,
+    onNearby: showNearby,
+    onAccount: showAccount,
+    accountLabel: accountLabel,
+    onReconnect: reconnect,
+    connected: health != null,
+    loading: loading,
+    nearbyActive: nearby.active,
+    body: (wide) => switch (tab) {
+      0 => CabinetScreen(
+        model: cabinet,
+        wide: wide,
+        connected: health != null,
+        assets: stickerAssets,
+        onNotebook: () => navigate(2),
+        onAssets: () => navigate(1),
       ),
-    );
-  }
-
-  Widget heading(
-    String overline,
-    String title,
-    String subtitle, {
-    Widget? action,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 24),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                overline,
-                style: const TextStyle(
-                  fontSize: 10,
-                  letterSpacing: 2,
-                  color: blue,
-                  fontWeight: FontWeight.bold,
+      1 =>
+        loading
+            ? const Center(child: CircularProgressIndicator())
+            : health == null && assets.isEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(error ?? '에셋함을 열려면 서버에 연결해 주세요.'),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: reconnect,
+                        child: const Text('다시 시도'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 9),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 27,
-                  fontWeight: FontWeight.w700,
-                  color: ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xff78909c),
-                  height: 1.6,
-                ),
-              ),
-            ],
-          ),
-        ),
-        ?action,
-      ],
-    ),
+              )
+            : library(wide),
+      2 => NotebookScreen(
+        model: notebook,
+        repository: repository,
+        assets: stickerAssets,
+        wide: wide,
+        open: bookOpen,
+        onOpen: openBook,
+        onClose: () => setState(() => bookOpen = false),
+        onAssets: () => navigate(1),
+      ),
+      _ => SampleNotebooks(wide: wide),
+    },
   );
+
   Widget assetCard(Map<String, dynamic> asset, {bool compact = false}) =>
       InkWell(
         onTap: () => showAsset(asset),
@@ -788,7 +572,7 @@ class _StudioState extends State<Studio> {
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xffe6f2fa),
+            color: Colors.white,
             border: Border.all(color: const Color(0xffc9dfe9)),
             borderRadius: BorderRadius.circular(8),
           ),
@@ -818,6 +602,55 @@ class _StudioState extends State<Studio> {
           ),
         ),
       );
+  Future<void> _relink(Map<String, dynamic> asset) async {
+    try {
+      final bytes = await Api.image(asset['thumbnail']);
+      if (!mounted) return;
+      final choice = await showStudioDialog<Map<String, String>>(
+        context: context,
+        builder: (_) => GoodsMatchDialog(
+          relink: true,
+          draft: {
+            'photo': bytes,
+            'filename': 'sticker.png',
+            'name': asset['name'],
+            'fields': <String, String>{},
+          },
+        ),
+      );
+      if (!mounted ||
+          choice == null ||
+          choice.isEmpty ||
+          choice.containsKey('retry_photo')) {
+        return;
+      }
+      final response = Api.check(
+        await http
+            .put(
+              Api.uri(
+                '/api/goods/assets/${Uri.encodeComponent(asset['id'])}/product',
+              ),
+              headers: {...Api.headers, 'Content-Type': 'application/json'},
+              body: jsonEncode(choice),
+            )
+            .timeout(const Duration(seconds: 20)),
+      );
+      if (!mounted) return;
+      setState(() {
+        assets = [
+          for (final previous in assets)
+            if (previous['id'] == asset['id'])
+              {...previous, 'metadata': response['metadata']}
+            else
+              previous,
+        ];
+      });
+      notify('연결한 상품을 변경했어요.');
+    } catch (failure) {
+      notify(Api.errorMessage(failure));
+    }
+  }
+
   Future<void> showAsset(Map<String, dynamic> asset) async {
     final action = await showStudioDialog<String>(
       context: context,
@@ -859,6 +692,11 @@ class _StudioState extends State<Studio> {
           ),
         ),
         actions: [
+          if (asset['kind'] == 'sticker' && asset['engine'] != 'sam3d-sample')
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx, 'relink'),
+              child: const Text('상품 링크 수정'),
+            ),
           if (asset['engine'] != 'sam3d-sample')
             TextButton.icon(
               onPressed: () => Navigator.pop(ctx, 'delete'),
@@ -879,7 +717,7 @@ class _StudioState extends State<Studio> {
             OutlinedButton.icon(
               onPressed: () {
                 Navigator.pop(ctx);
-                addAsset(asset, targetTab: 0);
+                addAsset(asset, toCabinet: true);
               },
               icon: const Icon(Icons.inventory_2_outlined, size: 17),
               label: const Text('사물함에 붙이기'),
@@ -895,6 +733,10 @@ class _StudioState extends State<Studio> {
         ],
       ),
     );
+    if (action == 'relink' && mounted) {
+      await _relink(asset);
+      return;
+    }
     if (action == 'delete' &&
         mounted &&
         await confirmAssetDeletion(context, asset)) {
@@ -923,19 +765,19 @@ class _StudioState extends State<Studio> {
     }
   }
 
-  Widget library() {
+  Widget library(bool wide) {
     final filtered = stickerAssets
         .where((a) => a['name'].toString().contains(search))
         .toList();
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: EdgeInsets.fromLTRB(wide ? 24 : 12, 16, wide ? 24 : 12, 24),
       children: [
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: Row(
             children: [
               const Text(
-                '내 에셋',
+                '에셋함',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const Spacer(),
@@ -962,7 +804,7 @@ class _StudioState extends State<Studio> {
             FilledButton.icon(
               onPressed: createSticker,
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('모으기'),
+              label: const Text('스티커 만들기'),
             ),
           ],
         ),
@@ -1024,8 +866,8 @@ class _StudioState extends State<Studio> {
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: wide ? 204 : 150,
             childAspectRatio: .86,
             crossAxisSpacing: 8,
             mainAxisSpacing: 8,
@@ -1036,299 +878,6 @@ class _StudioState extends State<Studio> {
       ],
     );
   }
-
-  Widget editor(bool wide) {
-    if (diary == null)
-      return Center(
-        child: FilledButton(
-          onPressed: newDiary,
-          child: const Text('첫 다이어리 만들기'),
-        ),
-      );
-    final canvas = ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: DiaryScene(
-        key: sceneKey,
-        diary: diary!,
-        assets: assets,
-        tilt: tilt,
-        selected: selected,
-        onSelect: (id) {
-          if (selected != id) setState(() => selected = id);
-        },
-        onError: (message) => notify(message),
-        onChange: (list) => setState(() {
-          diary!['placements'] = list
-              .map((p) => Map<String, dynamic>.from(p))
-              .toList();
-          changed();
-        }),
-      ),
-    );
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 22, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      diary!['title'],
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: flush,
-                      icon: Icon(
-                        saveStatus.contains('실패')
-                            ? Icons.cloud_off_outlined
-                            : Icons.cloud_done_outlined,
-                        size: 14,
-                      ),
-                      label: Text(
-                        saveStatus,
-                        style: const TextStyle(fontSize: 10),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: '제목과 글 편집',
-                onPressed: editDiary,
-                icon: const Icon(Icons.edit_note),
-              ),
-              IconButton(
-                tooltip: '이미지로 저장',
-                onPressed: () => sceneKey.currentState?.exportImage(),
-                icon: const Icon(Icons.file_download_outlined),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: wide
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 16, 18),
-                        child: canvas,
-                      ),
-                    ),
-                    SizedBox(width: 260, child: tools()),
-                  ],
-                )
-              : ListView(
-                  children: [
-                    SizedBox(
-                      height:
-                          MediaQuery.sizeOf(context).width.clamp(280, 536) *
-                          1.15,
-                      child: canvas,
-                    ),
-                    tools(),
-                  ],
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget tools() => Container(
-    margin: const EdgeInsets.only(right: 18, bottom: 18),
-    padding: const EdgeInsets.all(18),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: line),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '다이어리 꾸미기',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 15),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: uploadPhoto,
-              icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-              label: const Text('폴라로이드 사진 추가', style: TextStyle(fontSize: 12)),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Text('입체로 보기', style: TextStyle(fontSize: 12)),
-              const Spacer(),
-              Switch(value: tilt, onChanged: (v) => setState(() => tilt = v)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            '종이 색',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 9,
-            children: [
-              for (final color in [
-                '#fff9eb',
-                '#f5e9ed',
-                '#eaf4ef',
-                '#eef5ff',
-                '#ffffff',
-              ])
-                InkWell(
-                  onTap: () => setState(() {
-                    diary!['paper'] = color;
-                    changed();
-                  }),
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: Color(
-                        int.parse(color.replaceFirst('#', 'ff'), radix: 16),
-                      ),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: diary!['paper'] == color ? blue : line,
-                        width: 2,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const Divider(height: 32, color: line),
-          if (selection != null) ...[
-            const Text(
-              '선택한 스티커',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '크기  ${((selection!['size'] as num) * 100).round()}%',
-              style: const TextStyle(fontSize: 11, color: blue),
-            ),
-            Slider(
-              min: .06,
-              max: .85,
-              value: (selection!['size'] as num).toDouble().clamp(.06, .85),
-              onChanged: (v) => patch('size', v),
-            ),
-            Text(
-              '회전  ${(selection!['rotation'] as num).round()}°',
-              style: const TextStyle(fontSize: 11, color: blue),
-            ),
-            Slider(
-              min: -180,
-              max: 180,
-              value: (selection!['rotation'] as num).toDouble().clamp(
-                -180,
-                180,
-              ),
-              onChanged: (v) => patch('rotation', v),
-            ),
-            Row(
-              children: [
-                TextButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      final p = selection!;
-                      diary!['placements'] = [
-                        ...placements.where((x) => x['id'] != selected),
-                        p,
-                      ];
-                      changed();
-                    });
-                  },
-                  icon: const Icon(Icons.flip_to_front, size: 15),
-                  label: const Text('맨 앞으로', style: TextStyle(fontSize: 11)),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: '선택한 항목 떼기',
-                  onPressed: removeSelection,
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    size: 18,
-                    color: Color(0xffb26969),
-                  ),
-                ),
-              ],
-            ),
-            const Divider(color: line),
-          ],
-          Row(
-            children: [
-              const Text(
-                '스티커 붙이기',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              const Spacer(),
-              IconButton(
-                tooltip: '새 스티커 만들기',
-                onPressed: createSticker,
-                icon: const Icon(Icons.add_circle_outline, size: 20),
-              ),
-            ],
-          ),
-          const Text(
-            '원하는 스티커를 눌러 주세요',
-            style: TextStyle(fontSize: 10, color: blue),
-          ),
-          const SizedBox(height: 12),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              childAspectRatio: 1,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-            ),
-            itemCount: stickerAssets.length,
-            itemBuilder: (_, i) => InkWell(
-              onTap: () => addAsset(stickerAssets[i]),
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: sky,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  children: [
-                    Expanded(child: thumbnail(stickerAssets[i])),
-                    Text(
-                      stickerAssets[i]['name'],
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 9),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
 class StickerDialog extends StatefulWidget {
@@ -1368,7 +917,7 @@ class _StickerDialogState extends State<StickerDialog> {
       final value = frame.image.width / frame.image.height;
       frame.image.dispose();
       codec.dispose();
-      if (mounted)
+      if (mounted) {
         setState(() {
           bytes = f.bytes;
           filename = f.name;
@@ -1378,9 +927,11 @@ class _StickerDialogState extends State<StickerDialog> {
           error = '';
           if (name.text.isEmpty) name.text = f.name.split('.').first;
         });
+      }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = '사진을 열 수 없어요. PNG, JPEG, WebP를 선택해 주세요.');
+      }
     }
   }
 

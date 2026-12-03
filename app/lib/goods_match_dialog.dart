@@ -46,7 +46,8 @@ Uri? _productPhotoUri(Object? value) {
 
 class GoodsMatchDialog extends StatefulWidget {
   final Map<String, dynamic> draft;
-  const GoodsMatchDialog({super.key, required this.draft});
+  final bool relink;
+  const GoodsMatchDialog({super.key, required this.draft, this.relink = false});
   @override
   State<GoodsMatchDialog> createState() => _GoodsMatchDialogState();
 }
@@ -290,7 +291,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('맞아요 · 이 상품으로 만들기'),
+            child: Text(widget.relink ? '맞아요 · 상품 변경' : '맞아요 · 이 상품으로 만들기'),
           ),
         ],
       ),
@@ -405,12 +406,13 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
       Text(linkError!, style: const TextStyle(color: Color(0xffa3483b))),
     TextButton(
       onPressed: barcodeBusy ? null : useLink,
-      child: const Text('이 링크로 연결하고 만들기'),
+      child: Text(widget.relink ? '이 링크로 변경' : '이 링크로 연결하고 만들기'),
     ),
   ];
 
   Widget barcodeSearch() {
     final item = barcodeItem;
+    final photo = _productPhotoUri(item?['product_image_url']);
     final code = barcodeCode;
     final loading = barcodeBusy || readingText;
     return Column(
@@ -476,6 +478,18 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         if (code != null && item != null)
           Card(
             child: ListTile(
+              leading: photo == null
+                  ? null
+                  : Image.network(
+                      photo.toString(),
+                      width: 55,
+                      height: 55,
+                      fit: BoxFit.contain,
+                      semanticLabel: '바코드 상품 사진',
+                      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                      errorBuilder: (_, _, _) =>
+                          const Icon(Icons.broken_image_outlined),
+                    ),
               title: Text(item['title'] as String),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -507,7 +521,9 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           FilledButton(
             onPressed: barcodeBusy ? null : () => useBarcodeProduct(item, code),
             child: Text(
-              barcodeConfirmationId == null ? '이 바코드 상품으로 만들기' : '이 상품 확인하기',
+              barcodeConfirmationId == null
+                  ? (widget.relink ? '이 바코드 상품으로 변경' : '이 바코드 상품으로 만들기')
+                  : '이 상품 확인하기',
             ),
           ),
         const Divider(height: 24),
@@ -614,7 +630,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('어떤 굿즈인가요?'),
+    title: Text(widget.relink ? '상품 링크 수정' : '어떤 굿즈인가요?'),
     content: SizedBox(
       width: 470,
       child: SingleChildScrollView(
@@ -703,11 +719,12 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                 style: TextStyle(fontSize: 12, height: 1.7),
               ),
             ),
-            TextButton.icon(
-              onPressed: busy ? null : () => close({'retry_photo': 'true'}),
-              icon: const Icon(Icons.add_a_photo_outlined),
-              label: const Text('사진 다시 선택'),
-            ),
+            if (!widget.relink)
+              TextButton.icon(
+                onPressed: busy ? null : () => close({'retry_photo': 'true'}),
+                icon: const Icon(Icons.add_a_photo_outlined),
+                label: const Text('사진 다시 선택'),
+              ),
             if (!showBarcodeLink)
               ExpansionTile(
                 title: const Text('상품 링크 직접 연결'),
@@ -720,7 +737,8 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
     ),
     actions: [
       TextButton(onPressed: () => close(null), child: const Text('취소')),
-      TextButton(onPressed: () => close({}), child: const Text('연결 없이 만들기')),
+      if (!widget.relink)
+        TextButton(onPressed: () => close({}), child: const Text('연결 없이 만들기')),
       FilledButton(
         onPressed: selected == null
             ? null
@@ -728,7 +746,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                 'goods_search_id': searchId!,
                 'goods_candidate_id': selected!,
               }),
-        child: const Text('선택하고 만들기'),
+        child: Text(widget.relink ? '선택한 상품으로 변경' : '선택하고 만들기'),
       ),
     ],
   );

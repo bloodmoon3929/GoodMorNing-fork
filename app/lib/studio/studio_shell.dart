@@ -1,0 +1,169 @@
+import 'package:material_ui/material_ui.dart';
+
+const studioInk = Color(0xff172842);
+const studioAccent = Color(0xffae470a);
+const studioBackground = Color(0xfff6f7fa);
+const studioLine = Color(0xffe6e9ee);
+const studioSelection = Color(0xfffff0e6);
+
+const _tabs = ['홈', '에셋함', '다이어리', '훔쳐보기'];
+const _icons = ['house', 'teddy_bear', 'memo', 'bookmark'];
+
+Widget studioEmoji(String name, {double size = 23}) => Image.asset(
+  'assets/emoji/${name}_3d.png',
+  width: size,
+  height: size,
+  excludeFromSemantics: true,
+);
+
+class StudioShell extends StatelessWidget {
+  const StudioShell({
+    super.key,
+    required this.tab,
+    required this.onNavigate,
+    required this.onNearby,
+    required this.onAccount,
+    required this.accountLabel,
+    required this.onReconnect,
+    required this.connected,
+    required this.loading,
+    required this.nearbyActive,
+    required this.body,
+  });
+
+  final int tab;
+  final ValueChanged<int> onNavigate;
+  final VoidCallback onNearby, onAccount, onReconnect;
+  final bool nearbyActive, connected, loading;
+  final String accountLabel;
+  final Widget Function(bool wide) body;
+
+  Widget _logo() => InkWell(
+    onTap: () => onNavigate(0),
+    child: Image.asset(
+      'assets/brand/logo.png',
+      width: 118,
+      semanticLabel: '굿모닝 홈',
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 820;
+      return Scaffold(
+        body: SafeArea(
+          child: Row(
+            children: [
+              if (wide)
+                Container(
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    border: Border(right: BorderSide(color: studioLine)),
+                  ),
+                  width: 176,
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(19),
+                        child: _logo(),
+                      ),
+                      for (var i = 0; i < _tabs.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 2,
+                          ),
+                          child: Semantics(
+                            selected: tab == i,
+                            child: ListTile(
+                              selected: tab == i,
+                              selectedColor: studioAccent,
+                              selectedTileColor: studioSelection,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              leading: studioEmoji(_icons[i]),
+                              title: Text(_tabs[i]),
+                              onTap: () => onNavigate(i),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Material(
+                      color: Colors.white,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: wide ? 24 : 12,
+                        ),
+                        child: SizedBox(
+                          height: wide ? 60 : 52,
+                          child: Row(
+                            children: [
+                              if (!wide) Flexible(child: _logo()),
+                              const Spacer(),
+                              if (!connected)
+                                TextButton(
+                                  onPressed: loading ? null : onReconnect,
+                                  child: Text(loading ? '연결 중' : '다시 연결'),
+                                ),
+                              IconButton(
+                                tooltip: nearbyActive
+                                    ? '위치 공유 중 · 설정'
+                                    : '근처 수집가',
+                                onPressed: onNearby,
+                                icon: Badge(
+                                  isLabelVisible: nearbyActive,
+                                  child: studioEmoji('world_map'),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: accountLabel,
+                                onPressed: onAccount,
+                                icon: studioEmoji('bust_in_silhouette'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1, color: studioLine),
+                    Expanded(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1360),
+                          child: body(wide),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: wide
+            ? null
+            : NavigationBar(
+                height: 62,
+                backgroundColor: Colors.white,
+                indicatorColor: studioSelection,
+                selectedIndex: tab,
+                onDestinationSelected: onNavigate,
+                destinations: [
+                  for (var i = 0; i < _tabs.length; i++)
+                    NavigationDestination(
+                      icon: studioEmoji(_icons[i]),
+                      label: _tabs[i],
+                    ),
+                ],
+              ),
+      );
+    },
+  );
+}

@@ -27,3 +27,6 @@ app/web/runtime-config.json
 *.sqlite
 *.sqlite3
 *.db
+
+/app/assets/samples/*.png
+/app/assets/samples/*.jpg

@@ -14,7 +14,8 @@ from pgvector.psycopg import register_vector
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMAS = (Path(__file__).with_name('schema.sql'), Path(__file__).parent/'goods/catalog.sql',
-           Path(__file__).with_name('diary_schema.sql'), Path(__file__).with_name('auth_schema.sql'))
+           Path(__file__).with_name('diary_schema.sql'), Path(__file__).with_name('auth_schema.sql'),
+           Path(__file__).with_name('collector_schema.sql'))
 ROLES = {'api':'goodmorning_api', 'search':'goodmorning_search', 'reader':'goodmorning_reader'}
 READER = ROLES['reader']
 SECURITY_VERSION = '20261127_least_privilege_rls_v1'

@@ -7,9 +7,10 @@ import time
 import uuid
 import httpx
 from fastapi import Request, Response, UploadFile, File, Form, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 from ..db import Jsonb, owner_scope
 from .config import DATA, GUIDANCE, product_url
-from . import barcode, upcitemdb
+from . import barcode, catalog, upcitemdb
 
 DAY = "now() - interval '1 day'"
 
@@ -92,6 +93,15 @@ def selection(con,owner,search_id,candidate_id,manual_url,manual_title,goods_bar
     return {**{k:v for k,v in item.items() if k not in ('image_data','similarity')},
             'confirmed_by_user':True,'match_method':'user_selected_recommendation','confirmed_at':int(time.time())}
 
+class ProductLink(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    goods_search_id: str = Field(default='', max_length=64)
+    goods_candidate_id: str = Field(default='', max_length=100)
+    goods_manual_url: str = Field(default='', max_length=2048)
+    goods_manual_title: str = Field(default='', max_length=300)
+    goods_barcode: str = Field(default='', max_length=14)
+
+
 def register(app,connection,uploaded_image):
     gate=threading.BoundedSemaphore(2)
     def run(ident,photo,query,owner):
@@ -109,6 +119,28 @@ def register(app,connection,uploaded_image):
         body['guidance']=GUIDANCE
         with owner_scope(owner), connection() as con:
             con.execute('UPDATE goods_searches SET state=%s,body=%s WHERE id=%s',(state,Jsonb(body),ident))
+
+    @app.put('/api/goods/assets/{ident}/product')
+    def change_product(ident: str, request: Request, value: ProductLink):
+        owner = request.state.owner
+        with connection() as con:
+            row = con.execute('''SELECT a.metadata FROM assets a JOIN ownership o
+                ON o.kind='asset' AND o.ident=a.id WHERE a.id=%s AND o.owner=%s AND a.kind='sticker'
+                AND NOT EXISTS(SELECT 1 FROM asset_trash t WHERE t.owner=%s AND t.asset_id=a.id)
+                FOR UPDATE OF a''', (ident, owner, owner)).fetchone()
+            if not row:
+                raise HTTPException(404, '수정할 수 있는 스티커를 찾지 못했어요.')
+            linked = selection(con, owner, value.goods_search_id, value.goods_candidate_id,
+                               value.goods_manual_url, value.goods_manual_title, value.goods_barcode)
+            metadata = row['metadata']
+            if linked:
+                metadata = {**metadata, 'goods': linked}
+            else:
+                metadata = {key: val for key, val in metadata.items() if key != 'goods'}
+            con.execute('UPDATE assets SET metadata=%s WHERE id=%s', (Jsonb(metadata), ident))
+            con.execute('DELETE FROM asset_product_links WHERE asset_id=%s AND owner=%s', (ident, owner))
+            catalog.link_asset(con, ident, owner, linked)
+        return {'metadata': metadata}
 
     @app.get('/api/goods/barcodes/{code}')
     def barcode_result(code:str, request:Request, response:Response):

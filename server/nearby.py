@@ -106,6 +106,18 @@ class Registry:
             return {'nearby':nearby,'notify':notify,'remaining_seconds':max(0,int(entry.deadline-now)),
                     'clusters':clusters,'count':sum(group['count'] for group in clusters)}
 
+    def visible_owners(self, owner, session):
+        with self.lock:
+            self.purge()
+            entry = self.entries.get(owner)
+            if not entry or entry.session != session or entry.position is None:
+                return set()
+            return {
+                other for other, value in self.entries.items()
+                if other != owner and value.position is not None
+                and distance(entry.position, value.position) <= 1000
+            }
+
     def stop(self,owner,session,lease):
         with self.lock:
             entry=self.entries.get(owner)

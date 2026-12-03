@@ -30,7 +30,7 @@ jobs:
       - name: Install database test dependencies
         run: pip install 'psycopg[binary]==3.3.9' 'psycopg-pool==3.3.3' 'pgvector==0.5.1' 'numpy==2.5.5' 'pytest==9.2.0' 'fastapi==0.165.0' 'httpx==0.28.1' 'python-multipart==0.0.34' 'Pillow>=12,<14'
       - name: Check isolated database integrity
-        run: python -m pytest server/test_diary_store.py server/test_social_auth.py server/test_db_security.py server/test_search_isolation.py server/test_nearby.py server/test_accounts.py server/test_segmentation.py -q
+        run: python -m pytest server/test_diary_store.py server/test_social_auth.py server/test_db_security.py server/test_search_isolation.py server/test_nearby.py server/test_collectors.py server/test_accounts.py server/test_segmentation.py -q
   build:
     runs-on: ubuntu-latest
     steps:
@@ -45,9 +45,14 @@ jobs:
           cache: true
       - name: Check Python syntax
         run: python3 -m compileall -q server scripts
-      - name: Prepare frontend
-        run: python3 scripts/prepare_frontend.py
+      - name: Bundle Flutter sample thumbnails
+        run: python3 scripts/bundle_flutter_samples.py
       - run: flutter pub get
+        working-directory: app
+      - name: Analyze Flutter studio and collector screens
+        run: flutter analyze lib/studio lib/collectors
+        working-directory: app
+      - run: flutter test --platform chrome
         working-directory: app
       - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
         working-directory: app

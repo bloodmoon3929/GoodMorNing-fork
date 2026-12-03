@@ -1,0 +1,540 @@
+import 'dart:math' as math;
+
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api.dart';
+import '../collectors/collector_screens.dart';
+import '../studio_dialog.dart';
+import 'book_board.dart';
+import 'book_motion.dart';
+import 'notebook_model.dart';
+import 'notebook_repository.dart';
+import 'notebook_view_model.dart';
+import 'studio_shell.dart';
+
+class NotebookScreen extends StatelessWidget {
+  const NotebookScreen({
+    super.key,
+    required this.model,
+    required this.repository,
+    required this.assets,
+    required this.wide,
+    required this.open,
+    required this.onOpen,
+    required this.onClose,
+    required this.onAssets,
+  });
+
+  final NotebookViewModel model;
+  final NotebookRepository repository;
+  final List<Map<String, dynamic>> assets;
+  final bool wide, open;
+  final Future<bool> Function() onOpen;
+  final VoidCallback onClose, onAssets;
+
+  Future<void> _addPhoto(BuildContext context) async {
+    final draft = model.draft;
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      final file = picked?.files.single;
+      final bytes = file?.bytes;
+      if (file == null ||
+          bytes == null ||
+          !context.mounted ||
+          model.draft != draft) {
+        return;
+      }
+      final ref = await repository.uploadPhoto(bytes, file.name);
+      if (!context.mounted || model.draft != draft) return;
+      if (!model.add({
+        'file': ref,
+        'caption': '',
+        'tape': 'kraft',
+      }, photo: true)) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('이 장에 사진을 더 붙일 수 없어요.')));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(Api.errorMessage(error))));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: model,
+    builder: (context, _) {
+      final doc = model.visible ?? NotebookDocument(firstNotebookPage, null);
+      final editing = model.editing;
+      final book = editing
+          ? BookBoard(document: doc, model: model)
+          : BookMotion(
+              document: doc,
+              open: open,
+              onOpen: onOpen,
+              onTurn: model.turn,
+              canTurn: (direction) {
+                final index = model.pages.indexOf(model.document?.key ?? '');
+                return !model.busy &&
+                    index >= 0 &&
+                    index + direction >= 0 &&
+                    index + direction < model.pages.length;
+              },
+            );
+      final selection = _SelectionTools(model: model);
+      final pagePicker = _PagePicker(model: model);
+      return StudioBookLayout(
+        title: editing
+            ? '다이어리 편집'
+            : open
+            ? '내 다이어리'
+            : '다이어리 표지',
+        subtitle: open && !editing ? '오른쪽 모서리를 왼쪽으로 끌어 장을 넘겨요.' : null,
+        wide: wide,
+        board: book,
+        before: editing && wide
+            ? SizedBox(width: 145, child: pagePicker)
+            : null,
+        after: editing && wide ? SizedBox(width: 220, child: selection) : null,
+        footer: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (model.busy) const LinearProgressIndicator(),
+            if (model.error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  Api.errorMessage(model.error!),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (editing) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 5,
+                children: [
+                  OutlinedButton(
+                    onPressed: model.busy ? null : () => _addPhoto(context),
+                    child: const Text('사진'),
+                  ),
+                  OutlinedButton(
+                    onPressed: model.busy
+                        ? null
+                        : () => pickNotebookSticker(context, model, assets),
+                    child: const Text('스티커'),
+                  ),
+                  OutlinedButton(
+                    onPressed: model.busy ? null : () => _paper(context, model),
+                    child: const Text('속지'),
+                  ),
+                  if (model.selected != null && model.photoSelected)
+                    OutlinedButton(
+                      onPressed: model.busy
+                          ? null
+                          : () => _tape(context, model),
+                      child: const Text('테이프'),
+                    ),
+                ],
+              ),
+              if (!wide && model.selected != null)
+                TextButton.icon(
+                  onPressed: model.busy
+                      ? null
+                      : () => showStudioDialog<void>(
+                          context: context,
+                          builder: (_) => AlertDialog(
+                            title: const Text('선택한 항목'),
+                            content: SizedBox(width: 330, child: selection),
+                          ),
+                        ),
+                  icon: const Icon(Icons.tune),
+                  label: const Text('크기·회전·메모'),
+                ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: model.busy ? null : model.cancel,
+                    child: const Text('취소'),
+                  ),
+                  FilledButton(
+                    onPressed: model.busy ? null : model.publish,
+                    child: const Text('게시'),
+                  ),
+                ],
+              ),
+            ] else if (open) ...[
+              Text(
+                doc.pageLabel,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 5,
+                children: [
+                  TextButton(
+                    onPressed: model.busy ? null : onClose,
+                    child: const Text('표지 닫기'),
+                  ),
+                  OutlinedButton(
+                    onPressed: model.busy ? null : onAssets,
+                    child: const Text('에셋함으로'),
+                  ),
+                  OutlinedButton(
+                    onPressed: model.busy
+                        ? null
+                        : () => showStudioDialog<void>(
+                            context: context,
+                            builder: (_) => AlertDialog(
+                              title: const Text('장 선택'),
+                              content: SizedBox(width: 320, child: pagePicker),
+                            ),
+                          ),
+                    child: const Text('장 선택'),
+                  ),
+                  FilledButton(
+                    onPressed: model.busy ? null : model.edit,
+                    child: const Text('편집'),
+                  ),
+                  if (Api.token.startsWith('member.'))
+                    TextButton(
+                      onPressed: model.busy
+                          ? null
+                          : () => managePublication(context, doc.key),
+                      child: const Text('공개 설정'),
+                    ),
+                ],
+              ),
+            ] else
+              Text(
+                model.document == null
+                    ? '표지를 열어 첫 장을 보세요.'
+                    : '최근에 보던 장 · ${doc.pageLabel}',
+              ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class StudioBookLayout extends StatelessWidget {
+  const StudioBookLayout({
+    super.key,
+    required this.title,
+    required this.wide,
+    required this.board,
+    required this.footer,
+    this.subtitle,
+    this.before,
+    this.after,
+  });
+
+  final String title;
+  final String? subtitle;
+  final bool wide;
+  final Widget board, footer;
+  final Widget? before, after;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => SingleChildScrollView(
+      child: SizedBox(
+        width: constraints.maxWidth,
+        height: math.max(constraints.maxHeight, wide ? 505 : 570),
+        child: Padding(
+          padding: EdgeInsets.all(wide ? 22 : 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (subtitle != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(
+                    subtitle!,
+                    style: const TextStyle(color: Color(0xff59697a)),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (before != null) ...[before!, const SizedBox(width: 12)],
+                    Expanded(child: board),
+                    if (after != null) ...[const SizedBox(width: 12), after!],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              StudioPanel(child: footer),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class StudioPanel extends StatelessWidget {
+  const StudioPanel({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: studioLine),
+      borderRadius: BorderRadius.circular(13),
+    ),
+    child: child,
+  );
+}
+
+class _PagePicker extends StatelessWidget {
+  const _PagePicker({required this.model});
+  final NotebookViewModel model;
+
+  @override
+  Widget build(BuildContext context) => StudioPanel(
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final key in model.pages)
+            TextButton(
+              onPressed: model.busy || model.editing
+                  ? null
+                  : () {
+                      if (ModalRoute.of(context) is RawDialogRoute) {
+                        Navigator.pop(context);
+                      }
+                      model.open(key);
+                    },
+              child: Text(NotebookDocument(key, null).pageLabel),
+            ),
+          FilledButton.tonal(
+            onPressed: model.busy || model.editing
+                ? null
+                : () {
+                    if (ModalRoute.of(context) is RawDialogRoute) {
+                      Navigator.pop(context);
+                    }
+                    model.newPage();
+                  },
+            child: const Text('새 장'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _SelectionTools extends StatelessWidget {
+  const _SelectionTools({required this.model});
+  final NotebookViewModel model;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: model,
+    builder: (context, _) {
+      final row = model.selected;
+      return StudioPanel(
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                row == null ? '붙인 항목을 선택해 주세요' : '선택한 항목',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              if (row != null) ...[
+                const SizedBox(height: 8),
+                const Text('크기'),
+                Slider(
+                  value: (row['size'] as num? ?? 23).toDouble().clamp(10, 90),
+                  min: 10,
+                  max: 90,
+                  onChanged: model.busy
+                      ? null
+                      : (value) => model.patch({'size': value}),
+                ),
+                const Text('회전'),
+                Slider(
+                  value: (row['rotation'] as num? ?? 0).toDouble().clamp(
+                    -180,
+                    180,
+                  ),
+                  min: -180,
+                  max: 180,
+                  onChanged: model.busy
+                      ? null
+                      : (value) => model.patch({'rotation': value}),
+                ),
+                if (model.photoSelected)
+                  TextFormField(
+                    key: ValueKey(row['id'] ?? model.selection),
+                    initialValue: row['caption'] as String? ?? '',
+                    maxLength: 70,
+                    decoration: const InputDecoration(labelText: '폴라로이드 메모'),
+                    onChanged: (value) => model.patch({'caption': value}),
+                  ),
+                TextButton(
+                  onPressed: model.busy ? null : model.remove,
+                  child: const Text('떼기'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+Future<void> pickNotebookSticker(
+  BuildContext context,
+  NotebookViewModel model,
+  List<Map<String, dynamic>> assets,
+) async {
+  final item = await showStudioDialog<Map<String, dynamic>>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const Text('붙일 스티커'),
+      content: SizedBox(
+        width: 390,
+        height: 320,
+        child: assets.isEmpty
+            ? const Center(child: Text('에셋함에서 스티커를 먼저 만들어 주세요.'))
+            : ListView.builder(
+                itemCount: assets.length,
+                itemBuilder: (_, i) {
+                  final asset = assets[i];
+                  return ListTile(
+                    leading: SizedBox.square(
+                      dimension: 50,
+                      child: NotebookImage(ref: {'__gmAsset': asset['id']}),
+                    ),
+                    title: Text(asset['name']),
+                    onTap: () => Navigator.pop(dialog, asset),
+                  );
+                },
+              ),
+      ),
+    ),
+  );
+  if (item != null &&
+      context.mounted &&
+      !model.add(NotebookRepository.sticker(item))) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('이 화면에 스티커를 더 붙일 수 없어요.')));
+  }
+}
+
+Future<void> _paper(BuildContext context, NotebookViewModel model) =>
+    showStudioDialog<void>(
+      context: context,
+      builder: (dialog) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          final style = model.visible?.data['paperStyle'] as Map? ?? {};
+          return AlertDialog(
+            title: const Text('속지'),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('색'),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final option in const {
+                        'cream': '크림',
+                        'sky': '하늘',
+                        'mint': '민트',
+                        'rose': '분홍',
+                      }.entries)
+                        ChoiceChip(
+                          label: Text(option.value),
+                          selected: (style['color'] ?? 'cream') == option.key,
+                          onSelected: (_) =>
+                              model.setPaperStyle('color', option.key),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('무늬'),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final option in const {
+                        'lined': '줄노트',
+                        'blank': '무지',
+                        'grid': '모눈',
+                        'dot': '도트',
+                      }.entries)
+                        ChoiceChip(
+                          label: Text(option.value),
+                          selected: (style['pattern'] ?? 'lined') == option.key,
+                          onSelected: (_) =>
+                              model.setPaperStyle('pattern', option.key),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('완료'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+Future<void> _tape(BuildContext context, NotebookViewModel model) =>
+    showStudioDialog<void>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: const Text('테이프'),
+        children: [
+          for (final option in const {
+            'kraft': '크라프트',
+            'mint': '민트',
+            'rose': '분홍',
+            'none': '없음',
+          }.entries)
+            SimpleDialogOption(
+              child: Text(option.value),
+              onPressed: () {
+                model.patch({'tape': option.key});
+                Navigator.pop(dialog);
+              },
+            ),
+        ],
+      ),
+    );

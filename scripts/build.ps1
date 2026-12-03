@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
-& (Join-Path $projectRoot '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'prepare_frontend.py')
+& (Join-Path $projectRoot '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'bundle_flutter_samples.py')
 if ($LASTEXITCODE -ne 0) { throw 'Static frontend preparation failed.' }
 Set-Location (Join-Path $projectRoot 'app')
 & (Join-Path $projectRoot 'tools\flutter\bin\flutter.bat') pub get

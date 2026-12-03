@@ -21,3 +21,13 @@ flutter:
     - assets/wordmark.png
     - assets/brand-banner.jpg
     - assets/naver-login.png
+    - assets/brand/
+    - assets/emoji/
+    - assets/samples/
+    - assets/fonts/LICENSE-Pretendard.txt
+  fonts:
+    - family: Pretendard
+      fonts:
+        - asset: assets/fonts/Pretendard-Regular.otf
+        - asset: assets/fonts/Pretendard-Bold.otf
+          weight: 700
