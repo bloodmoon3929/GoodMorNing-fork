@@ -282,6 +282,7 @@ DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/p
 
 ### DB 조회 (/admin)
 
+- **발표용 상품 DB**. [발표용 화면](https://niraaah.github.io/GoodMorNing/db/)은 로그인이나 Windows 현장 승인 없이 열립니다. Windows API가 실행 중이면 DB의 검증된 바코드·상품명과 앱 기본 상품 목록을 구분해서 표시합니다.
 - **Windows PC에서 열기**. 서버 PC에서 `http://127.0.0.1:8787/admin/`으로 접속합니다.
 - **외부 기기에서 요청**. [공개 관리자 화면](https://niraaah.github.io/GoodMorNing/admin/)의 **Windows PC에 조회 요청**을 누릅니다. Windows PC의 로컬 관리자 화면에서 그 브라우저에 표시된 확인 코드를 입력하고 승인합니다. 화면을 열어 두면 대기 요청 수가 표시됩니다.
 - 요청은 5분, 승인된 조회는 10분 동안 유효합니다. 외부 브라우저에서 조회를 끝내거나 Windows PC에서 모든 외부 조회를 종료할 수 있습니다. 관리자 키는 로컬에서 사용하고, 외부 브라우저에는 승인받을 요청의 임시 토큰을 보관합니다.

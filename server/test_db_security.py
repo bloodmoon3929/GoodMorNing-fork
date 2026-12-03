@@ -299,6 +299,40 @@ def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secur
         assert other['confirmation_search_id'] != search_id
         missed = client.get('/api/goods/barcodes/6978312625515').json()
         assert missed['item'] is None and missed['external_lookup'] == 'rate_limited'
+def test_public_presentation_projects_only_verified_catalog_barcodes(secured, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from server import presentation
+
+    admin, urls = secured
+    products = ('public', 'private-draft')
+    for ident, state in zip(products, ('verified', 'unverified'), strict=True):
+        admin.execute("""
+            INSERT INTO catalog_products (id, name, state, description, created_at, updated_at)
+            VALUES (%s, %s, %s, 'internal description', now(), now())
+        """, (ident, ident, state))
+    for ident, code in (('public', '036000291452'), ('private-draft', '6978312625515')):
+        admin.execute("""
+            INSERT INTO catalog_variants (id, product_id, name, barcode, created_at)
+            VALUES (%s, %s, 'internal variant name', %s, now())
+        """, (ident, ident, code))
+    admin.commit()
+
+    monkeypatch.setenv('GOODMORNING_API_DATABASE_URL', urls['api'])
+    app = FastAPI()
+    presentation.register(app, db.connection)
+    with TestClient(app) as client:
+        response = client.get(presentation.CATALOG_PATH, params={'sql': 'SELECT * FROM app_users'})
+        assert response.status_code == 200
+        assert response.headers['cache-control'] == 'no-store'
+        body = response.json()
+        assert set(body) == {'verified_total', 'verified', 'seed'}
+        assert body['verified_total'] == 1
+        assert body['verified'] == [{'title': 'public', 'barcode': '036000291452'}]
+        assert body['seed'] and all(set(row) == {'title', 'barcode'} for row in body['seed'])
+        assert client.post(presentation.CATALOG_PATH).status_code == 405
+
+
 def test_external_admin_requires_matching_local_approval(secured, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
