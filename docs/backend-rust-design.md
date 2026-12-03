@@ -1,0 +1,123 @@
+# 백엔드 Rust 전환 설계서
+
+작성 2026-12-04 · 대상: 굿모닝 백엔드 개발자
+
+## 1. 목표와 범위
+
+- 지금의 Python(FastAPI) API를 **Rust(axum + PostgreSQL)** 로 옮깁니다.
+- **AI 처리(SAM 2.1 누끼, YOLO 깊이, 볼록 스티커 GLB 생성)와 상품 사진 검색·크롤러는 Python에 남깁니다.** 이 부분은 PyTorch·ONNX·Playwright 생태계에 묶여 있어 옮길 이득이 없습니다.
+- 서버는 계속 **Windows PC**에서 운영합니다(GPU 추론 때문). 켜기·끄기·업데이트는 저장소 루트의 `GoodMorning-Server.cmd` 메뉴로 합니다.
+- Flutter 앱(`frontend/`)은 **바꾸지 않습니다.** Rust API는 지금과 같은 주소·요청·응답 형식(아래 6장)을 그대로 제공합니다.
+- DB는 새 구조(`db/migrations/`)로 새로 만들고, 기존 데이터는 이전 도구로 옮깁니다(8장).
+
+## 2. 저장소 구조
+
+```text
+GoodMorNing/
+├─ frontend/                 Flutter Web 앱 (GitHub Pages)
+├─ backend/
+│  ├─ api/                   Rust API (새로 작성, 이 설계서의 대상)
+│  ├─ server/                Python: 현재 운영 API + AI 처리(전환 후 AI 워커만 남음)
+│  └─ scripts/               Windows 운영 스크립트·빌드·검증 도구
+├─ db/
+│  ├─ migrations/            새 스키마 (Rust API가 순서대로 적용)
+│  └─ legacy/                현재 Python API 스키마 (전환 완료 시 제거)
+├─ containers/               검색 격리 컨테이너, Linux API 이미지
+└─ GoodMorning-Server.cmd    서버 관리 메뉴
+```
+
+## 3. Rust API 계층 (MVVM)
+
+요청 하나는 아래 순서로만 흐릅니다. 위 계층은 아래 계층만 부르고, 거꾸로는 부르지 않습니다.
+
+| 계층 | 폴더 | 역할 | 하지 않는 것 |
+|---|---|---|---|
+| View (Controller) | `src/controller/` | HTTP 경로, 요청 해석, 응답 JSON 만들기 | 비즈니스 규칙, SQL |
+| ViewModel (Service) | `src/service/` | 규칙 검사(개수·길이·권한), 여러 Repository 조합 | HTTP·SQL 세부 |
+| Model | `src/model/` | 도메인 데이터(사용자, 다이어리, 장, 금고…) | 입출력 |
+| Repository | `src/repository/` | PostgreSQL 읽기·쓰기 | 규칙 판단 |
+| Constant | `src/constant/` | 안내 문구·한도·키 이름 등 모든 문자열과 숫자 | – |
+
+공통: `src/config/`(설정 읽기), `src/error.rs`(오류 → `{"detail": "..."}` 응답), `src/state.rs`(DB 풀과 설정 공유).
+
+## 4. 코딩 규칙
+
+이 규칙은 `backend/api` 전체에 적용합니다.
+
+1. **필드는 모두 private.** 다른 모듈은 getter(`getTitle()`)와 의미 있는 setter(`renameTitle()`, `changeDoorColor()`, `markTrashed()`)로만 접근합니다. `setX` 같은 기계적인 이름은 쓰지 않습니다.
+2. **바뀌지 않는 값은 상수**(`const`)로 둡니다.
+3. **문자열과 매직넘버는 enum으로 관리**합니다. 예: `ErrorMessage::PageTooLarge.getText()`, `Limit::PageItems.getValue()`. 코드 본문에 한국어 문구나 `60`, `24` 같은 숫자를 직접 쓰지 않습니다.
+4. **내부에서만 쓰는 함수는 private**(`pub` 없이)입니다.
+5. **이름은 길어도 뜻이 드러나게** 짓습니다. 함수는 *동사(소문자)+명사(대문자 시작)* (`loadBooks`, `appendPage`, `verifyVisitorToken`), 변수는 *명사(소문자)+명사(대문자 시작)* (`pageCount`, `ownerId`)입니다. Rust 기본 규칙(snake_case)과 다르므로 크레이트 맨 위에 `#![allow(non_snake_case)]`를 둡니다.
+6. **메서드는 15줄 미만**입니다. 길어지면 private 함수로 나눕니다.
+7. **`else` 금지.** 조기 반환(`return`), `?`, `match`, `let ... else`가 아닌 `if ... { return }` 패턴을 씁니다.
+
+## 5. 데이터베이스 (`db/migrations/0001_core.sql`)
+
+| 영역 | 표 | 핵심 |
+|---|---|---|
+| 사용자 | `users`, `auth_identities`, `sessions`, `retired_visitors`, `oauth_attempts` | 방문자·회원 통합. `legacy_owner`로 기존 방문자 토큰 호환. 세션은 해시만 저장, 7일 만료·24시간 미사용 만료 |
+| 스티커 | `stickers`, `sticker_ownership`, `sticker_goods` | 스티커는 한 번만 저장하고 **소유는 별도 표** → 공유·선물 가능. 휴지통은 `trashed_at`(7일 뒤 00:00 정리) |
+| AI 작업 | `ml_jobs` | Rust가 넣고 Python 워커가 처리하는 작업 대기열 |
+| 다이어리 | `diaries`, `diary_pages`, `safes`, `page_files` | 권별 다이어리, 장(JSONB 본문, 스티커 60·사진 100 한도), 홈 금고 |
+| 공개·교류 | `diary_shares`, `guestbook`, `diary_visits` | **다이어리별** 공개 범위: 친구 / 레이더 / 훔쳐보기 각각 켜고 끔. 방명록·방문도 다이어리 단위 |
+| 친구 | `friendships`, `messages` | 요청·수락·대화, 메시지 id는 앱이 만들어 재전송에 안전 |
+| 접속 상태 | `presence` | 레이더. `UNLOGGED`(백업·WAL 제외), 좌표 약 50m로 반올림, 만료 행 1분마다 삭제 |
+| 상품 | `products`, `product_barcodes`, `product_links`, `product_history`, `catalog_admins` | 바코드(GTIN-14) → 상품, 판매 링크, 수정 이력 |
+| 검색 | `goods_searches` | 사진 기반 상품 검색 작업(Python 검색 서비스가 결과 기록) |
+| 샘플 | `sample_photos` | 시연·예시용 더미 사진(출처·라이선스 기록) |
+
+**개인정보 변화:** 지금은 레이더 위치를 메모리에만 둡니다. 새 구조에서는 여러 프로세스가 공유하도록 `presence` 표에 둡니다. 그 대신 다음 조건을 지킵니다.
+- 표는 `UNLOGGED`라 WAL과 백업에 남지 않고, 서버가 비정상 종료되면 사라집니다.
+- 좌표는 소수 넷째 자리까지만 저장합니다.
+- 각 행에는 만료 시각이 있고, 만료된 행은 지웁니다.
+
+이 변경은 개인정보 안내(`docs/PRIVACY.md`)에 반영한 뒤 운영에 적용합니다.
+
+## 6. API 계약
+
+현재 Python API와 **같은 경로·형식**을 유지합니다. 오류는 항상 `{"detail": "한국어 안내"}`입니다(401·403은 앱이 공통 문구로 표시). 경로 목록과 세부 형식은 전환 작업 중 정리한 계약 문서를 따르며, 주요 그룹은 다음과 같습니다.
+
+- 인증: `/auth/guest`, `/auth/me`, `/auth/{google|kakao|naver}/{start|complete}`, `/auth/register`, `/auth/profile`, `/auth/logout`, `/auth/delete`
+- 다이어리: `/api/notebook/books`, `/api/notebook/pages[?book=]`, `/api/notebook/pages/{key}`, `/api/notebook/files`
+  - 장 주소 `story:chiikawa`, `page:N`, `book:<32hex>:page:N`, 표지 `diary-cover`, `book:<id>:cover`, 금고 `home-note`는 그대로 받아 새 표로 변환합니다.
+- 보물함: `/api/assets`, `/api/assets/{id}/trash`, `/api/trash`, `/api/trash/{id}/restore`, `/files/{id}/{file}`
+- AI: `/api/stickers`(대기열 등록, 202), `/api/stickers/preview`, `/api/photos`, `/api/jobs`
+- 교류: `/api/collectors/*`, `/api/nearby/*`
+- 상품: `/api/goods/barcodes/{code}`, `/api/goods/searches`, `/api/goods/assets/{id}/product`
+
+**토큰 호환:** 방문자 토큰 `guest.<발급시각>.<32hex>.<HMAC>`은 `data/access.key`로 서명을 확인합니다(Python과 같은 방식). 회원 토큰 `member.<43자>`는 SHA-256 해시로 `sessions`에서 찾습니다. 그래서 전환한 뒤에도 사용자는 다시 로그인하지 않아도 됩니다.
+
+## 7. Python AI 워커 경계
+
+```text
+앱 ─POST /api/stickers─▶ Rust API ─INSERT ml_jobs + NOTIFY ml_jobs─▶ Python 워커
+                         (사진은 data/assets/<id>/source.png)        (SAM → 깊이 → GLB)
+앱 ◀─GET /api/jobs── Rust API ◀── UPDATE ml_jobs(progress, message) ──┘
+                                  완료: INSERT stickers + sticker_ownership
+```
+
+- 워커는 `SELECT … FOR UPDATE SKIP LOCKED`로 작업을 하나씩 가져갑니다. 여러 대를 띄워도 같은 작업을 두 번 처리하지 않습니다.
+- 진행률 문구(15% 분리, 35% 깊이, 50% 테두리, 80% 저장)는 지금과 같습니다.
+- 서버를 다시 켜면 `running` 상태로 남은 작업을 실패로 바꾸고 다시 시도하도록 안내합니다.
+- 미리보기(`/api/stickers/preview`)는 결과를 바로 돌려줘야 해서 큐를 쓰지 않습니다. 워커가 PC 안에서만 여는 HTTP(`127.0.0.1:8789/preview`, 동시 처리 1개)를 Rust가 호출합니다.
+- 상태 확인(GPU, 모델 준비 여부)도 같은 내부 주소의 `/health`에서 받아 `/api/health`에 합칩니다.
+
+## 8. 전환 단계
+
+| 단계 | 내용 | 상태 |
+|---|---|---|
+| 0 | 폴더 정리(frontend/backend/db), 불필요 파일 삭제, SQL 한 곳 | 완료 |
+| 1 | 새 스키마, Rust 뼈대(설정·오류·인증 토큰 확인·상태·다이어리·금고), DB 통합 테스트, CI | 진행 |
+| 2 | 보물함·휴지통·파일, AI 작업 큐와 Python 워커, 사진 업로드 | 예정 |
+| 3 | 교류(공개·방명록·방문·친구·대화), 레이더(presence) | 예정 |
+| 4 | 소셜 로그인·프로필·탈퇴, 상품·바코드·검색 연동 | 예정 |
+| 5 | 기존 DB → 새 DB 이전 도구(행 수·지문 검증), 백업 후 전환, Python API 종료 | 예정 |
+
+전환 전까지는 운영 서버가 Python API입니다. Rust API는 다른 포트(8790)와 별도 DB(`goodmorning_v2`)에서 개발하고 검증합니다.
+
+## 9. 테스트와 운영
+
+- `backend/api`의 통합 테스트는 실제 PostgreSQL에서 돌립니다. 테스트마다 임시 DB를 만들고 지웁니다(`TEST_DATABASE_URL`).
+- CI(GitHub Actions)는 pgvector PostgreSQL 서비스로 `cargo test`를 실행합니다.
+- 운영: `GoodMorning-Server.cmd`의 업데이트 메뉴가 백업·복원 검증 뒤 마이그레이션을 적용합니다. Rust API를 켜는 메뉴는 5단계에서 추가합니다.

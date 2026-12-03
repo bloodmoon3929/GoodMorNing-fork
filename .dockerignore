@@ -2,9 +2,10 @@
 !containers/
 !containers/search/
 !containers/search/**
-!server/
-!server/__init__.py
-!server/db.py
-!server/goods/
-!server/goods/*.py
-!server/goods/sites.json
+!backend/
+!backend/server/
+!backend/server/__init__.py
+!backend/server/db.py
+!backend/server/goods/
+!backend/server/goods/*.py
+!backend/server/goods/sites.json

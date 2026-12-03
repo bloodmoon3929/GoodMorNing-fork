@@ -11,7 +11,7 @@
 
 ## 이번에 추가한 테이블
 
-정확한 컬럼·제약은 앱 표는 `server/schema.sql`, 카탈로그는 `server/goods/catalog.sql`이 실행 명세다. 모든 시간은 TIMESTAMPTZ(UTC)이고 JSON은 JSONB이며, 가격은 현재 수집처 기준 KRW 정수다. 모르는 배송비·가격은 NULL, 재고는 unknown이다.
+정확한 컬럼·제약은 앱 표는 `db/legacy/schema.sql`, 카탈로그는 `db/legacy/catalog.sql`이 실행 명세다. 모든 시간은 TIMESTAMPTZ(UTC)이고 JSON은 JSONB이며, 가격은 현재 수집처 기준 KRW 정수다. 모르는 배송비·가격은 NULL, 재고는 unknown이다.
 
 | 테이블 | 역할·주요 항목 |
 | --- | --- |
@@ -46,7 +46,7 @@ API 키 없이도 허용된 공식몰의 Scrapy/Playwright 수집 경로로 후�
 
 ## 회원·다이어리 구조 (2026-11-27)
 
-`server/diary_schema.sql`에 다음 테이블을 추가했다. 기존 `notebook_pages.body` JSON은 현재 API의 기준 데이터로 유지하며, 저장할 때 아래 페이지·배치 테이블도 같은 트랜잭션에서 갱신한다. 페이지별 advisory lock으로 동시에 저장한 JSON과 배치가 서로 달라지는 것을 방지한다.
+`db/legacy/diary_schema.sql`에 다음 테이블을 추가했다. 기존 `notebook_pages.body` JSON은 현재 API의 기준 데이터로 유지하며, 저장할 때 아래 페이지·배치 테이블도 같은 트랜잭션에서 갱신한다. 페이지별 advisory lock으로 동시에 저장한 JSON과 배치가 서로 달라지는 것을 방지한다.
 
 | 테이블 | 역할 |
 | --- | --- |
@@ -61,7 +61,7 @@ API 키 없이도 허용된 공식몰의 Scrapy/Playwright 수집 경로로 후�
 
 기존 JSON의 미인식 필드·사진 메모·속지·첨부 참조는 삭제하지 않는다. 에셋과 파일의 관계는 실제 존재하는 참조만 FK로 연결하며, 샘플/옛 경로 등은 원본 속성에 남긴다. 기존 `diaries`는 이전 Flutter 편집기의 호환 데이터로 유지하며, 현재 사용하는 `notebook_pages`를 새 구조에 반영한다. 사용자 데이터는 owner 기준 API 검사에 더해 12개 콘텐츠 테이블의 FORCE RLS로 제한한다. 상세 적용 범위와 한계는 [보안 설계](SECURITY.md)를 따른다.
 
-`scripts/migrate_diary_structure.py`는 두 서버가 중지된 것을 확인하고 로컬 PostgreSQL 전체를 `data/backups/*.dump`로 백업한다. 백업 목차를 확인한 뒤 새 테이블 생성·이관·재실행·페이지별 원본과 배치 속성 비교·기존 테이블 지문 비교를 한 트랜잭션에서 수행한다. 기본 실행은 되돌리며, `--apply`만 커밋한다. 변경되는 이행 이력 테이블은 기존 데이터 지문 비교에서 제외한다. 백업은 생성·읽기 확인을 거쳤으며 전체 복원 연습과는 구분한다.
+`backend/scripts/migrate_diary_structure.py`는 두 서버가 중지된 것을 확인하고 로컬 PostgreSQL 전체를 `data/backups/*.dump`로 백업한다. 백업 목차를 확인한 뒤 새 테이블 생성·이관·재실행·페이지별 원본과 배치 속성 비교·기존 테이블 지문 비교를 한 트랜잭션에서 수행한다. 기본 실행은 되돌리며, `--apply`만 커밋한다. 변경되는 이행 이력 테이블은 기존 데이터 지문 비교에서 제외한다. 백업은 생성·읽기 확인을 거쳤으며 전체 복원 연습과는 구분한다.
 
 ## 현재 데이터와 이후 목표
 
@@ -88,7 +88,7 @@ API 키 없이도 허용된 공식몰의 Scrapy/Playwright 수집 경로로 후�
 
 ## 이행과 확인 범위
 
-`python scripts/migrate_postgres.py`는 `data/goodmorning.sqlite3`을 `data/backups/`에 백업한 뒤, 그 사본을 PostgreSQL에 한 트랜잭션으로 옮겨 보고 되돌린다(연습). 두 서버를 멈춘 뒤 `--apply`로 실제 이행한다. 진행 중인 작업이 있거나, 대상 PostgreSQL에 이미 자료가 있거나, 표별 행 수·임베딩 차원이 맞지 않으면 중단한다. 원본 SQLite 파일과 `data/` 아래 파일은 바꾸지 않는다. 이전의 SQLite 전용 `scripts/migrate_catalog.py`는 카탈로그 표가 PostgreSQL 스키마에 포함되면서 삭제했다.
+예전 SQLite에서 PostgreSQL로 옮기던 일회성 스크립트(`migrate_postgres.py`)는 이행이 끝나 삭제했다. 스키마 변경은 `backend/scripts/harden_database.py`(서버 관리 메뉴의 업데이트)가 백업·복원 검증 후 적용한다.
 
 상품 수집·사진 검색·휴대폰 조작의 기능 검증은 사용자 진행 범위다. DB 구조 적용과 무결성 확인이 실제 판매처 수집 성공이나 검색 품질을 보장하지 않는다.
 
@@ -97,4 +97,4 @@ API 키 없이도 허용된 공식몰의 Scrapy/Playwright 수집 경로로 후�
 
 `account_profiles`는 회원 소유권·표시 이름, `account_sessions`는 만료·폐기 가능한 앱 세션 해시, `oauth_attempts`는 단회 OAuth 요청 검증값을 저장합니다. 기존 `auth_identities`의 `(provider, subject)`로 구글·카카오 계정을 구분하며, 비밀번호와 제공자 액세스 토큰은 저장하지 않습니다. 조회 전용 역할에는 세션/OAuth 테이블 SELECT 권한을 주지 않습니다. 설정 및 자료 연결 규칙은 [로그인 안내](social-login.md)를 참고하세요.
 
-로컬 적용은 두 API 서버를 멈춘 뒤 `python scripts/migrate_social_auth.py`로 백업·기존 전체 테이블 내용 검증·추가 테이블 설치를 수행합니다. 새 설치에서는 DB 초기화 시 포함됩니다.
+표는 DB 초기화와 `backend/scripts/harden_database.py`의 스키마 적용에 포함됩니다.

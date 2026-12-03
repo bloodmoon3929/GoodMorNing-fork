@@ -5,17 +5,15 @@ data/
 logs/
 __pycache__/
 .pytest_cache/
-app/.dart_tool/
-app/build/
-app/.flutter-plugins-dependencies
-server/*.local.json
+frontend/.dart_tool/
+frontend/build/
+frontend/.flutter-plugins-dependencies
+backend/server/*.local.json
 *.key
 *.log
 access-link.txt
-app/web/reference/
-app/web/scene/
 pages-link.txt
-app/web/runtime-config.json
+frontend/web/runtime-config.json
 .env
 .env.*
 !.env.example
@@ -32,3 +30,4 @@ app/web/runtime-config.json
 /sticker-engine/
 
 /app/assets/samples/barcodes.json
+backend/api/target/

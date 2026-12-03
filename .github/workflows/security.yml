@@ -22,9 +22,9 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Reject private files and scan all reachable history
         run: |
-          python3 scripts/check_secrets.py --history
+          python3 backend/scripts/check_secrets.py --history
           gitleaks git --log-opts=--all --redact=100 --no-banner --ignore-gitleaks-allow
       - name: Scan bundled assets and vendored source
         run: |
-          gitleaks dir app/assets --redact=100 --no-banner --ignore-gitleaks-allow
-          gitleaks dir server/vendor --redact=100 --no-banner --ignore-gitleaks-allow
+          gitleaks dir frontend/assets --redact=100 --no-banner --ignore-gitleaks-allow
+          gitleaks dir backend/server/vendor --redact=100 --no-banner --ignore-gitleaks-allow

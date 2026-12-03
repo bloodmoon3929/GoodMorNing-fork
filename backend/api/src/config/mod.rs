@@ -1,0 +1,96 @@
+//! Settings read once at start-up from environment variables and the data
+//! directory. Fields are private; read them through the getters.
+
+use std::path::{Path, PathBuf};
+
+use crate::constant::{DefaultSetting, EnvironmentName};
+
+#[derive(Clone, Debug)]
+pub struct AppConfig {
+    databaseUrl: String,
+    dataDirectory: PathBuf,
+    listenAddress: String,
+    allowedOrigins: Vec<String>,
+    migrationsDirectory: PathBuf,
+    accessKey: String,
+}
+
+impl AppConfig {
+    pub fn new(databaseUrl: String, dataDirectory: PathBuf, accessKey: String) -> Self {
+        Self {
+            databaseUrl,
+            dataDirectory,
+            listenAddress: DefaultSetting::ListenAddress.getText().to_owned(),
+            allowedOrigins: vec![DefaultSetting::FrontendOrigin.getText().to_owned()],
+            migrationsDirectory: PathBuf::from(DefaultSetting::MigrationsDirectory.getText()),
+            accessKey,
+        }
+    }
+
+    /// Reads the environment; the access key is the one the Python API made.
+    pub fn loadFromEnvironment() -> Result<Self, String> {
+        let databaseUrl = readVariable(EnvironmentName::DatabaseUrl)
+            .ok_or_else(|| format!("{} is not set", EnvironmentName::DatabaseUrl.getText()))?;
+        let dataDirectory = PathBuf::from(readVariable(EnvironmentName::DataDirectory)
+            .unwrap_or_else(|| DefaultSetting::DataDirectory.getText().to_owned()));
+        let accessKey = readAccessKey(&dataDirectory)?;
+        let mut config = Self::new(databaseUrl, dataDirectory, accessKey);
+        config.applyOptionalVariables();
+        Ok(config)
+    }
+
+    fn applyOptionalVariables(&mut self) {
+        if let Some(address) = readVariable(EnvironmentName::ListenAddress) {
+            self.listenAddress = address;
+        }
+        if let Some(origins) = readVariable(EnvironmentName::FrontendOrigins) {
+            self.replaceAllowedOrigins(origins.split(',').map(str::trim).map(str::to_owned).collect());
+        }
+        if let Some(directory) = readVariable(EnvironmentName::MigrationsDirectory) {
+            self.migrationsDirectory = PathBuf::from(directory);
+        }
+    }
+
+    pub fn replaceAllowedOrigins(&mut self, origins: Vec<String>) {
+        self.allowedOrigins = origins.into_iter().filter(|origin| !origin.is_empty()).collect();
+    }
+
+    pub fn getDatabaseUrl(&self) -> &str {
+        &self.databaseUrl
+    }
+
+    pub fn getDataDirectory(&self) -> &Path {
+        &self.dataDirectory
+    }
+
+    pub fn getListenAddress(&self) -> &str {
+        &self.listenAddress
+    }
+
+    pub fn getAllowedOrigins(&self) -> &[String] {
+        &self.allowedOrigins
+    }
+
+    pub fn getMigrationsDirectory(&self) -> &Path {
+        &self.migrationsDirectory
+    }
+
+    pub fn getAccessKey(&self) -> &str {
+        &self.accessKey
+    }
+
+    pub fn isAllowedOrigin(&self, origin: &str) -> bool {
+        self.allowedOrigins.iter().any(|allowed| allowed == origin)
+    }
+}
+
+fn readVariable(name: EnvironmentName) -> Option<String> {
+    std::env::var(name.getText()).ok().filter(|value| !value.trim().is_empty())
+}
+
+fn readAccessKey(dataDirectory: &Path) -> Result<String, String> {
+    let keyPath = dataDirectory.join(DefaultSetting::AccessKeyFile.getText());
+    let contents = std::fs::read_to_string(&keyPath)
+        .map_err(|_| format!("{} is missing; start the Python API once to create it", keyPath.display()))?;
+    Ok(contents.trim().to_owned())
+}

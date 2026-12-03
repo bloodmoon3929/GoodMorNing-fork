@@ -37,7 +37,7 @@
 
 조회 결과가 없으면 **바코드 번호로 웹 검색**에서 상품을 찾아 이름과 지원 사이트의 상품 링크를 연결합니다. 반다이 공식 가샤폰 페이지도 직접 연결할 수 있습니다. 스티커가 완성되면 같은 계정에서 다음 스캔에 재사용합니다. 사진만 있으면 이름을 비우고 **사진으로 후보 찾기**를 누르면 저장된 상품 사진과 비교합니다. 포장이나 태그가 있으면 **포장 글자 읽기**로 한국어·일본어·영어 검색어를 채울 수 있습니다. 판독은 브라우저에서 실행합니다. 브라우저는 판독에 필요한 라이브러리와 모델 파일을 내려받습니다. [가샤폰 공식 상품 검색](https://gashapon.jp/products/result.php)
 
-로컬 서버 모드의 실시간 바코드 조회는 Windows PC에서 실행됩니다. Windows PC에 최신 `main`을 반영하고 진행 중인 작업을 마친 뒤 `scripts/setup-search.ps1`로 검색 워커와 게이트웨이 이미지를 다시 빌드합니다. API와 격리 검색을 재시작한 뒤 굿즈 연결 화면에서 기본 목록 `4580416905367` 및 UPCitemdb 예제 `4002293401102`의 결과를 확인할 수 있습니다.
+로컬 서버 모드의 실시간 바코드 조회는 Windows PC에서 실행됩니다. Windows PC에 최신 `main`을 반영하고 진행 중인 작업을 마친 뒤 `backend/scripts/setup-search.ps1`로 검색 워커와 게이트웨이 이미지를 다시 빌드합니다. API와 격리 검색을 재시작한 뒤 굿즈 연결 화면에서 기본 목록 `4580416905367` 및 UPCitemdb 예제 `4002293401102`의 결과를 확인할 수 있습니다.
 
 ## 굿즈 검색 연결과 현재 제한
 
@@ -54,7 +54,7 @@
 | 쿠팡 | 파트너스 API HMAC 상품 검색 어댑터 구현. **현재 키 미설정으로 실제 API 연결 전**입니다. 쿠팡 웹 차단을 우회하는 크롤러는 실행하지 않습니다. |
 | 포켓몬스토어·대원샵 | 초기 저장소의 선택자·수집 구조를 참고한 **Scrapy + Playwright** 검색. 요청 전 robots.txt 확인, 차단 시 중단, 사이트당 동시 1개·3초 간격. 2026-11-26 robots.txt 접근 허용 확인. 실제 상품 검색·선택자 동작은 기능 테스트하지 않았습니다. |
 
-쿠팡 키는 **`data/search.local.json`**의 `COUPANG_ACCESS_KEY`, `COUPANG_SECRET_KEY`에만 입력합니다. 이 파일은 Git·Pages에서 제외됩니다. 수정 후 `scripts/start-search.ps1`을 실행하면 필요한 항목만 격리 설정으로 동기화합니다. 이미지·격리 설정이 같으면 재시작하지 않습니다. 쿠팡만 쓰려면 `official_shops`를 `false`로 설정하세요. 새 키를 넣기 전까지는 화면에 ‘API 연결 대기’를 표시하며 가짜 상품으로 대체하지 않습니다. 쿠팡 API의 현재 권한·응답 호환성은 유효한 키로 별도 확인이 필요합니다.
+쿠팡 키는 **`data/search.local.json`**의 `COUPANG_ACCESS_KEY`, `COUPANG_SECRET_KEY`에만 입력합니다. 이 파일은 Git·Pages에서 제외됩니다. 수정 후 `backend/scripts/start-search.ps1`을 실행하면 필요한 항목만 격리 설정으로 동기화합니다. 이미지·격리 설정이 같으면 재시작하지 않습니다. 쿠팡만 쓰려면 `official_shops`를 `false`로 설정하세요. 새 키를 넣기 전까지는 화면에 ‘API 연결 대기’를 표시하며 가짜 상품으로 대체하지 않습니다. 쿠팡 API의 현재 권한·응답 호환성은 유효한 키로 별도 확인이 필요합니다.
 
 추천이 없을 때 표시하는 안내(3문장):
 
@@ -62,11 +62,11 @@
 
 검색 오류·판매처 차단·미설정 상태는 촬영 안내와 따로 표시합니다. 검색 결과는 사용자별로 저장하고 24시간 뒤 새 검색/서버 시작 시 정리합니다. 검색 사진과 그 임베딩은 검색 중 메모리에서만 사용하며, 확정한 상품 정보는 스티커와 함께 유지합니다. 공개 상품 임베딩은 모델 버전별로 로컬 캐시하고 판매처 검색 결과는 15분간 재사용합니다. 실제 검색·추천 정확도·모바일 선택 흐름은 사용자 확인 대상입니다.
 
-검색 격리는 PostgreSQL 보안 설정 이후 설치합니다. Docker Desktop이 켜져 있어야 하고 기존 모델은 읽기 전용으로 재사용합니다. `scripts/stop.ps1 -SearchOnly`는 GPU API·터널·DB를 유지하고 검색만 종료합니다. 코드 수정 후 `scripts/setup-search.ps1`로 다시 빌드하고 `scripts/start-search.ps1`로 반영합니다. [격리 구조 및 한계](docs/SECURITY.md#검색크롤러-컨테이너-격리-2차)
+검색 격리는 PostgreSQL 보안 설정 이후 설치합니다. Docker Desktop이 켜져 있어야 하고 기존 모델은 읽기 전용으로 재사용합니다. `backend/scripts/stop.ps1 -SearchOnly`는 GPU API·터널·DB를 유지하고 검색만 종료합니다. 코드 수정 후 `backend/scripts/setup-search.ps1`로 다시 빌드하고 `backend/scripts/start-search.ps1`로 반영합니다. [격리 구조 및 한계](docs/SECURITY.md#검색크롤러-컨테이너-격리-2차)
 
 ## 다이어리와 스티커 기능
 
-상품 데이터는 PC의 PostgreSQL(Docker)에 지속적으로 저장합니다. 판매처별 상품 후보·가격 관측 기록·수집 작업·상품 이미지·모델 버전별 임베딩과 개인 에셋 연결을 분리했습니다. 수집 실패 시 과거 상품도 다시 비교하며, 화면에는 수집 날짜를 표시합니다. 기존 에셋·다이어리 데이터는 유지합니다. [현재 DB 구조](docs/database.md), 실행 스키마는 `server/schema.sql`·`server/goods/catalog.sql`을 참고하세요.
+상품 데이터는 PC의 PostgreSQL(Docker)에 지속적으로 저장합니다. 판매처별 상품 후보·가격 관측 기록·수집 작업·상품 이미지·모델 버전별 임베딩과 개인 에셋 연결을 분리했습니다. 수집 실패 시 과거 상품도 다시 비교하며, 화면에는 수집 날짜를 표시합니다. 기존 에셋·다이어리 데이터는 유지합니다. [현재 DB 구조](docs/database.md), 실행 스키마는 `db/legacy/schema.sql`·`db/legacy/catalog.sql`을 참고하세요.
 
 - **편집 → 개체 선택 → 모서리 드래그**로 사진·스티커 크기를 조절합니다. 위 툴바의 **회전**을 누르면 툴바가 **적용 / 취소**로 바뀌고 네 모서리가 회전 핸들로 전환됩니다. 회전 커서가 표시된 모서리를 드래그하면 개체 중심을 기준으로 자유롭게 돌아가며, **적용**하면 각도를 유지합니다. **취소**, Escape 또는 다른 개체 선택 시 회전 전 각도로 돌아갑니다. 회전 모드에서 모서리에 초점을 두고 방향키로도 조절할 수 있습니다.
 - 폴라로이드 툴바의 **앞으로 / 뒤로**는 사진끼리 한 단계씩 순서를 바꿉니다. 끝에 도달한 방향은 비활성화되며, 완전히 가려진 사진은 사진 선택 목록에서 고를 수 있습니다. 사진의 순서는 게시할 때 저장되고 편집 취소 시 되돌아갑니다. **스티커는 모든 폴라로이드보다 위에 유지**되며, 사진 순서 변경은 스티커 레이어에 영향을 주지 않습니다.
@@ -98,18 +98,18 @@
 
 GitHub 저장소 Settings → Pages → Source를 GitHub Actions로 설정합니다. `.github/workflows/pages.yml`은 저장소 변수 `APP_API_URL`의 공개 HTTPS API에 연결하는 빌드를 배포합니다. 기존 구성은 `GPU_API_URL`에서도 읽습니다. 브라우저별 시연을 배포하려면 `PAGES_DEMO=true`를 지정합니다. PostgreSQL과 파일은 실행 호스트에서 영속 저장하고 API 자격 증명은 호스트에 둡니다. 같은 산출물을 시연할 때는 빌드한 파일을 해당 경로에서 정적으로 서빙합니다.
 
-Windows에서는 PostgreSQL/pgvector와 격리 상품 검색 작업을 Docker에서 실행합니다. FastAPI와 SAM 2.1·YOLO 추론은 Windows Python 프로세스에서 실행하며, DirectML을 사용할 수 없는 실행 환경에서는 CPU로 추론합니다. APP_API_URL은 준비된 공유 서버에 연결하는 설정입니다. 공유 운영 시에는 API를 지속 실행할 호스트, 영속 PostgreSQL과 사진 저장 볼륨, HTTPS와 소셜 로그인 콜백 구성이 필요합니다. 운영 DB에 새 방명록·방문 이력을 쓰기 전에 관리 환경에서 scripts/harden_database.py로 추가 테이블과 권한을 적용합니다. 기존 DB 백업과 사진 저장소는 호스트 이관 절차에서 별도로 다룹니다.
+Windows에서는 PostgreSQL/pgvector와 격리 상품 검색 작업을 Docker에서 실행합니다. FastAPI와 SAM 2.1·YOLO 추론은 Windows Python 프로세스에서 실행하며, DirectML을 사용할 수 없는 실행 환경에서는 CPU로 추론합니다. APP_API_URL은 준비된 공유 서버에 연결하는 설정입니다. 공유 운영 시에는 API를 지속 실행할 호스트, 영속 PostgreSQL과 사진 저장 볼륨, HTTPS와 소셜 로그인 콜백 구성이 필요합니다. 운영 DB에 새 방명록·방문 이력을 쓰기 전에 관리 환경에서 backend/scripts/harden_database.py로 추가 테이블과 권한을 적용합니다. 기존 DB 백업과 사진 저장소는 호스트 이관 절차에서 별도로 다룹니다.
 
 Linux API 이미지와 PostgreSQL 초기화 절차는 [공용 API 실행 안내](containers/api/README.md)를 참고합니다.
 
 ```bash
-python3 scripts/bundle_flutter_samples.py
+python3 backend/scripts/bundle_flutter_samples.py
 cd app
 flutter pub get
 flutter build web --release --no-web-resources-cdn --dart-define=GOODMORNING_DEMO=true --base-href /GoodMorNing/
 cd ..
-python3 scripts/finalize_web.py --demo
-python3 scripts/check_secrets.py --artifact app/build/web
+python3 backend/scripts/finalize_web.py --demo
+python3 backend/scripts/check_secrets.py --artifact frontend/build/web
 ```
 
 ## 스티커 처리 흐름
@@ -131,11 +131,11 @@ flowchart LR
 
 1. 사진과 선택 영역 → 2. SAM 2.1 누끼 → 3. 누끼 안의 YOLO 깊이(가까울수록 붉은색) → 4. 칼선의 둥근 테두리 + 깊이 부조 높이 → 5. 유광 스티커. 서버는 단계가 끝날 때마다 `process/1_photo.jpg`~`5_sticker.jpg`를 저장하고, 마지막에 한 장으로 합친 `process.jpg`를 만듭니다. 단계별 소요 시간은 `sticker.json`의 `process.seconds`에 남습니다. 위 그림은 초기 포치타 예제 사진을 CPU로 처리한 결과입니다(누끼 1.5초, 깊이 0.16초, 높이 0.17초, 스티커 0.06초).
 
-깊이는 사진 한 장에서 추정한 값(미터, 가까울수록 작음)입니다. 누끼 안에서 2~98% 범위를 0~1로 바꿔, 굿즈 긴 변의 5%까지 볼록하게 올립니다. 이 비율은 goodmorning-3d의 SAM 3D 샘플 스티커와 같습니다. 깊이 모델이 없으면 이전처럼 윤곽에서 떨어진 거리로 높이를 만들고, `sticker.json`의 `depth`에 `silhouette-distance`로 기록합니다. 모델은 `scripts/setup_models.py`가 Ultralytics 공개 릴리스(v8.4.0)에서 SHA-256을 확인해 받습니다.
+깊이는 사진 한 장에서 추정한 값(미터, 가까울수록 작음)입니다. 누끼 안에서 2~98% 범위를 0~1로 바꿔, 굿즈 긴 변의 5%까지 볼록하게 올립니다. 이 비율은 goodmorning-3d의 SAM 3D 샘플 스티커와 같습니다. 깊이 모델이 없으면 이전처럼 윤곽에서 떨어진 거리로 높이를 만들고, `sticker.json`의 `depth`에 `silhouette-distance`로 기록합니다. 모델은 `backend/scripts/setup_models.py`가 Ultralytics 공개 릴리스(v8.4.0)에서 SHA-256을 확인해 받습니다.
 
 **현재 형상 생성은 YOLO 깊이 기반 2.5D 메시입니다.** [기여자 PR #2](https://github.com/niraaah/GoodMorNing/pull/2)의 단일 사진 처리 변경을 반영했습니다. 원본 RGB 사진으로 YOLO26n-depth가 깊이를 추정하고 SAM2 누끼 안의 값을 볼록 높이로 사용합니다. 사진에서 깊이를 추론하는 주체는 YOLO이며, 일반적인 다중 시점 COLMAP/3D Gaussian Splatting 학습이나 SAM 3D 추론은 새 생성 경로에 없습니다. 보이지 않는 뒷면까지 복원하는 방식도 아닙니다.
 
-PR에도 남아 있는 `server/gaussian.py`는 **이미 계산된 색·높이의 Gaussian 필터 후처리와 PLY/SPLAT 보조 내보내기**입니다. 이 필터는 최종 GLB 표면에도 반영되지만 사진으로부터 깊이나 형상을 학습하는 단계는 아닙니다. 다이어리는 GLB 메시와 유광 재질을 표시합니다. 원본 저장소의 기본 스티커 3개는 미리 생성된 별도 샘플입니다.
+PR에도 남아 있는 `backend/server/gaussian.py`는 **이미 계산된 색·높이의 Gaussian 필터 후처리와 PLY/SPLAT 보조 내보내기**입니다. 이 필터는 최종 GLB 표면에도 반영되지만 사진으로부터 깊이나 형상을 학습하는 단계는 아닙니다. 다이어리는 GLB 메시와 유광 재질을 표시합니다. 원본 저장소의 기본 스티커 3개는 미리 생성된 별도 샘플입니다.
 
 API/기존 DB 호환용 식별자 `sam2-gaussian`은 유지합니다. 이 옛 이름이 현재 깊이 모델을 뜻하지는 않습니다. 실제 생성 방식은 `sticker.json`의 `depth`로 확인하며, 새 생성물의 `reconstruction`은 `yolo-depth-relief` 또는 모델 미설치 시 `silhouette-relief`로 기록합니다. 이전 생성물의 옛 `reconstruction` 문구는 소급 변경하지 않습니다.
 
@@ -145,70 +145,21 @@ API/기존 DB 호환용 식별자 `sam2-gaussian`은 유지합니다. 이 옛 �
 
 ```text
 GoodMorNing/
-├─ .github/workflows/pages.yml  main push → Flutter 빌드 → Pages 배포
-├─ app/                         Flutter Web 앱
-│  ├─ lib/
-│  │  ├─ main.dart             홈·에셋함·다이어리·사진 선택 화면
-│  │  ├─ api.dart              API 요청과 업로드
-│  │  ├─ asset_actions.dart    이름 입력 삭제 확인·휴지통·복구
-│  │  ├─ goods_match_dialog.dart 사진 검색·굿즈 후보 선택·재촬영 안내
-│  │  ├─ studio/              금고·다이어리·탭 화면, ViewModel 및 노트북 Repository
-│  │  ├─ collectors/          공개 다이어리·친구 요청·대화 화면과 API Repository
-│  │  ├─ photo_selection.dart 사진 영역 선택 전용 터치 처리
-│  │  └─ studio_dialog.dart   모달 아래 HTML 화면의 터치 차단
-│  ├─ assets/wordmark.png      원본 프로토타입 워드마크
-│  ├─ web/                    웹 진입점·아이콘·manifest
-│  │  ├─ admin/               주소로만 여는 DB 조회 화면 (/admin)
-│  │  └─ nearby/              레이더에서 여는 MapLibre 지도
-│  ├─ test/                   API 응답 처리 테스트
-│  └─ pubspec.yaml
-├─ server/
-│  ├─ app.py                  FastAPI, 작업 큐, 파일 제공
-│  ├─ nearby.py               동의한 계정의 근처 감지와 메모리 TTL
-│  ├─ collectors.py           공개 장, 친구 요청, 1:1 굿즈 질문
-│  ├─ db.py                   제한된 PostgreSQL 연결 풀·트랜잭션별 소유자 전달
-│  ├─ db_security.py          오프라인 역할/권한 설정·12개 테이블 FORCE RLS
-│  ├─ diary_schema.sql        사용자·소유권 연결·다이어리·페이지·배치 구조
-│  ├─ diary_store.py          기존 JSON과 페이지·배치의 원자적 저장
-│  ├─ schema.sql              앱 표(에셋·작업·다이어리·페이지·휴지통·검색) 명세
-│  ├─ admin.py                /admin DB 조회와 외부 브라우저 승인 API
-│  ├─ gpu.py                  GPU 선택·SAM 2 encoder/decoder 추론
-│  ├─ stickers.py             누끼 → 깊이 → 볼록 스티커 생성
-│  ├─ depth.py                YOLO26n-depth ONNX 깊이 추정
-│  ├─ process.py              단계별 과정 사진 기록
-│  ├─ gaussian.py             계산된 표면의 필터 후처리·PLY/SPLAT 내보내기
-│  ├─ access.py               외부 접속 키·세션 쿠키
-│  ├─ notebook.py             원본 다이어리 페이지·첨부 파일의 소유자별 저장
-│  ├─ goods/                  상품 검색 API·쿠팡 서명·Scrapy/Playwright·EmbeddingGemma 2
-│  ├─ requirements-search.txt  이전 네이티브 검색 환경의 의존성 기록
-│  ├─ asset_trash.py          이름 확인 삭제·소유자별 휴지통·복구
-│  ├─ reference/diary_bridge.js  원본 편집기 ↔ GPU 에셋·페이지 저장 연결
-│  ├─ reference/diary_motion.js  고정 다이어리의 자이로 반사·수동 대체 모드
-│  ├─ reference/diary_photos.js   폴라로이드 메모 입력·사진과 스티커 레이어
-│  ├─ reference/diary_photos.css  폴라로이드 겹침 순서·꽃내음 글꼴 스타일
-│  ├─ reference/fonts/           나눔손글씨 꽃내음 원본·라이선스
-│  ├─ vendor/sticker_geometry.py  원본 스티커 함수 재사용
-│  ├─ scene/                  Three.js 입체 다이어리와 로컬 라이브러리
-│  ├─ test_app.py             생성·저장·입력·접근 제어 테스트
-│  └─ requirements-windows-lock.txt
-├─ containers/search/         이미지·Compose·방화벽·게이트웨이·Chromium 보안 프로필
-├─ scripts/
-│  ├─ setup.ps1               새 PC에서 환경 구성
-│  ├─ setup-postgres.ps1       Docker로 PostgreSQL 17 + pgvector 준비
-│  ├─ migrate_postgres.py      예전 SQLite 데이터를 PostgreSQL로 이행
-│  ├─ setup_models.py         고정 버전 SAM 2 ONNX 모델 다운로드
-│  ├─ setup-search.ps1         검색 환경·모델·Chromium 설치
-│  ├─ start-search.ps1         격리된 상품 검색 서버 시작
-│  ├─ search_sandbox.py        이미지 빌드·설정 동기화·네트워크 연결·시작/종료
-│  ├─ verify_search_sandbox.py  파일·통신·Chromium 격리 검증
-│  ├─ build.ps1               Flutter 웹 빌드
-│  ├─ finalize_web.py         배포별 JS 주소 분리·이전 실행 파일 캐시 방지
-│  ├─ write_connection.py      공개 GPU 주소를 웹 런타임 설정에 기록
-│  ├─ publish_connection.ps1   터널 주소 변경 → Pages 자동 재배포
-│  ├─ start.ps1               앱/API 백그라운드 실행
-│  ├─ tunnel.ps1              외부 접속 링크 생성
-│  ├─ stop.ps1                이 프로젝트의 서버·터널 종료
-│  ├─ browser_check.py        수동 실행 가능한 브라우저 확인 도구
+├─ frontend/                   Flutter Web 앱 (GitHub Pages)
+│  ├─ lib/                     화면(studio·collectors), ViewModel, Repository, API 호출
+│  ├─ assets/                  이모지·샘플·금고 3D 렌더(safe/)·글꼴(Pretendard, 나눔손글씨 꽃내음)
+│  ├─ web/                     웹 진입점, /admin·/db 조회 화면, 소셜 로그인 콜백
+│  └─ test/
+├─ backend/
+│  ├─ api/                     Rust API (axum + PostgreSQL) — 전환 중, docs/backend-rust-design.md
+│  │  └─ src/                  controller(View) → service(ViewModel) → repository, model, constant
+│  ├─ server/                  Python: 현재 운영 API + AI 처리(SAM 2.1·YOLO 깊이·GLB)·상품 검색
+│  └─ scripts/                 Windows 운영(control.ps1 등)·빌드·DB 보안 적용·검증 도구
+├─ db/
+│  ├─ migrations/              Rust API용 새 스키마
+│  └─ legacy/                  현재 Python API 스키마
+├─ containers/                 검색 격리 컨테이너, Linux API 이미지
+├─ GoodMorning-Server.cmd      서버 관리 메뉴 (더블클릭)
 ├─ data/                      로컬 전용, Git 제외
 │  ├─ postgres.key            유지보수 관리자 비밀번호 (실행 서버에서 사용하지 않음)
 │  ├─ postgres-*.key          API·검색·조회 전용 DB 비밀번호
@@ -284,13 +235,10 @@ cd GoodMorNing
 
 ## PostgreSQL (Docker)
 
-DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/pgvector:0.8.7-pg17`)에서 실행합니다. API·검색·조회는 각각 별도 최소 권한 계정과 `data/postgres-*.key`를 사용하며, 관리자 `data/postgres.key`는 유지보수에만 사용합니다. 포트는 `127.0.0.1:55432`로 PC 안에서만 열립니다. 자료는 Docker 볼륨 `goodmorning-pgdata`, 사진·스티커·첨부·상품 이미지는 `data/`에 저장합니다. 기존 설치는 서버를 멈춘 뒤 `python scripts/harden_database.py`로 백업·복원 검증과 권한/RLS 변경을 적용합니다. [보안 구성](docs/SECURITY.md)
+DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/pgvector:0.8.7-pg17`)에서 실행합니다. API·검색·조회는 각각 별도 최소 권한 계정과 `data/postgres-*.key`를 사용하며, 관리자 `data/postgres.key`는 유지보수에만 사용합니다. 포트는 `127.0.0.1:55432`로 PC 안에서만 열립니다. 자료는 Docker 볼륨 `goodmorning-pgdata`, 사진·스티커·첨부·상품 이미지는 `data/`에 저장합니다. 기존 설치는 서버를 멈춘 뒤 `python backend/scripts/harden_database.py`로 백업·복원 검증과 권한/RLS 변경을 적용합니다. [보안 구성](docs/SECURITY.md)
 
 ```powershell
 .\scripts\setup-postgres.ps1                     # 처음 한 번: 컨테이너·표 생성 (setup.ps1에 포함)
-.\scripts\stop.ps1                               # 예전 SQLite 데이터가 있으면 서버를 멈추고
-.\.venv\Scripts\python.exe scripts\migrate_postgres.py          # 이행 연습 (아무것도 쓰지 않음)
-.\.venv\Scripts\python.exe scripts\migrate_postgres.py --apply  # 실제 이행
 .\scripts\start.ps1                              # 컨테이너가 꺼져 있으면 함께 켭니다
 ```
 
@@ -301,16 +249,16 @@ DB는 이 PC의 Docker 컨테이너 `goodmorning-postgres`(이미지 `pgvector/p
 - **상품 등록·수정·삭제**. [로컬 상품 관리 화면](http://127.0.0.1:8787/admin/products.html)에서 소셜 로그인합니다. 최초 한 번 등록 코드를 받아 Windows 로컬 `/admin/`의 **상품 관리자 등록**에서 승인한 뒤에는, 해당 계정으로 로그인하면 매번 PC 승인 없이 이용할 수 있습니다. 일반 회원·방문자는 사용할 수 없습니다. 서버와 DB는 PC에서 계속 실행되어야 합니다.
 - 관리자 계정 목록은 무시되는 `data/catalog-admins.local.json`에만 저장합니다. 로컬 화면의 **상품 관리자 권한 모두 회수**로 차단할 수 있습니다. 상품 관리 세션은 기존 소셜 로그인 만료·로그아웃·탈퇴 정책을 따릅니다. 별도 공용 비밀번호나 로그인 비밀키를 Pages에 넣지 않습니다.
 - 상품명·브랜드/제조사·설명·바코드·상품 링크·확인 상태를 관리합니다. 바코드 체크섬과 중복, URL 허용목록, 수정 버전을 서버에서 검증합니다. 확인 완료 상품은 로컬 서버의 앱 바코드 조회와 상품 목록에 반영됩니다. 링크가 없으면 네이버 쇼핑 검색으로 연결합니다. 상품명 입력 확인 후 삭제하면 새 바코드 조회·공개 목록에서 제외하고 기존 연결 기록은 보존합니다. 삭제된 상품을 포함해 검색하면 복원할 수 있습니다.
-- 기존 DB에 처음 적용할 때 API·검색 서버를 멈춘 뒤 `.venv/Scripts/python.exe scripts/setup_catalog_admin.py`를 실행합니다. 백업을 실제 임시 DB에 복원 검증한 뒤 기존 행을 보존하며 상품 전용 DB 역할을 설치합니다. 관리자 DB 비밀번호를 웹 요청에서 사용하는 대체 경로는 없습니다. API와 로컬 웹 빌드도 함께 갱신합니다.
+- 기존 DB에 처음 적용할 때 API·검색 서버를 멈춘 뒤 `.venv/Scripts/python.exe backend/scripts/setup_catalog_admin.py`를 실행합니다. 백업을 실제 임시 DB에 복원 검증한 뒤 기존 행을 보존하며 상품 전용 DB 역할을 설치합니다. 관리자 DB 비밀번호를 웹 요청에서 사용하는 대체 경로는 없습니다. API와 로컬 웹 빌드도 함께 갱신합니다.
 - **Windows PC에서 열기**. 서버 PC에서 `http://127.0.0.1:8787/admin/`으로 접속합니다.
 
 ## 민감정보 보호
 
 실제 API 키와 접속 키는 Git에서 제외된 `data/` 또는 프로세스 환경변수에만 보관합니다. 설정 예제의 키 값은 비워 두며, `.env`, 로컬 설정·DB·개인 키 파일도 제외합니다. 프론트엔드 및 GitHub Actions 변수에는 공개 가능한 서버 주소만 넣습니다.
 
-`scripts/setup.ps1`은 저장소 전용 커밋 검사도 설치합니다. 기존 환경에서는 `scripts/setup-security.ps1`을 한 번 실행하세요. 커밋 전에 실제 로컬 키와 전체 스테이징 파일을 대조하고 Gitleaks로 변경 내용을 검사합니다. 검사 실패나 도구 누락 시 커밋을 중단합니다. Pages 배포는 전체 Git 기록 및 고정된 원본 소스의 Gitleaks 검사와 배포 파일 검사를 통과해야 진행됩니다. CI는 PC의 비공개 키를 받지 않으므로 로컬 키 대조 검사를 함께 유지해야 합니다.
+`backend/scripts/setup.ps1`은 저장소 전용 커밋 검사도 설치합니다. 기존 환경에서는 `backend/scripts/setup-security.ps1`을 한 번 실행하세요. 커밋 전에 실제 로컬 키와 전체 스테이징 파일을 대조하고 Gitleaks로 변경 내용을 검사합니다. 검사 실패나 도구 누락 시 커밋을 중단합니다. Pages 배포는 전체 Git 기록 및 고정된 원본 소스의 Gitleaks 검사와 배포 파일 검사를 통과해야 진행됩니다. CI는 PC의 비공개 키를 받지 않으므로 로컬 키 대조 검사를 함께 유지해야 합니다.
 
-수동 점검: `python scripts/check_secrets.py --history`, `python scripts/check_secrets.py --artifact app/build/web`. 검사 결과에는 파일 경로와 탐지 규칙만 출력합니다. 실제 키가 이미 유출된 경우 파일 삭제만으로 기록이 지워지지 않으므로 해당 키를 폐기·재발급해야 합니다.
+수동 점검: `python backend/scripts/check_secrets.py --history`, `python backend/scripts/check_secrets.py --artifact frontend/build/web`. 검사 결과에는 파일 경로와 탐지 규칙만 출력합니다. 실제 키가 이미 유출된 경우 파일 삭제만으로 기록이 지워지지 않으므로 해당 키를 폐기·재발급해야 합니다.
 
 ## 주요 API
 
@@ -373,14 +321,12 @@ cd app
 기존 설치의 계정 스키마 갱신:
 
 ```powershell
-.\scripts\stop.ps1 -ServerOnly
-.\.venv\Scripts\python.exe scripts\migrate_accounts.py
-.\scripts\start.ps1
+.\GoodMorning-Server.cmd update   # 백업·복원 검증 후 스키마 적용(harden_database.py)
 ```
 
 진행 중인 작업이 없어야 하며, 백업을 임시 DB에 실제 복원하고 기존 열의 값 보존을 검사한 뒤 추가 스키마와 제한 권한을 적용합니다. 런타임은 관리자 DB 권한을 사용하지 않습니다. 새 설치는 기존 setup-postgres 절차에 포함됩니다.
 
-관련 파일: `app/lib/account_page.dart`(프로필·설정·법적 안내), `server/accounts.py`(프로필·탈퇴·재시도), `server/account_policy.py`(문서 버전), `server/auth_schema.sql`(프로필·동의·삭제 상태), `scripts/migrate_accounts.py`(안전 이관), `server/test_accounts.py`(합성 계정 검증). 공개 Git에는 키·DB·사진·백업을 포함하지 않습니다.
+관련 파일: `frontend/lib/account_page.dart`(프로필·설정·법적 안내), `backend/server/accounts.py`(프로필·탈퇴·재시도), `backend/server/account_policy.py`(문서 버전), `db/legacy/auth_schema.sql`(프로필·동의·삭제 상태), `backend/server/test_accounts.py`(합성 계정 검증). 공개 Git에는 키·DB·사진·백업을 포함하지 않습니다.
 
 관리 DB 백업은 생성 후 7일 기준으로 정리하며 PC가 꺼졌다면 다음 시작에 정리합니다. `data/privacy-erasure/`는 복원 시 재접속 방지·삭제 재시도용 최소 기록으로 최대 31일 유지하며, 삭제 실패가 남아 있으면 완료까지 보관합니다. 복구 작업에서 이 폴더를 과거 DB와 함께 되돌리거나 지우지 마세요. 수동/OS 백업과 이전 SQLite 원본은 별도 파기 점검 대상입니다. 방문자 토큰은 30일 유효하며 이전 형식은 2026-12-27 UTC에 종료됩니다.
 

@@ -29,7 +29,7 @@ AI가 악성 지시를 알아서 거부하는 데 의존하지 않습니다. 모
 
 실행 역할은 `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`로 설정하고 상위 역할 멤버십을 제거합니다. 각 역할의 비밀번호는 서로 다른 `data/postgres-api.key`, `postgres-search.key`, `postgres-reader.key`에 저장합니다. 기존 관리자 비밀번호는 `data/postgres.key`에 유지합니다. 모두 Git/배포 대상에서 제외합니다.
 
-`server/db.py`의 실행 연결은 `GOODMORNING_API_DATABASE_URL`·`GOODMORNING_SEARCH_DATABASE_URL`·`GOODMORNING_READER_DATABASE_URL` 또는 각 역할의 로컬 키만 사용합니다. 관리자 환경변수로 자동 대체하지 않습니다. 역할 이름·고권한 플래그·객체 소유 여부를 검사해 잘못된 연결은 거부합니다. 관리자 연결은 `GOODMORNING_ADMIN_DATABASE_URL`을 사용하고, 기존 `GOODMORNING_DATABASE_URL`은 유지보수용 호환 입력으로만 남깁니다.
+`backend/server/db.py`의 실행 연결은 `GOODMORNING_API_DATABASE_URL`·`GOODMORNING_SEARCH_DATABASE_URL`·`GOODMORNING_READER_DATABASE_URL` 또는 각 역할의 로컬 키만 사용합니다. 관리자 환경변수로 자동 대체하지 않습니다. 역할 이름·고권한 플래그·객체 소유 여부를 검사해 잘못된 연결은 거부합니다. 관리자 연결은 `GOODMORNING_ADMIN_DATABASE_URL`을 사용하고, 기존 `GOODMORNING_DATABASE_URL`은 유지보수용 호환 입력으로만 남깁니다.
 
 서버 시작 시 스키마를 만들거나 권한을 다시 부여하지 않습니다. 오프라인 설치가 적용되었는지만 확인합니다. 재시작 때문에 중단된 작업 상태 정리에는 입력값과 동적 SQL이 없는 `gm_recover_jobs()` 함수를 사용합니다. API 역할만 실행할 수 있고, 작업 실패 처리·오래된 검색 결과 정리 외 작업이나 결과 반환을 하지 않습니다.
 
@@ -61,12 +61,12 @@ AI가 악성 지시를 알아서 거부하는 데 의존하지 않습니다. 모
 ## 적용·검증 절차
 
 1. 이미지·검색 작업이 없는지 확인하고 두 API 서버를 멈춥니다. 터널은 유지할 수 있습니다.
-2. `python scripts/harden_database.py`가 DB 백업을 만들고 임시 DB에 실제 복원한 뒤 원본과 행 내용 지문을 비교합니다.
+2. `python backend/scripts/harden_database.py`가 DB 백업을 만들고 임시 DB에 실제 복원한 뒤 원본과 행 내용 지문을 비교합니다.
 3. 한 트랜잭션으로 역할·권한·RLS를 적용하고, 기존 테이블 내용과 소유권 보존을 검사합니다. 임시 복원 DB는 확인 뒤 제거합니다. 백업은 로컬에 남습니다.
-4. `scripts/start.ps1`로 서버를 시작하고 역할 플래그·RLS·로컬/외부 엔드포인트를 확인합니다.
+4. `backend/scripts/start.ps1`로 서버를 시작하고 역할 플래그·RLS·로컬/외부 엔드포인트를 확인합니다.
 5. CI에서 격리 DB를 사용한 권한 거부·회원 간 접근 차단·세션 보안 검증과 웹 빌드/비밀 검사를 실행합니다. 테스트 역할도 고유한 임시 이름을 사용해 운영 역할 비밀번호를 바꾸지 않습니다.
 
-신규 설치는 `scripts/setup-postgres.ps1`에서 같은 보안 설정을 적용합니다. 기존 설치에 다시 적용할 때도 서버를 먼저 멈춰야 합니다. 실패 시 서비스를 관리자 계정으로 되돌려 우회하지 말고 백업과 진단을 먼저 확인합니다.
+신규 설치는 `backend/scripts/setup-postgres.ps1`에서 같은 보안 설정을 적용합니다. 기존 설치에 다시 적용할 때도 서버를 먼저 멈춰야 합니다. 실패 시 서비스를 관리자 계정으로 되돌려 우회하지 말고 백업과 진단을 먼저 확인합니다.
 
 ## 이번 적용 결과와 남은 범위
 
@@ -101,7 +101,7 @@ AI가 악성 지시를 알아서 거부하는 데 의존하지 않습니다. 모
 
 **운영:** `setup-search.ps1`로 기존 모델 재사용 및 이미지 빌드, `start-search.ps1`로 최소 설정 동기화와 시작을 수행합니다. 이전 네이티브 검색은 소유권 검증 후 종료합니다. 이미지 ID·Compose·seccomp 지문이 바뀌면 재생성합니다. `stop.ps1 -SearchOnly`는 검색만, `-ServerOnly`는 API와 검색을 종료합니다. 컨테이너는 unless-stopped 정책을 사용하며 Windows API·터널 시작은 기존 스크립트가 담당합니다. 중첩된 키/검색 설정도 비밀 스캐너가 검사합니다.
 
-**검증:** 기존 DB·인증 20개 및 신규 격리 경계 22개, 총 42개 통과. 운영 컨테이너의 UID/capability·읽기 전용 루트·관리자 파일 부재·크롤러 DB 거부·검색/크롤러 직접 인터넷 및 사설망 거부·인증된 내부 연결을 확인했습니다. 게이트웨이의 금지 도메인·localhost·메타데이터 주소 거부, 허용 공식몰 robots.txt의 인증 없는 HTTPS HEAD 200, Chromium 샌드박스의 빈 페이지 실행, 모델 로드와 기존 API 응답을 확인했습니다. 재검증은 `python scripts/verify_search_sandbox.py`. 실제 사진 추론·쇼핑 수집·UI는 사용자 확인 대상입니다.
+**검증:** 기존 DB·인증 20개 및 신규 격리 경계 22개, 총 42개 통과. 운영 컨테이너의 UID/capability·읽기 전용 루트·관리자 파일 부재·크롤러 DB 거부·검색/크롤러 직접 인터넷 및 사설망 거부·인증된 내부 연결을 확인했습니다. 게이트웨이의 금지 도메인·localhost·메타데이터 주소 거부, 허용 공식몰 robots.txt의 인증 없는 HTTPS HEAD 200, Chromium 샌드박스의 빈 페이지 실행, 모델 로드와 기존 API 응답을 확인했습니다. 재검증은 `python backend/scripts/verify_search_sandbox.py`. 실제 사진 추론·쇼핑 수집·UI는 사용자 확인 대상입니다.
 
 **한계:** Docker/호스트 관리자 및 커널 취약점은 이 격리의 신뢰 경계 밖입니다. 검색 프로세스가 장악되면 받은 사진의 메모리·제한된 상품 DB 권한·쇼핑 키가 악용되거나 허용 도메인을 통해 유출될 수 있습니다. 공개 썸네일 저장 폴더의 총량 디스크 쿼터/용량 경보와 GPU API 자체의 OS 격리는 후속 과제입니다. 간접 프롬프트 공격을 완전히 제거한 것으로 표현하지 않습니다. RLS·입력 검증·모델의 도구 실행 금지를 함께 유지합니다.
 

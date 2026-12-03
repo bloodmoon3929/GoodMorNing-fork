@@ -429,3 +429,53 @@ Pages에서 공개 HTTPS API를 지정하는 구성과 브라우저별 시연 �
 
 다이어리 화면 제목을 다이어리 이름으로 바꾸고, 넓은 화면의 방명록 패널과 `새 장` 정확 일치로 `scripts/test_pages_demo.py`를 갱신했습니다. 로컬에서 CI와 같은 `/GoodMorNing/` 시연 빌드로 5단계 모두 통과했습니다.
 
+## 2026-12-04 저장소 구조 정리와 Rust 백엔드 1단계
+
+**구조:**
+- 저장소를 `frontend/`(Flutter, 기존 app), `backend/`(server·scripts와 새 Rust api), `db/`(모든 SQL)로 나눴습니다.
+- `data/`·`.venv`·`logs/`는 저장소 루트에 그대로 두어 기존 서버 PC의 데이터 위치는 바뀌지 않습니다.
+- 다음 경로를 새 구조에 맞췄습니다.
+  - Python 경로 계산, uvicorn `--app-dir backend`
+  - PowerShell 스크립트, 서버 관리 메뉴
+  - GitHub Actions, Docker 이미지 구성(저장소 구조를 그대로 반영)
+  - 커밋 훅, 문서
+
+**삭제:**
+- 쓰지 않는 구 웹 프로토타입(`server/reference`), Three.js 3D 뷰어(`server/scene`와 `/scene` 경로)
+- 구 화면 기준 브라우저 점검 스크립트
+- 이미 적용된 일회성 이관 스크립트 3개(SQLite→PostgreSQL, 계정, 소셜 로그인)
+- 폴라로이드 손글씨 글꼴은 배포에 빠져 404가 나던 것을 앱 에셋으로 옮겨 함께 고쳤습니다. AI 과정 이미지도 같은 글꼴 경로를 씁니다.
+
+**설계:** `docs/backend-rust-design.md`에 다음을 정리했습니다.
+- Rust 전환 목표와 MVVM 계층(controller → service → repository, model, constant)
+- 팀 코딩 규칙: private 필드와 의미 있는 setter, 상수·enum, 15줄 미만, else 금지, 동사+명사 이름
+- 새 DB 구조, Python AI 워커 경계(작업 대기열 표), 단계별 전환 계획
+
+**새 DB(`db/migrations/0001_core.sql`):**
+- 사용자·세션
+- 스티커와 소유 분리(공유 가능)
+- AI 작업 대기열
+- 권별 다이어리·장·금고
+- 다이어리별 공개 범위(친구/레이더/훔쳐보기)·방명록·방문
+- 친구·대화
+- 레이더 접속 상태(UNLOGGED, 좌표 반올림, 만료)
+- 상품·바코드·링크·이력
+- 사진 검색
+- 샘플 사진
+
+**Rust 1단계(`backend/api`):**
+- 설정, 오류(`{"detail"}`), 방문자 토큰(Python과 같은 서명)과 회원 세션 확인
+- `/auth/guest`, `/auth/me`, `/api/health`
+- 다이어리 권·장·표지·금고 API를 기존 계약 그대로 구현
+- 규칙 검사 스크립트 `backend/scripts/check_rust_style.py`와 CI의 rust-api 작업을 추가했습니다.
+
+**검증:**
+- Rust 단위 테스트 13개(Python과 서명 일치, 장 주소, 페이지·금고 규칙)
+- 실제 PostgreSQL 통합 테스트 4개(방문자, 권·장·표지, 다른 사용자 차단과 입력 검사, 금고 폴라로이드)
+- 이동 후 기존 Python DB 테스트 178개와 JS 콜백 테스트 6개
+- Flutter 분석, `/GoodMorNing/` 시연 빌드와 브라우저 시연 테스트 5단계
+- 민감정보 검사 0건
+- 서버 관리 메뉴 상태 확인
+
+Rust API는 아직 운영에 연결하지 않았습니다(포트 8790·별도 DB). 2~5단계는 설계서에 적었습니다.
+
