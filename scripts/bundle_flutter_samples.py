@@ -7,6 +7,7 @@ from shutil import copyfile
 
 root = Path(__file__).resolve().parents[1]
 dest = root / 'app/assets/samples'
+copyfile(root / 'server/goods/barcode_products.json', dest / 'barcodes.json')
 for name, ident in (
     ('pochita', 'pochita'),
     ('dimoo', '2026_11_24_08_15'),

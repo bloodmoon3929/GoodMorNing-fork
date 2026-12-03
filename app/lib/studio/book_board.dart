@@ -57,6 +57,7 @@ class _NotebookImageState extends State<NotebookImage> {
   }
 
   Future<Uint8List> _publicBytes(String path) async {
+    if (Api.demo) return Api.image(path);
     final response = await http
         .get(Api.uri(path), headers: Api.headers)
         .timeout(const Duration(seconds: 15));

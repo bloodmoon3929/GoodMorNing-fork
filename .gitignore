@@ -30,3 +30,5 @@ app/web/runtime-config.json
 
 /app/assets/samples/*.png
 /app/assets/samples/*.jpg
+
+/app/assets/samples/barcodes.json

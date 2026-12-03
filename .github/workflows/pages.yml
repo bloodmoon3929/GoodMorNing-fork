@@ -29,15 +29,11 @@ jobs:
         run: python3 scripts/bundle_flutter_samples.py
       - run: flutter pub get
         working-directory: app
-      - name: Configure automatic GPU connection
-        env:
-          GOODMORNING_GPU_URL: ${{ vars.GPU_API_URL }}
-        run: python3 scripts/write_connection.py
-      - name: Build Flutter for repository URL
-        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+      - name: Build standalone browser demo
+        run: flutter build web --release --no-web-resources-cdn --dart-define=GOODMORNING_DEMO=true --base-href "/${{ github.event.repository.name }}/"
         working-directory: app
-      - name: Version executable bundles
-        run: python3 scripts/finalize_web.py
+      - name: Prepare standalone Pages routes and version executable bundles
+        run: python3 scripts/finalize_web.py --demo
       - name: Check files before publishing
         run: python3 scripts/check_secrets.py --artifact app/build/web
       - uses: actions/configure-pages@v5

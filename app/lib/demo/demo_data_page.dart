@@ -1,0 +1,134 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'package:web/web.dart' as web;
+
+import 'demo_api.dart';
+
+class DemoDataPage extends StatefulWidget {
+  const DemoDataPage({super.key, this.catalog = false});
+
+  final bool catalog;
+
+  @override
+  State<DemoDataPage> createState() => _DemoDataPageState();
+}
+
+class _DemoDataPageState extends State<DemoDataPage> {
+  late final Future<Map<String, dynamic>> _data = DemoApi.instance.summary();
+  late final Future<List<Map<String, dynamic>>> _catalog = DemoApi.instance
+      .catalog();
+  String _filter = '';
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.catalog ? '시연 상품 목록' : '이 브라우저의 시연 저장소')),
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 780),
+        child: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            const Text('시연용 · 이 브라우저에만 저장돼요. 브라우저의 사이트 데이터를 지우면 작업 기록도 삭제돼요.'),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.canPop(context)
+                      ? Navigator.pop(context)
+                      : web.window.location.assign(
+                          Uri.base.replace(query: '').toString(),
+                        ),
+                  child: const Text('앱으로 돌아가기'),
+                ),
+                if (!widget.catalog)
+                  TextButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const DemoDataPage(catalog: true),
+                      ),
+                    ),
+                    child: const Text('시연 상품 목록 보기'),
+                  ),
+              ],
+            ),
+            if (widget.catalog) ...[
+              TextField(
+                onChanged: (value) =>
+                    setState(() => _filter = value.trim().toLowerCase()),
+                decoration: const InputDecoration(
+                  labelText: '상품명 또는 바코드',
+                  prefixIcon: Icon(Icons.search),
+                ),
+              ),
+              FutureBuilder(
+                future: _catalog,
+                builder: (_, snapshot) {
+                  if (snapshot.hasError) return const Text('상품 목록을 불러오지 못했어요.');
+                  if (!snapshot.hasData) return const LinearProgressIndicator();
+                  final rows = snapshot.data!
+                      .where(
+                        (row) => '${row['title']} ${row['code']}'
+                            .toLowerCase()
+                            .contains(_filter),
+                      )
+                      .toList();
+                  if (rows.isEmpty) {
+                    return const ListTile(title: Text('일치하는 상품이 없어요.'));
+                  }
+                  return Column(
+                    children: [
+                      for (final row in rows)
+                        ListTile(
+                          title: Text(row['title']),
+                          subtitle: Text('${row['code']} · ${row['source']}'),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ] else
+              FutureBuilder(
+                future: _data,
+                builder: (_, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Text('브라우저 저장소를 읽지 못했어요.');
+                  }
+                  if (!snapshot.hasData) return const LinearProgressIndicator();
+                  final data = snapshot.data!;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '보물함 ${data['assets'].length}개 · 저장한 문서 ${data['pages'].length}개',
+                      ),
+                      Text(
+                        '친구 관계 ${data['friends']}건 · 대화 메시지 ${data['messages']}개',
+                      ),
+                      const Divider(),
+                      for (final asset in data['assets'] as List)
+                        ListTile(
+                          title: Text(asset['name']),
+                          subtitle: Text(
+                            [
+                              if (asset['trashed'] == true) '휴지통',
+                              if (asset['metadata']['goods']?['title']
+                                  case final String title)
+                                title,
+                              if (asset['metadata']['goods']?['barcode']
+                                  case final String code)
+                                code,
+                            ].join(' · '),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

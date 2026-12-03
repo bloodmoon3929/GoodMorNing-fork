@@ -52,12 +52,19 @@ jobs:
       - run: flutter pub get
         working-directory: app
       - name: Analyze Flutter studio and collector screens
-        run: flutter analyze lib/studio lib/collectors
+        run: flutter analyze lib/studio lib/collectors lib/demo
         working-directory: app
       - run: flutter test --platform chrome
         working-directory: app
-      - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+      - run: flutter build web --release --no-web-resources-cdn --dart-define=GOODMORNING_DEMO=true --base-href "/${{ github.event.repository.name }}/"
         working-directory: app
-      - run: python3 scripts/finalize_web.py
+      - run: python3 scripts/finalize_web.py --demo
+      - name: Test standalone storage and UI in Chrome
+        env:
+          PAGES_REPOSITORY: ${{ github.event.repository.name }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pages-smoke"
+          "$RUNNER_TEMP/pages-smoke/bin/pip" install 'playwright==1.65.3'
+          "$RUNNER_TEMP/pages-smoke/bin/python" scripts/test_pages_demo.py app/build/web "$PAGES_REPOSITORY"
       - name: Scan build artifact
         run: python3 scripts/check_secrets.py --artifact app/build/web

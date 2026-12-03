@@ -1,10 +1,35 @@
 """Give executable bundles content-based URLs to avoid mixed cached releases."""
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+from shutil import rmtree
 
 root = Path(__file__).resolve().parent.parent / 'app/build/web'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--demo', action='store_true')
+demo = parser.parse_args().demo
+if demo:
+    (root / 'runtime-config.json').unlink(missing_ok=True)
+    for directory in ('admin', 'auth', 'nearby', 'scene'):
+        rmtree(root / directory, ignore_errors=True)
+    for name in ('index.html', 'diary_bridge.js'):
+        (root / 'reference' / name).unlink(missing_ok=True)
+    for directory, query, title in (
+        ('admin', 'demo-admin', '시연 저장소'),
+        ('db', 'demo-catalog', '시연 상품 목록'),
+    ):
+        page = root / directory / 'index.html'
+        page.parent.mkdir(exist_ok=True)
+        location = f'../?{query}'
+        page.write_text(
+            f'<!doctype html><html lang="ko"><head><meta charset="utf-8">'
+            f'<meta http-equiv="refresh" content="0; url={location}">'
+            f'<title>{title}</title></head><body>'
+            f'<a href="{location}">{title} 열기</a></body></html>',
+            encoding='utf-8',
+        )
 main = (root / 'main.dart.js').read_bytes()
 release = hashlib.sha256(main)
 for name in (
@@ -30,14 +55,15 @@ goods_input_name = f'goods-input.{hashlib.sha256(goods_input).hexdigest()[:16]}.
 (root / goods_input_name).write_bytes(goods_input)
 index = index.replace('"goods-input.js"', f'"{goods_input_name}"')
 map_page = root / 'nearby/index.html'
-map_index = map_page.read_text(encoding='utf-8')
-for filename in ('nearby-map.js', 'nearby-map.css'):
-    asset = map_page.with_name(filename)
-    content = asset.read_bytes()
-    name = f'{asset.stem}.{hashlib.sha256(content).hexdigest()[:16]}{asset.suffix}'
-    asset.with_name(name).write_bytes(content)
-    map_index = map_index.replace(f'"{filename}"', f'"{name}"')
-map_page.write_text(map_index, encoding='utf-8')
+if map_page.exists():
+    map_index = map_page.read_text(encoding='utf-8')
+    for filename in ('nearby-map.js', 'nearby-map.css'):
+        asset = map_page.with_name(filename)
+        content = asset.read_bytes()
+        name = f'{asset.stem}.{hashlib.sha256(content).hexdigest()[:16]}{asset.suffix}'
+        asset.with_name(name).write_bytes(content)
+        map_index = map_index.replace(f'"{filename}"', f'"{name}"')
+    map_page.write_text(map_index, encoding='utf-8')
 index = index.replace('<html lang="ko">', f'<html lang="ko" data-build="{revision}">')
 (root / 'index.html').write_text(index, encoding='utf-8')
 (root / 'build-info.json').write_text(json.dumps({'revision': revision, 'commit': os.getenv('GITHUB_SHA', 'local')}), encoding='utf-8')

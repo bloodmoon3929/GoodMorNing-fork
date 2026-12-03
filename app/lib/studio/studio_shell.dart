@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
+
 const studioInk = Color(0xff172842);
 const studioAccent = Color(0xffae470a);
 const studioBackground = Color(0xfff6f7fa);
@@ -107,13 +109,18 @@ class StudioShell extends StatelessWidget {
                             children: [
                               if (!wide) Flexible(child: _logo()),
                               const Spacer(),
+                              if (Api.demo && connected)
+                                const Tooltip(
+                                  message: '이 브라우저에만 저장돼요.',
+                                  child: Text('시연용'),
+                                ),
                               if (!connected)
                                 TextButton(
                                   onPressed: loading ? null : onReconnect,
                                   child: Text(loading ? '연결 중' : '다시 연결'),
                                 ),
                               IconButton(
-                                tooltip: nearbyActive
+                                tooltip: Api.demo ? '시연 레이더' : nearbyActive
                                     ? '위치 공유 중 · 설정'
                                     : '근처 수집가',
                                 onPressed: onNearby,

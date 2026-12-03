@@ -1,7 +1,4 @@
-import 'dart:convert';
 import 'dart:typed_data';
-
-import 'package:http/http.dart' as http;
 
 import '../api.dart';
 import 'notebook_model.dart';
@@ -60,52 +57,18 @@ class NotebookRepository implements NotebookStore {
 
   @override
   Future<void> write(NotebookDocument document) async {
-    Api.check(
-      await http
-          .put(
-            Api.uri(_path(document.key)),
-            headers: {...Api.headers, 'Content-Type': 'application/json'},
-            body: jsonEncode(document.data),
-          )
-          .timeout(const Duration(seconds: 20)),
-    );
+    await Api.put(_path(document.key), document.data);
   }
 
-  Future<Map<String, dynamic>> uploadPhoto(Uint8List bytes, String name) async {
-    final request =
-        http.MultipartRequest('POST', Api.uri('/api/notebook/files'))
-          ..headers.addAll(Api.headers)
-          ..files.add(
-            http.MultipartFile.fromBytes('attachment', bytes, filename: name),
-          );
-    return Map<String, dynamic>.from(
-      Api.check(
-            await http.Response.fromStream(
-              await request.send(),
-            ).timeout(const Duration(seconds: 60)),
-          )
-          as Map,
-    );
-  }
+  Future<Map<String, dynamic>> uploadPhoto(Uint8List bytes, String name) async =>
+      Map<String, dynamic>.from(
+        await Api.upload('/api/notebook/files', bytes, name, {}, fileField: 'attachment'),
+      );
 
-  /// Saves a photo to the treasure box as a polaroid asset.
-  Future<Map<String, dynamic>> uploadPolaroid(
-    Uint8List bytes,
-    String name,
-  ) async {
-    final request = http.MultipartRequest('POST', Api.uri('/api/photos'))
-      ..headers.addAll(Api.headers)
-      ..fields['name'] = '폴라로이드'
-      ..files.add(http.MultipartFile.fromBytes('photo', bytes, filename: name));
-    return Map<String, dynamic>.from(
-      Api.check(
-            await http.Response.fromStream(
-              await request.send(),
-            ).timeout(const Duration(seconds: 60)),
-          )
-          as Map,
-    );
-  }
+  Future<Map<String, dynamic>> uploadPolaroid(Uint8List bytes, String name) async =>
+      Map<String, dynamic>.from(
+        await Api.upload('/api/photos', bytes, name, {'name': '폴라로이드'}),
+      );
 
   /// A polaroid placement for a photo asset, tilted a little like a real
   /// snapshot taped into a scrapbook.

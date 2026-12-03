@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
+import 'demo/demo_data_page.dart';
 import 'photo_selection.dart';
 import 'studio_dialog.dart';
 import 'asset_actions.dart';
@@ -101,7 +101,11 @@ class GoodMorning extends StatelessWidget {
         ),
       ),
     ),
-    home: const Studio(),
+    home: Api.demo && Uri.base.queryParameters.containsKey('demo-admin')
+        ? const DemoDataPage()
+        : Api.demo && Uri.base.queryParameters.containsKey('demo-catalog')
+        ? const DemoDataPage(catalog: true)
+        : const Studio(),
   );
 }
 
@@ -249,7 +253,7 @@ class _StudioState extends State<Studio> {
         assets = List<Map<String, dynamic>>.from(result[0]);
         jobs = List<Map<String, dynamic>>.from(result[1]);
         health = Map<String, dynamic>.from(result[2]);
-        accountLabel = result[3]['kind'] == 'member' ? '내 계정' : '로그인';
+        accountLabel = Api.demo ? '시연 저장소' : result[3]['kind'] == 'member' ? '내 계정' : '로그인';
         loading = false;
         error = null;
       });
@@ -292,10 +296,10 @@ class _StudioState extends State<Studio> {
           assets = library;
         });
       }
-      if (completed) notify('새 볼록 스티커가 내 보물함에 도착했어요!');
+      if (completed) notify(Api.demo ? '사진 스티커를 보물함에 저장했어요!' : '새 볼록 스티커가 내 보물함에 도착했어요!');
     } catch (e) {
       if (mounted) {
-        setState(() => error = '서버 연결을 확인해 주세요. 만들던 작업은 서버에 남아 있어요.');
+        setState(() => error = Api.demo ? Api.errorMessage(e) : '서버 연결을 확인해 주세요. 만들던 작업은 서버에 남아 있어요.');
       }
     } finally {
       polling = false;
@@ -407,7 +411,7 @@ class _StudioState extends State<Studio> {
         'name': stickerName,
         'state': 'uploading',
         'progress': 0,
-        'message': '사진을 보내고 있어요…',
+        'message': Api.demo ? '사진을 저장하고 있어요…' : '사진을 보내고 있어요…',
       });
       tab = 1;
     });
@@ -427,7 +431,7 @@ class _StudioState extends State<Studio> {
           ...result,
           'name': stickerName,
           'progress': 0,
-          'message': '누끼를 준비하고 있어요',
+          'message': Api.demo ? '사진을 저장하고 있어요…' : '누끼를 준비하고 있어요',
         });
       });
       pollJobs();
@@ -439,10 +443,10 @@ class _StudioState extends State<Studio> {
           'id': uploadId,
           'name': stickerName,
           'state': 'failed',
-          'message': '사진 전송 실패: ${Api.errorMessage(e)}',
+          'message': '${Api.demo ? '사진 저장 실패' : '사진 전송 실패'} · ${Api.errorMessage(e)}',
         });
       });
-      notify('사진을 보내지 못했어요. 에셋 화면에서 오류를 확인해 주세요.');
+      notify(Api.demo ? '사진을 저장하지 못했어요. 보물함에서 오류를 확인해 주세요.' : '사진을 보내지 못했어요. 에셋 화면에서 오류를 확인해 주세요.');
     }
   }
 
@@ -484,6 +488,10 @@ class _StudioState extends State<Studio> {
   void navigate(int value) => setState(() => tab = value);
 
   Future<void> showAccount() async {
+    if (Api.demo) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const DemoDataPage()));
+      return;
+    }
     if (accountDialogOpen) return;
     accountDialogOpen = true;
     try {
@@ -637,16 +645,9 @@ class _StudioState extends State<Studio> {
           choice.containsKey('retry_photo')) {
         return;
       }
-      final response = Api.check(
-        await http
-            .put(
-              Api.uri(
-                '/api/goods/assets/${Uri.encodeComponent(asset['id'])}/product',
-              ),
-              headers: {...Api.headers, 'Content-Type': 'application/json'},
-              body: jsonEncode(choice),
-            )
-            .timeout(const Duration(seconds: 20)),
+      final response = await Api.put(
+        '/api/goods/assets/${Uri.encodeComponent(asset['id'])}/product',
+        choice,
       );
       if (!mounted) return;
       setState(() {
@@ -683,7 +684,8 @@ class _StudioState extends State<Studio> {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12),
                 ),
-                TextButton.icon(
+                if (asset['metadata']['goods']['url'] is String)
+                  TextButton.icon(
                   onPressed: () => web.window.open(
                     asset['metadata']['goods']['url'],
                     '_blank',
@@ -692,6 +694,8 @@ class _StudioState extends State<Studio> {
                   icon: const Icon(Icons.open_in_new, size: 16),
                   label: const Text('연결한 굿즈 보기'),
                 ),
+                if (asset['metadata']['goods']['product_image_asset'] case final String path when Api.demo)
+                  Image.asset(path, width: 88, height: 88, fit: BoxFit.contain),
                 ProductPhotoLink(
                   asset['metadata']['goods']['product_image_url'],
                 ),
@@ -1090,7 +1094,7 @@ class _StickerDialogState extends State<StickerDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('볼록 스티커 만들기'),
+        const Text(Api.demo ? '사진 스티커 만들기' : '볼록 스티커 만들기'),
         if (error.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -1166,7 +1170,9 @@ class _StickerDialogState extends State<StickerDialog> {
             ],
             const SizedBox(height: 12),
             const Text(
-              'SAM 2 누끼 → YOLO 깊이 추정 → 볼록 스티커\n사진과 결과는 내 PC에 저장돼요.',
+              Api.demo
+                  ? '고른 영역을 사진 스티커로 저장해요. 결과는 이 브라우저에 남아요.'
+                  : 'SAM 2 누끼 → YOLO 깊이 추정 → 볼록 스티커\n사진과 결과는 내 PC에 저장돼요.',
               style: TextStyle(fontSize: 11, color: blue, height: 1.8),
             ),
           ],
