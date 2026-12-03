@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>굿모닝 · 상품 관리</title>
+<style>
+:root{color-scheme:light;font:15px/1.6 "Malgun Gothic",system-ui,sans-serif;color:#294653;background:#eef7fc}
+*{box-sizing:border-box}body{margin:0}main{max-width:1050px;margin:auto;padding:24px 18px 60px}h1{font-size:26px;margin:6px 0}h2{font-size:18px}p{margin:8px 0}a{color:#28667e}button,input,textarea,select{font:inherit}button{border:1px solid #c8dbe4;border-radius:10px;padding:9px 14px;background:white;color:#294653;cursor:pointer}button:disabled{opacity:.45;cursor:default}.primary{color:white;background:#294653;border-color:#294653}.danger{color:#ab3939}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.card{background:white;border:1px solid #d5e5ed;border-radius:16px;padding:20px;margin-top:18px}.muted{color:#637c88;font-size:13px}[hidden]{display:none!important}input,textarea,select{border:1px solid #c8dbe4;background:#fbfdff;color:#294653;border-radius:8px;padding:9px;width:100%}label{display:block;margin:10px 0}label input[type=checkbox]{width:auto}textarea{min-height:85px;resize:vertical}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.wide{grid-column:1/-1}.search{flex:1;min-width:170px}#status,#edit-status{white-space:pre-line}#status{min-height:30px;margin:15px 0}.error{color:#ab3939}.product{display:flex;gap:14px;justify-content:space-between;border-bottom:1px solid #e0eaf0;padding:15px 0;overflow-wrap:anywhere}.product:last-child{border:0}.product strong{display:block}.product button{flex-shrink:0;align-self:center}.tag{font-size:12px;background:#edf3f6;border-radius:6px;padding:3px 7px}.code{font:700 26px monospace;letter-spacing:3px}dialog{border:1px solid #c8dbe4;border-radius:16px;max-width:630px;width:calc(100% - 28px);max-height:90vh;padding:22px;color:inherit}dialog::backdrop{background:#20343d70}:focus-visible{outline:3px solid #62a7b2;outline-offset:2px}@media(max-width:600px){.grid{display:block}.card{padding:14px}h1{font-size:22px}}
+</style>
+</head>
+<body><main>
+<a href="../">← 굿모닝 앱</a><h1>상품 · 바코드 관리</h1>
+<p class="muted">등록된 관리자 계정만 사용할 수 있어요. 상품 정보만 관리하며 회원·로그인 정보는 표시하지 않습니다.</p>
+<p id="status" role="status" aria-live="polite">연결을 확인하는 중이에요…</p>
+<section id="login" class="card" hidden><h2>소셜 로그인</h2><p>관리자로 등록한 계정으로 로그인해 주세요.</p><div id="providers" class="row"></div><p class="muted">처음 가입하는 계정은 앱에서 프로필 설정을 마친 뒤 이 화면으로 돌아와 주세요.</p></section>
+<section id="enrollment" class="card" hidden><h2>최초 관리자 등록</h2><p>이 계정은 아직 관리자로 등록되지 않았어요. 아래 코드를 PC 소유자에게 전달해 한 번만 등록해 주세요. 이후에는 소셜 로그인만 하면 됩니다.</p><button id="enroll" type="button">등록 코드 받기</button><p id="code" class="code"></p><p id="enroll-note" class="muted"></p><button id="recheck" type="button">등록 완료 확인</button></section>
+<section id="workspace" hidden>
+<div class="card"><div class="row"><input id="query" class="search" aria-label="상품명 브랜드 바코드 검색" placeholder="상품명 · 브랜드 · 바코드"><button id="search" type="button">검색</button><button id="new" class="primary" type="button">상품 등록</button></div><label><input id="retired" type="checkbox"> 삭제된 상품 포함</label><p class="muted">확인 완료 상품은 앱의 바코드 조회와 발표용 상품 목록에 표시돼요. 미확인 상품은 검토 후 공개해 주세요.</p><div id="list"></div><div class="row"><button id="prev" type="button">이전</button><span id="page"></span><button id="next" type="button">다음</button></div></div>
+</section>
+<button id="logout" type="button" hidden>로그아웃</button>
+<dialog id="editor"><form id="form"><h2 id="edit-title">상품 등록</h2><p id="variant-note" class="muted"></p><fieldset id="fields" style="border:0;padding:0;margin:0"><div class="grid">
+<label class="wide">상품명<input id="name" required maxlength="300"></label>
+<label>브랜드 / 제조사<input id="maker" maxlength="120"></label><label>바코드<input id="barcode" required inputmode="numeric" pattern="(?:[0-9]{8}|[0-9]{12,14})" maxlength="14"></label>
+<label class="wide">상품 링크 (선택)<input id="url" type="url" maxlength="2048" placeholder="https://…"></label>
+<p class="muted wide">지원 쇼핑몰의 HTTPS 링크를 입력해 주세요. 링크가 없으면 상품명으로 네이버 쇼핑 검색을 연결합니다.</p>
+<label class="wide">상품 설명<textarea id="description" maxlength="2000"></textarea></label>
+<label>확인 상태<select id="state"><option value="unverified">미확인 (검색 비공개)</option><option value="verified">확인 완료 (검색 공개)</option></select></label>
+</div></fieldset><p id="edit-status" role="status"></p><div class="row"><button id="save" class="primary" type="submit">저장</button><button id="cancel" type="button">취소</button><button id="delete" class="danger" type="button" hidden>삭제</button></div></form></dialog>
+<dialog id="delete-dialog"><form id="delete-form"><h2>상품을 삭제할까요?</h2><p>이 상품과 모든 옵션을 새 바코드 검색·공개 목록에서 제외합니다. 이미 스티커에 연결한 기록은 유지하며, 삭제된 상품 목록에서 복원할 수 있어요.</p><p>상품명: <strong id="delete-name"></strong></p><label>위 상품명을 정확히 입력해 주세요<input id="confirm-name" required maxlength="300" autocomplete="off"></label><p id="delete-status" role="status"></p><div class="row"><button id="confirm-delete" class="danger" type="submit">삭제 확인</button><button id="cancel-delete" type="button">취소</button></div></form></dialog>
+</main>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const el = (tag, text, cls) => { const n=document.createElement(tag); n.textContent=text; if(cls)n.className=cls; return n; };
+  const root='/api/admin/catalog';
+  let base='', selected=null, offset=0, busy=false, generation=0;
+  const token=()=> {const t=sessionStorage.getItem('goodmorning-token')||'';return /^member\.[A-Za-z0-9_-]{43}$/.test(t)?t:'';};
+  function message(text,error=false){$('status').textContent=text;$('status').className=error?'error':'';}
+  function lock(){generation++;$('workspace').hidden=true;$('list').replaceChildren();$('enrollment').hidden=true;selected=null;for(const id of ['editor','delete-dialog'])if($(id).open)$(id).close();$('form').reset();}
+  async function api(path,body,method='POST'){
+    const response=await fetch(base+path,{method,headers:{...(token()?{Authorization:'Bearer '+token()}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body===undefined?undefined:JSON.stringify(body),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
+    const result=await response.json();
+    if(!response.ok){if([401,403,428].includes(response.status)){lock();$('login').hidden=false;}throw new Error(typeof result.detail==='string'?result.detail:'입력 내용과 연결 상태를 확인해 주세요.');}
+    return result;
+  }
+  async function refreshAccess(){
+    lock();$('login').hidden=true;$('logout').hidden=!token();
+    if(!token()){$('login').hidden=false;message('소셜 로그인 후 이용해 주세요.');return;}
+    try{const result=await api(root+'/access');if(!result.allowed){$('enrollment').hidden=false;message('최초 관리자 등록이 필요해요.');return;}$('workspace').hidden=false;message('상품 관리 권한이 확인되었어요.');await list();}catch(e){message(e.message,true);}
+  }
+  async function list(){
+    const current=++generation;$('search').disabled=true;
+    try{const data=await api(root+'/list',{query:$('query').value,include_retired:$('retired').checked,offset});if(current!==generation)return;
+      $('list').replaceChildren();
+      for(const row of data.items){const card=el('div','','product'),info=el('div','');info.append(el('strong',row.name),el('div',`${row.barcode||'바코드 없음'} · ${row.maker||'브랜드 미입력'}`,'muted'),el('span',{verified:'확인 완료',unverified:'미확인',retired:'삭제됨'}[row.state],'tag'));const edit=el('button',row.state==='retired'?'복원 / 수정':'수정');edit.type='button';edit.onclick=()=>open(row);card.append(info,edit);$('list').append(card);}
+      if(!data.items.length)$('list').append(el('p','검색 결과가 없어요.'));
+      $('prev').disabled=offset===0;$('next').disabled=!data.more;$('page').textContent=`${offset/50+1}페이지`;
+    }catch(e){message(e.message,true);}finally{$('search').disabled=false;}
+  }
+  function open(row=null){selected=row;$('form').reset();for(const field of ['name','maker','description','barcode','url'])$(field).value=row?.[field]||'';$('state').value=row?.state==='verified'?'verified':'unverified';$('edit-title').textContent=row?(row.state==='retired'?'상품 복원 / 수정':'상품 수정'):'상품 등록';$('variant-note').textContent=row?.variants>1?`이 상품에는 ${row.variants}개 옵션이 있어요. 이름·브랜드·설명·확인 상태 변경은 모든 옵션에 적용됩니다.`:'';$('delete').hidden=!row||row.state==='retired';$('edit-status').textContent='';$('editor').showModal();$('name').focus();}
+  function setBusy(value){busy=value;for(const id of ['fields','save','cancel','delete','confirm-delete','cancel-delete','confirm-name'])$(id).disabled=value;}
+  $('form').onsubmit=async event=>{event.preventDefault();if(busy)return;setBusy(true);$('edit-status').textContent='저장 중이에요…';try{const body=Object.fromEntries(['name','maker','description','barcode','url','state'].map(k=>[k,$(k).value]));if(selected){body.variant_id=selected.variant_id;body.version=selected.version;}await api(root+'/save',body);$('editor').close();message('상품을 저장했어요.');await list();}catch(e){$('edit-status').textContent=e.message;message(e.message,true);}finally{setBusy(false);}};
+  $('delete').onclick=()=>{$('confirm-name').value='';$('delete-name').textContent=selected.name;$('delete-status').textContent='';$('delete-dialog').showModal();$('confirm-name').focus();};
+  $('delete-form').onsubmit=async event=>{event.preventDefault();if(busy||!selected)return;setBusy(true);try{await api(root+'/retire',{variant_id:selected.variant_id,version:selected.version,confirm_name:$('confirm-name').value});$('delete-dialog').close();$('editor').close();message('상품을 삭제했어요. 연결된 스티커 기록은 유지됩니다.');await list();}catch(e){$('delete-status').textContent=e.message;message(e.message,true);}finally{setBusy(false);}};
+  $('cancel').onclick=()=>$('editor').close();$('cancel-delete').onclick=()=>$('delete-dialog').close();for(const id of ['editor','delete-dialog'])$(id).addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  $('search').onclick=()=>{offset=0;list();};$('query').onkeydown=e=>{if(e.key==='Enter'){$('search').click();}};$('retired').onchange=()=>{offset=0;list();};$('prev').onclick=()=>{offset=Math.max(0,offset-50);list();};$('next').onclick=()=>{offset+=50;list();};$('new').onclick=()=>open();
+  $('enroll').onclick=async()=>{try{const result=await api(root+'/enroll');$('code').textContent=result.code;$('enroll-note').textContent=`PC의 로컬 관리자 화면 → 상품 관리자 등록에서 이 코드를 한 번 승인해 주세요. 약 ${Math.ceil(result.expires_in/60)}분간 유효합니다.`;}catch(e){message(e.message,true);}};
+  $('recheck').onclick=refreshAccess;
+  $('logout').onclick=async()=>{try{await api('/auth/logout');sessionStorage.removeItem('goodmorning-token');$('code').textContent='';await refreshAccess();}catch(e){message('로그아웃을 완료하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.',true);}};
+  async function login(provider){try{const result=await api('/auth/'+provider+'/start',{keep_guest:false});sessionStorage.setItem('goodmorning-oauth',JSON.stringify({provider,state:result.state,verifier:result.verifier,server:base,guestToken:'',expires:Date.now()+600000,returnTo:'catalog'}));location.assign(result.authorize_url);}catch(e){message(e.message,true);}}
+  async function initialize(){try{const config=await (await fetch('../runtime-config.json',{cache:'no-store',signal:AbortSignal.timeout(15000)})).json();const address=new URL(config.apiBase);if(address.protocol!=='https:'||address.username||address.password||address.pathname!=='/'||address.search||address.hash)throw new Error('서버 연결 설정을 확인해 주세요.');base=address.origin;const providers=await api('/auth/providers',undefined,'GET');for(const [name,label] of [['google','Google'],['kakao','카카오'],['naver','네이버']]){const button=el('button',label+' 로그인');button.type='button';button.disabled=!providers[name]?.enabled;button.onclick=()=>login(name);$('providers').append(button);}await refreshAccess();}catch(e){message('서버에 연결하지 못했어요. PC 서버가 켜져 있는지 확인한 뒤 새로고침해 주세요.',true);}}
+  // Recheck on return; product records are never persisted in browser storage.
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){lock();}else if(base)refreshAccess();});
+  initialize();
+})();
+</script></body></html>
