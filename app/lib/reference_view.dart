@@ -61,7 +61,7 @@ class _ReferenceViewState extends State<ReferenceView> {
           ? '훔쳐보기'
           : widget.tab == 2
           ? '내 다이어리'
-          : '내 금고')
+          : '내 사물함')
       ..style.border = 'none'
       ..style.width = '100%'
       ..style.height = '100%';

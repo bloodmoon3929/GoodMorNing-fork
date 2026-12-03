@@ -359,3 +359,44 @@ def test_admin_approval_pending_cap_and_expiry():
         approvals.approve(first['code'])
     assert error.value.status_code == 404
     assert approvals.create('source')['code']
+
+
+def test_cabinet_settings_stickers_are_owner_scoped(secured, monkeypatch, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from server import notebook
+
+    _, urls = secured
+    monkeypatch.setenv('GOODMORNING_API_DATABASE_URL', urls['api'])
+    app = FastAPI()
+
+    @app.middleware('http')
+    async def owner(request, call_next):
+        request.state.owner = request.headers['x-test-owner']
+        with db.owner_scope(request.state.owner):
+            return await call_next(request)
+
+    notebook.register(app, tmp_path, db.connection, lambda *args: False, None,
+                      lambda: datetime.now(timezone.utc))
+    body = {'items':[{'id':'legacy-sample', 'finish':'magnet', 'x':70, 'y':25,
+                      'size':22, 'rotation':15}], 'diaryLayout':[], 'photo':None,
+            'cabinetStyle':{'name':'내 수집방', 'color':'rose', 'size':'wide'}}
+    path='/api/notebook/pages/home-note'
+    with TestClient(app, headers={'x-test-owner':'guest-cabinet-a'}) as client:
+        assert client.get(path).json() is None
+        assert client.put(path,json=body).status_code == 200
+        stored=client.get(path).json()
+        assert stored['cabinetStyle'] == body['cabinetStyle']
+        assert stored['items'][0] == {**body['items'][0], 'finish':'sticker'}
+        assert 'home-note' not in client.get('/api/notebook/pages').json()
+        assert client.get(path,headers={'x-test-owner':'guest-cabinet-b'}).json() is None
+        for style in ({'name':'x'*25}, {'color':'unknown'}, {'size':'giant'}):
+            assert client.put(path,json={**body,'cabinetStyle':style}).status_code == 422
+        assert client.put(path,json={**body,'diaryLayout':[{'x':1}]}).status_code == 422
+        assert client.put(path,json={**body,'items':[None]}).status_code == 422
+        foreign={**body,'items':[{'file':{'__gmFile':'foreign-owner-file'}}]}
+        assert client.put(path,json=foreign).status_code == 404
+        assert client.get(path).json() == stored
+        # Saving a diary page still uses its original independent key and layout.
+        assert client.put('/api/notebook/pages/page:2',json={'items':[], 'diaryLayout':[]}).status_code == 200
+        assert client.get(path).json() == stored

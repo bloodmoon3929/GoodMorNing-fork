@@ -300,10 +300,10 @@ class _StudioState extends State<Studio> {
     if (mounted) setState(() => saveStatus = '모든 변경 저장됨');
   }
 
-  void addAsset(Map<String, dynamic> asset) {
+  void addAsset(Map<String, dynamic> asset, {int targetTab = 2}) {
     setState(() {
       pendingNotebookAsset = asset['id'] as String;
-      tab = 2;
+      tab = targetTab;
     });
   }
 
@@ -872,6 +872,15 @@ class _StudioState extends State<Studio> {
               child: Icon(Icons.close, semanticLabel: '닫기'),
             ),
           ),
+          if (asset['kind'] == 'sticker')
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                addAsset(asset, targetTab: 0);
+              },
+              icon: const Icon(Icons.inventory_2_outlined, size: 17),
+              label: const Text('사물함에 붙이기'),
+            ),
           FilledButton.icon(
             onPressed: () {
               Navigator.pop(ctx);
