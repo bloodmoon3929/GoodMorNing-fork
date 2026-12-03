@@ -40,6 +40,8 @@ if (-not $ready) { throw 'PostgreSQL did not become ready.' }
 $env:GOODMORNING_DATABASE_PORT = "$Port"
 & $pythonPath scripts/harden_database.py
 if ($LASTEXITCODE -ne 0) { throw 'Database tables could not be created.' }
+& $pythonPath scripts/setup_catalog_admin.py
+if ($LASTEXITCODE -ne 0) { throw 'Product management role could not be created.' }
 Write-Output "PostgreSQL ready: 127.0.0.1:$Port, container $name, volume goodmorning-pgdata."
 if (Test-Path -LiteralPath 'data\goodmorning.sqlite3') {
   Write-Output 'Existing SQLite data found. Stop the servers, then run: .\.venv\Scripts\python.exe scripts\migrate_postgres.py --apply'

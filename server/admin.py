@@ -106,6 +106,8 @@ def approval_console_only(request):
 
 
 def register(app, allowed_origins=(), approvals=None):
+    from .catalog_admin import register as register_catalog
+    register_catalog(app, allowed_origins, approval_console_only)
     approvals = approvals if approvals is not None else Approvals()
     remote_slots = BoundedSemaphore(1)
 
