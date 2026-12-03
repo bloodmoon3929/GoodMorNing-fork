@@ -20,7 +20,7 @@ if ((Test-Path -LiteralPath $doneMarker) -and -not $Again) {
 }
 if (-not (Test-Path -LiteralPath $python)) { throw 'Python 환경(.venv)이 없어요. backend\scripts\setup.ps1 을 먼저 실행해 주세요.' }
 if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'data\access.key'))) { throw 'data\access.key 가 없어요. 기존 서버 PC의 data 폴더에서 실행해 주세요.' }
-if (-not (Test-DockerApi)) { Use-Cargo }
+Use-Cargo
 . (Join-Path $PSScriptRoot 'docker-path.ps1')
 docker start goodmorning-postgres | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'goodmorning-postgres 컨테이너를 켜지 못했어요. Docker Desktop을 켜 주세요.' }

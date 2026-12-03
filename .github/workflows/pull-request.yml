@@ -31,8 +31,6 @@ jobs:
         run: pip install -r backend/server/requirements.txt 'psycopg[binary]==3.3.9' 'psycopg-pool==3.3.3' 'pgvector==0.5.1' 'numpy==2.5.5' 'pytest==9.2.0' 'fastapi==0.165.0' 'httpx==0.28.1' 'python-multipart==0.0.34' 'Pillow>=12,<14'
       - name: Check the AI worker, search isolation, search catalog and segmentation
         run: cd backend && python -m pytest server/test_ml_worker.py server/test_search_isolation.py server/test_search_catalog.py server/test_segmentation.py -q
-      - name: Check the Windows Docker API launcher
-        run: python -m pytest backend/scripts/test_docker_api.py -q
   rust-api:
     runs-on: ubuntu-latest
     services:
