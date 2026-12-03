@@ -7,9 +7,10 @@ import time
 import uuid
 import httpx
 from fastapi import Request, Response, UploadFile, File, Form, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 from ..db import Jsonb, owner_scope
 from .config import DATA, GUIDANCE, product_url
-from . import barcode
+from . import barcode, catalog, upcitemdb
 
 DAY = "now() - interval '1 day'"
 
@@ -48,17 +49,20 @@ def stored_barcode_candidate(con, owner, code):
     """, (owner, code)).fetchone()
     if row:
         return {'barcode': code, 'item': row['body']['items'][0],
-                'confirmation_search_id': row['id']}
+                'confirmation_search_id': row['id'], 'lookup_source': 'upcitemdb_cached'}
 
 
-def save_barcode_candidate(con, owner, code, title, url):
+def save_barcode_candidate(con, owner, code, title, url, lookup_source, photo=None):
     ident = uuid.uuid4().hex
     pending = {'id': 'upcitemdb-'+code, 'barcode': code, 'title': title,
                'url': url, 'source': 'UPCitemdb'}
+    if photo:
+        pending['product_image_url'] = photo
     con.execute(f"DELETE FROM goods_searches WHERE owner=%s AND created<{DAY}", (owner,))
     con.execute("INSERT INTO goods_searches VALUES(%s,%s,'completed',%s,now())",
                 (ident, owner, Jsonb({'provider': 'upcitemdb', 'barcode': code, 'items': [pending]})))
-    return {'barcode': code, 'item': pending, 'confirmation_search_id': ident}
+    return {'barcode': code, 'item': pending, 'confirmation_search_id': ident,
+            'lookup_source': lookup_source}
 
 
 def selection(con,owner,search_id,candidate_id,manual_url,manual_title,goods_barcode=''):
@@ -78,7 +82,8 @@ def selection(con,owner,search_id,candidate_id,manual_url,manual_title,goods_bar
         match = barcode.lookup(con, owner, code)
         if match is None:
             raise HTTPException(422,'이 바코드에 연결된 상품을 다시 확인해 주세요.')
-        return {**match, 'barcode':code, 'confirmed_by_user':True,
+        _, item = match
+        return {**item, 'barcode':code, 'confirmed_by_user':True,
                 'match_method':'manual','confirmed_at':int(time.time())}
     if not search_id and not candidate_id:return None
     row=con.execute(f"SELECT * FROM goods_searches WHERE id=%s AND owner=%s AND state='completed' AND created>={DAY}",(search_id,owner)).fetchone()
@@ -87,6 +92,15 @@ def selection(con,owner,search_id,candidate_id,manual_url,manual_title,goods_bar
     if not item:raise HTTPException(422,'추천 목록에서 상품을 다시 선택해 주세요.')
     return {**{k:v for k,v in item.items() if k not in ('image_data','similarity')},
             'confirmed_by_user':True,'match_method':'user_selected_recommendation','confirmed_at':int(time.time())}
+
+class ProductLink(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    goods_search_id: str = Field(default='', max_length=64)
+    goods_candidate_id: str = Field(default='', max_length=100)
+    goods_manual_url: str = Field(default='', max_length=2048)
+    goods_manual_title: str = Field(default='', max_length=300)
+    goods_barcode: str = Field(default='', max_length=14)
+
 
 def register(app,connection,uploaded_image):
     gate=threading.BoundedSemaphore(2)
@@ -106,6 +120,28 @@ def register(app,connection,uploaded_image):
         with owner_scope(owner), connection() as con:
             con.execute('UPDATE goods_searches SET state=%s,body=%s WHERE id=%s',(state,Jsonb(body),ident))
 
+    @app.put('/api/goods/assets/{ident}/product')
+    def change_product(ident: str, request: Request, value: ProductLink):
+        owner = request.state.owner
+        with connection() as con:
+            row = con.execute('''SELECT a.metadata FROM assets a JOIN ownership o
+                ON o.kind='asset' AND o.ident=a.id WHERE a.id=%s AND o.owner=%s AND a.kind='sticker'
+                AND NOT EXISTS(SELECT 1 FROM asset_trash t WHERE t.owner=%s AND t.asset_id=a.id)
+                FOR UPDATE OF a''', (ident, owner, owner)).fetchone()
+            if not row:
+                raise HTTPException(404, '수정할 수 있는 스티커를 찾지 못했어요.')
+            linked = selection(con, owner, value.goods_search_id, value.goods_candidate_id,
+                               value.goods_manual_url, value.goods_manual_title, value.goods_barcode)
+            metadata = row['metadata']
+            if linked:
+                metadata = {**metadata, 'goods': linked}
+            else:
+                metadata = {key: val for key, val in metadata.items() if key != 'goods'}
+            con.execute('UPDATE assets SET metadata=%s WHERE id=%s', (Jsonb(metadata), ident))
+            con.execute('DELETE FROM asset_product_links WHERE asset_id=%s AND owner=%s', (ident, owner))
+            catalog.link_asset(con, ident, owner, linked)
+        return {'metadata': metadata}
+
     @app.get('/api/goods/barcodes/{code}')
     def barcode_result(code:str, request:Request, response:Response):
         response.headers['Cache-Control'] = 'no-store'
@@ -115,7 +151,8 @@ def register(app,connection,uploaded_image):
         with connection() as con:
             match = barcode.lookup(con, owner, code)
             if match is not None:
-                return {'barcode': code, 'item': match}
+                lookup_source, item = match
+                return {'barcode': code, 'item': item, 'lookup_source': lookup_source}
             existing = stored_barcode_candidate(con, owner, code)
         if existing is not None:
             return existing
@@ -126,9 +163,16 @@ def register(app,connection,uploaded_image):
             title, url = item.get('title'), item.get('url')
             if (isinstance(title, str) and title.strip() and isinstance(url, str)
                     and url.startswith('https://www.upcitemdb.com/upc/')):
+                cached = answer.get('cached')
+                lookup_source = 'upcitemdb'
+                if cached is True:
+                    lookup_source = 'upcitemdb_cached'
+                elif cached is False:
+                    lookup_source = 'upcitemdb_live'
                 with connection() as con:
                     return stored_barcode_candidate(con, owner, code) or save_barcode_candidate(
-                        con, owner, code, title.strip()[:300], url,
+                        con, owner, code, title.strip()[:300], url, lookup_source,
+                        photo=upcitemdb.photo_url(item.get('product_image_url')),
                     )
         return {'barcode': code, 'item': None,
                 'external_lookup': state if state in ('not_found', 'rate_limited') else 'unavailable'}

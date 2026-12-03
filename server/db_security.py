@@ -10,7 +10,8 @@ CATALOG_TABLES = ('catalog_products','catalog_variants','catalog_malls','catalog
     'catalog_offer_history','catalog_collect_jobs','catalog_raw_listings','catalog_query_cache',
     'catalog_query_offers','catalog_images','catalog_embeddings')
 SEARCH_WRITE_TABLES = tuple(t for t in CATALOG_TABLES if t not in ('catalog_products','catalog_variants'))
-PRIVATE_AUTH = ('auth_identities','account_profiles','account_sessions','oauth_attempts','retired_guest_owners')
+COLLECTOR_TABLES = ('collector_profiles', 'collector_friendships', 'collector_messages')
+PRIVATE_AUTH = ('auth_identities','account_profiles','account_sessions','oauth_attempts','retired_guest_owners',*COLLECTOR_TABLES)
 RLS_TABLES = ('ownership','assets','jobs','diaries','notebook_pages','notebook_files','asset_trash',
               'goods_searches','asset_product_links','user_notebooks','diary_pages','diary_page_items')
 
@@ -61,6 +62,8 @@ def provision(con, passwords):
                     .format(database,sql.Identifier(name),database,sql.Identifier(name),sql.Identifier(name)))
     api, search, reader = (sql.Identifier(db.ROLES[s]) for s in ('api','search','reader'))
     con.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE,DELETE ON {} TO {}').format(identifiers(API_TABLES),api))
+    con.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE ON collector_profiles,collector_friendships TO {}').format(api))
+    con.execute(sql.SQL('GRANT SELECT,INSERT ON collector_messages TO {}').format(api))
     con.execute(sql.SQL('GRANT SELECT ON {} TO {},{}').format(identifiers((*CATALOG_TABLES,'schema_migrations')),api,search))
     con.execute(sql.SQL('GRANT INSERT,UPDATE ON {} TO {}').format(identifiers(SEARCH_WRITE_TABLES),search))
     con.execute(sql.SQL('GRANT USAGE ON SEQUENCE catalog_offer_history_id_seq,catalog_raw_listings_id_seq TO {}').format(search))
@@ -83,6 +86,7 @@ def provision(con, passwords):
         con.execute(sql.SQL('CREATE POLICY gm_owner ON {} TO {} USING ({}) WITH CHECK ({})').format(ident,api,sql.SQL(condition),sql.SQL(condition)))
         con.execute(sql.SQL('CREATE POLICY gm_reader ON {} FOR SELECT TO {} USING (true)').format(ident,reader))
     con.execute(sql.SQL("CREATE POLICY gm_samples ON assets FOR SELECT TO {} USING (id IN ('pochita','2026_11_24_08_15','2026_11_24_08_16'))").format(api))
+    _collector_policies(con, api)
     con.execute('''CREATE OR REPLACE FUNCTION public.gm_recover_jobs() RETURNS void
         LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
         UPDATE public.jobs SET state='failed',message='서버가 재시작되어 중단됐어요. 다시 시도해 주세요.' WHERE state IN ('queued','running');
@@ -93,6 +97,46 @@ def provision(con, passwords):
     con.execute(sql.SQL('GRANT EXECUTE ON FUNCTION public.gm_recover_jobs() TO {}').format(api))
     con.execute('INSERT INTO schema_migrations VALUES(%s,now()) ON CONFLICT DO NOTHING', (db.SECURITY_VERSION,))
 
+
+
+def _collector_policies(con, api):
+    viewer = "current_setting('goodmorning.owner',true)"
+    participant = f"{viewer} IN (owner_a,owner_b)"
+    columns = {
+        'collector_profiles': [
+            ('read', 'SELECT', f"owner={viewer} OR ("
+                f"EXISTS(SELECT 1 FROM account_profiles p WHERE p.owner={viewer} AND p.profile_ready AND NOT p.deleting)"
+                f" AND (snapshot IS NOT NULL OR EXISTS(SELECT 1 FROM collector_friendships f WHERE "
+                f"({viewer}=f.owner_a AND collector_profiles.owner=f.owner_b) OR "
+                f"({viewer}=f.owner_b AND collector_profiles.owner=f.owner_a))))", None),
+            ('insert', 'INSERT', None, f"owner={viewer}"),
+            ('update', 'UPDATE', f"owner={viewer}", f"owner={viewer}"),
+        ],
+        'collector_friendships': [
+            ('read', 'SELECT', participant, None),
+            ('insert', 'INSERT', None, f"({participant}) AND requested_by={viewer} AND status='pending'"),
+            ('update', 'UPDATE', participant, participant),
+        ],
+        'collector_messages': [
+            ('read', 'SELECT',
+                f"EXISTS(SELECT 1 FROM collector_friendships f WHERE f.id=friendship AND f.status='accepted' AND ({participant}))", None),
+            ('insert', 'INSERT', None,
+                f"sender={viewer} AND EXISTS(SELECT 1 FROM collector_friendships f "
+                f"WHERE f.id=friendship AND f.status='accepted' AND ({participant}))"),
+        ],
+    }
+    for table, policies in columns.items():
+        ident = sql.Identifier(table)
+        con.execute(sql.SQL('ALTER TABLE {} ENABLE ROW LEVEL SECURITY; ALTER TABLE {} FORCE ROW LEVEL SECURITY').format(ident, ident))
+        for name, action, read, write in policies:
+            policy = sql.Identifier('gm_' + name)
+            con.execute(sql.SQL('DROP POLICY IF EXISTS {} ON {}').format(policy, ident))
+            statement = sql.SQL('CREATE POLICY {} ON {} FOR {} TO {}').format(policy, ident, sql.SQL(action), api)
+            if read:
+                statement += sql.SQL(' USING ({})').format(sql.SQL(read))
+            if write:
+                statement += sql.SQL(' WITH CHECK ({})').format(sql.SQL(write))
+            con.execute(statement)
 
 def initialize():
     with db.admin_connection() as con:

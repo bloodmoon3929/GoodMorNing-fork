@@ -57,9 +57,9 @@ Future<bool> confirmAssetDeletion(
                         autocorrect: false,
                         enableSuggestions: false,
                         onChanged: (_) => update(() => error = null),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: '삭제할 에셋 이름',
-                          hintText: '이름을 직접 입력하세요',
+                          hintText: asset['name'] as String,
                         ),
                       ),
                     ],
@@ -96,11 +96,12 @@ Future<bool> confirmAssetDeletion(
                       });
                       if (ctx.mounted) Navigator.pop(ctx, true);
                     } catch (e) {
-                      if (ctx.mounted)
+                      if (ctx.mounted) {
                         update(() {
                           busy = false;
                           error = e.toString();
                         });
+                      }
                     }
                   },
             child: Text(busy ? '삭제 중…' : '확인하고 삭제'),
@@ -135,18 +136,20 @@ class _AssetTrashDialogState extends State<AssetTrashDialog> {
       final result = List<Map<String, dynamic>>.from(
         await Api.get('/api/trash'),
       );
-      if (mounted)
+      if (mounted) {
         setState(() {
           rows = result;
           loading = false;
           error = null;
         });
+      }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           loading = false;
           error = e.toString();
         });
+      }
     }
   }
 
@@ -154,18 +157,20 @@ class _AssetTrashDialogState extends State<AssetTrashDialog> {
     setState(() => restoring.add(id));
     try {
       await Api.post('/api/trash/$id/restore');
-      if (mounted)
+      if (mounted) {
         setState(() {
           rows.removeWhere((a) => a['id'] == id);
           restoring.remove(id);
           error = null;
         });
+      }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           restoring.remove(id);
           error = e.toString();
         });
+      }
     }
   }
 

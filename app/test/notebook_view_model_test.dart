@@ -1,0 +1,62 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:goodmorning/studio/notebook_model.dart';
+import 'package:goodmorning/studio/notebook_view_model.dart';
+
+class _Store implements NotebookStore {
+  final saved = <String, NotebookDocument>{};
+  bool unavailable = false;
+
+  @override
+  Future<List<String>> keys() async => saved.keys.toList();
+
+  @override
+  Future<NotebookDocument> read(String key) async =>
+      saved[key]?.copy() ?? NotebookDocument(key, null);
+
+  @override
+  Future<void> write(NotebookDocument doc) async {
+    if (unavailable) throw StateError('temporary failure');
+    saved[doc.key] = doc.copy();
+  }
+}
+
+void main() {
+  test('a failed publication retains the draft for a retry', () async {
+    final store = _Store();
+    final model = NotebookViewModel(store);
+    addTearDown(model.dispose);
+    await model.open(firstNotebookPage);
+    model.edit();
+    model.add({'name': '스티커'});
+    store.unavailable = true;
+    expect(await model.publish(), isFalse);
+    expect(model.document!.items, isEmpty);
+    expect(model.draft!.items.single['name'], '스티커');
+    store.unavailable = false;
+    expect(await model.publish(), isTrue);
+    expect(model.draft, isNull);
+    expect(store.saved[firstNotebookPage]!.items.single['name'], '스티커');
+  });
+
+  test(
+    'turning respects ordered saved pages and preserves a cancelled draft',
+    () async {
+      final store = _Store()
+        ..saved['page:10'] = NotebookDocument('page:10', {'future': true})
+        ..saved['page:2'] = NotebookDocument('page:2', {'future': 'preserved'});
+      final model = NotebookViewModel(store);
+      addTearDown(model.dispose);
+      await model.open(firstNotebookPage, refreshPages: true);
+      expect(model.pages, [firstNotebookPage, 'page:2', 'page:10']);
+      expect(await model.turn(1), isTrue);
+      model.edit();
+      model.add({'name': '추가'});
+      expect(await model.turn(1), isFalse);
+      model.cancel();
+      expect(model.visible!.items, isEmpty);
+      expect(model.visible!.data['future'], 'preserved');
+      expect(await model.turn(1), isTrue);
+      expect(await model.turn(1), isFalse);
+    },
+  );
+}

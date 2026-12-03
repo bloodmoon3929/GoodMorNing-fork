@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 import 'api.dart';
 import 'nearby_map.dart';
+import 'collectors/collector_repository.dart';
+import 'collectors/collector_screens.dart';
 
 /// Session-only consent. Coordinates are never written to browser storage.
 class NearbyController extends ChangeNotifier {
@@ -27,6 +29,7 @@ class NearbyController extends ChangeNotifier {
   String message = '위치 공유가 꺼져 있어요.';
   int alertSerial = 0, _epoch = 0;
   List<RadarGroup> groups = [];
+  List<CollectorCard> collectors = [];
   DateTime? updatedAt;
   ({double latitude, double longitude})? mapCenter;
   int remainingSeconds = 0;
@@ -272,6 +275,20 @@ class NearbyController extends ChangeNotifier {
         ? '약 1km 안에서 위치 공유를 켠 사용자가 있어요.'
         : '근처에서 위치 공유를 켠 사용자를 기다리고 있어요.';
     if (result['notify'] == true) alertSerial++;
+    // Discovery is optional alongside the anonymous radar and can fail independently.
+    unawaited(_loadCollectors(epoch));
+  }
+
+  Future<void> _loadCollectors(int epoch) async {
+    List<CollectorCard> result;
+    try {
+      result = await const CollectorRepository().nearby();
+    } catch (_) {
+      result = [];
+    }
+    if (epoch != _epoch || !active) return;
+    collectors = result;
+    notifyListeners();
   }
 
   void stop([String reason = '위치 공유를 껐어요. 연결이 끊긴 경우에도 서버에서 90초 안에 만료돼요.']) {
@@ -287,6 +304,7 @@ class NearbyController extends ChangeNotifier {
     active = false;
     starting = false;
     groups = [];
+    collectors = [];
     updatedAt = null;
     mapCenter = null;
     remainingSeconds = 0;
@@ -430,6 +448,12 @@ class _NearbyPageState extends State<NearbyPage> {
           title: const Text('근처 수집가'),
           backgroundColor: const Color(0xffeef7fc),
           actions: [
+            if (member == true)
+              IconButton(
+                tooltip: '친구와 대화',
+                icon: const Icon(Icons.forum_outlined),
+                onPressed: () => openCollectorsInbox(context),
+              ),
             IconButton(
               tooltip: '거리·방향 공유 안내',
               icon: const Icon(Icons.info_outline),
@@ -439,7 +463,7 @@ class _NearbyPageState extends State<NearbyPage> {
                   title: const Text('서로 켠 동안만 보여요'),
                   content: const SingleChildScrollView(
                     child: Text(
-                      '이번 15분 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 이름·사진·좌표·정확한 거리는 공개하지 않아요. 같은 구간의 수집가는 묶어서 보여요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버 메모리에서만 처리해요. 다른 앱·탭 이동, 로그아웃, 15분 경과 시 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. DB나 이동 이력에는 저장하지 않아요.',
+                      '이번 15분 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 같은 구간의 수집가는 묶어서 보여요. 공개 설정을 켠 다이어리와 닉네임은 레이더 집계와 별도로 표시돼요. 좌표나 정확한 거리는 공개하지 않아요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버 메모리에서만 처리해요. 다른 앱·탭 이동, 로그아웃, 15분 경과 시 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. DB나 이동 이력에는 저장하지 않아요.',
                     ),
                   ),
                   actions: [
@@ -453,275 +477,304 @@ class _NearbyPageState extends State<NearbyPage> {
             ),
           ],
         ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        body: LayoutBuilder(
+          builder: (context, bounds) {
+            final wide = bounds.maxWidth >= 880;
+            final overview = <Widget>[
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        active ? Icons.radar : Icons.location_off_outlined,
-                        color: active ? const Color(0xff4d8879) : muted,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        active
-                            ? '위치 공유 중'
-                            : controller.starting
-                            ? '위치 확인 중'
-                            : '위치 공유 꺼짐',
-                        style: const TextStyle(color: muted),
-                      ),
-                      const Spacer(),
-                      const Icon(Icons.north, size: 15, color: muted),
-                      const SizedBox(width: 4),
-                      const Text(
-                        '위쪽은 북쪽',
-                        style: TextStyle(color: muted, fontSize: 12),
-                      ),
-                    ],
+                  Icon(
+                    active ? Icons.radar : Icons.location_off_outlined,
+                    color: active ? const Color(0xff4d8879) : muted,
+                    size: 18,
                   ),
-                  const SizedBox(height: 20),
-                  Text(
-                    active && controller.updatedAt != null
-                        ? '우리 근처에 ${controller.count}명'
-                        : '우리 근처, 누가 있을까요?',
-                    style: const TextStyle(
-                      fontSize: 25,
-                      fontWeight: FontWeight.bold,
-                      color: ink,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
+                  const SizedBox(width: 8),
                   Text(
                     active
-                        ? controller.message
-                        : '서로 공유를 켠 수집가의 거리와 방향을 가볍게 살펴봐요.',
-                    style: const TextStyle(color: muted, height: 1.5),
+                        ? '위치 공유 중'
+                        : controller.starting
+                        ? '위치 확인 중'
+                        : '위치 공유 꺼짐',
+                    style: const TextStyle(color: muted),
                   ),
-                  const SizedBox(height: 16),
-                  if (!active && !controller.starting) ...[
-                    if (member == null && error == null)
-                      const LinearProgressIndicator(),
-                    if (member == false)
-                      const Text(
-                        '로그인과 첫 프로필 설정을 마치면 사용할 수 있어요.',
-                        style: TextStyle(color: muted),
-                      ),
-                    if (member == true) ...[
-                      const Text(
-                        '이번 15분 동안 내 대략적인 거리·방향도 공유 중인 사람들에게 표시돼요. 앱을 벗어나면 꺼지고 위치는 DB에 저장하지 않아요.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.6,
-                          color: muted,
-                        ),
-                      ),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: agreed,
-                        onChanged: (value) =>
-                            setState(() => agreed = value ?? false),
-                        title: const Text(
-                          '이번 위치·거리·방향 공유에 동의해요.',
-                          style: TextStyle(fontSize: 14),
-                        ),
-                      ),
-                    ],
-                    Text(
-                      controller.message,
-                      style: const TextStyle(fontSize: 12, color: muted),
-                    ),
-                  ],
-                  if (controller.starting) ...[
-                    Text(
-                      controller.message,
-                      style: const TextStyle(color: muted),
-                    ),
-                    const SizedBox(height: 8),
-                    const LinearProgressIndicator(),
-                  ],
-                  const SizedBox(height: 12),
-                  if (error != null) ...[
-                    Text(error!, style: const TextStyle(color: Colors.red)),
-                    TextButton(onPressed: load, child: const Text('연결 다시 확인')),
-                  ],
-                  if (mapAvailable) ...[
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        icon: Icon(
-                          showingMap ? Icons.radar : Icons.map_outlined,
-                        ),
-                        label: Text(showingMap ? '레이더 보기' : '지도 보기'),
-                        onPressed: () {
-                          if (showingMap) {
-                            setState(() => mapSession = null);
-                          } else {
-                            showMap(session);
-                          }
-                        },
-                      ),
-                    ),
-                    if (!showingMap && failedMapSession == session)
-                      const Text(
-                        '지도를 불러오지 못해 레이더를 표시해요.',
-                        style: TextStyle(fontSize: 12, color: muted),
-                      ),
-                  ],
-                  if (showingMap)
-                    NearbyMap(
-                      latitude: center.latitude,
-                      longitude: center.longitude,
-                      groups: [
-                        for (final group in controller.groups)
-                          if (group.direction != null)
-                            {
-                              'key': group.key,
-                              'band': group.band,
-                              'direction': group.direction,
-                              'count': group.count,
-                              'label': group.label,
-                            },
-                      ],
-                      selected: chosen?.key,
-                      onSelect: (key) {
-                        final group = controller.groups
-                            .where((group) => group.key == key)
-                            .firstOrNull;
-                        if (group != null) select(group);
-                      },
-                      onFailure: () {
-                        if (mapSession != session) return;
-                        setState(() {
-                          mapSession = null;
-                          failedMapSession = session;
-                        });
-                      },
-                    )
-                  else
-                    RadarChart(
-                      groups: controller.groups,
-                      photo: photo,
-                      selected: selected,
-                      onSelect: select,
-                      active: active,
-                    ),
-                  const Center(
-                    child: Text(
-                      '안쪽부터 약 300m · 600m · 1km',
-                      style: TextStyle(fontSize: 12, color: muted),
-                    ),
+                  const Spacer(),
+                  const Icon(Icons.north, size: 15, color: muted),
+                  const SizedBox(width: 4),
+                  const Text(
+                    '위쪽은 북쪽',
+                    style: TextStyle(color: muted, fontSize: 12),
                   ),
-                  const SizedBox(height: 16),
-                  if (controller.groups.any(
-                    (group) => group.direction == null,
-                  )) ...[
-                    const Text(
-                      '방향을 알기 어려운 수집가',
-                      style: TextStyle(color: ink, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        for (final group in controller.groups.where(
-                          (group) => group.direction == null,
-                        ))
-                          ActionChip(
-                            avatar: const Icon(Icons.people_outline, size: 18),
-                            label: Text('${group.distance} · ${group.count}명'),
-                            onPressed: () => select(group),
-                          ),
-                      ],
-                    ),
-                    const Text(
-                      '위치 오차가 크거나 너무 가까우면 거리만 표시해요.',
-                      style: TextStyle(color: muted, fontSize: 12),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          chosen == null
-                              ? Icons.explore_outlined
-                              : Icons.people_outline,
-                          color: ink,
-                          size: 26,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                chosen == null
-                                    ? (active && controller.count == 0
-                                          ? '공유 중인 수집가를 기다리고 있어요'
-                                          : active
-                                          ? '아이콘을 눌러 살펴보세요'
-                                          : '나를 중심으로 가까운 수집가 찾기')
-                                    : '익명 수집가 ${chosen.count}명',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: ink,
-                                ),
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                chosen == null
-                                    ? '이름이나 사진, 정확한 위치는 공개하지 않아요.'
-                                    : '${chosen.distance} · ${chosen.bearing}',
-                                style: const TextStyle(
-                                  color: muted,
-                                  fontSize: 13,
-                                  height: 1.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (active) ...[
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: listGroups,
-                        icon: const Icon(Icons.list_alt, size: 18),
-                        label: const Text('목록으로 보기'),
-                      ),
-                    ),
-                    Text(
-                      controller.updatedAt == null
-                          ? '위치를 확인하고 있어요…'
-                          : '30초마다 갱신 · 공유 약 ${(controller.remainingSeconds / 60).ceil()}분 남음',
-                      style: const TextStyle(fontSize: 12, color: muted),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      '대략적인 구간이에요. 실제 거리·방향은 GPS 오차에 따라 달라질 수 있어요.',
-                      style: TextStyle(fontSize: 12, color: muted, height: 1.5),
-                    ),
-                  ],
                 ],
               ),
-            ),
-          ),
+              const SizedBox(height: 20),
+              Text(
+                active && controller.updatedAt != null
+                    ? '우리 근처에 ${controller.count}명'
+                    : '우리 근처, 누가 있을까요?',
+                style: const TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.bold,
+                  color: ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                active ? controller.message : '서로 공유를 켠 수집가의 거리와 방향을 가볍게 살펴봐요.',
+                style: const TextStyle(color: muted, height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              if (!active && !controller.starting) ...[
+                if (member == null && error == null)
+                  const LinearProgressIndicator(),
+                if (member == false)
+                  const Text(
+                    '로그인과 첫 프로필 설정을 마치면 사용할 수 있어요.',
+                    style: TextStyle(color: muted),
+                  ),
+                if (member == true) ...[
+                  const Text(
+                    '이번 15분 동안 내 대략적인 거리·방향도 공유 중인 사람들에게 표시돼요. 앱을 벗어나면 꺼지고 위치는 DB에 저장하지 않아요.',
+                    style: TextStyle(fontSize: 13, height: 1.6, color: muted),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: agreed,
+                    onChanged: (value) =>
+                        setState(() => agreed = value ?? false),
+                    title: const Text(
+                      '이번 위치·거리·방향 공유에 동의해요.',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                  ),
+                ],
+                Text(
+                  controller.message,
+                  style: const TextStyle(fontSize: 12, color: muted),
+                ),
+              ],
+              if (controller.starting) ...[
+                Text(controller.message, style: const TextStyle(color: muted)),
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(),
+              ],
+              const SizedBox(height: 12),
+              if (error != null) ...[
+                Text(error!, style: const TextStyle(color: Colors.red)),
+                TextButton(onPressed: load, child: const Text('연결 다시 확인')),
+              ],
+              if (active && controller.collectors.isNotEmpty) ...[
+                const Text(
+                  '근처의 공개 다이어리',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                for (final card in controller.collectors)
+                  CollectorCover(
+                    card: card,
+                    onOpen: () => openCollectorDiary(context, card),
+                  ),
+                const SizedBox(height: 12),
+              ],
+            ];
+            final radar = <Widget>[
+              if (mapAvailable) ...[
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    icon: Icon(showingMap ? Icons.radar : Icons.map_outlined),
+                    label: Text(showingMap ? '레이더 보기' : '지도 보기'),
+                    onPressed: () {
+                      if (showingMap) {
+                        setState(() => mapSession = null);
+                      } else {
+                        showMap(session);
+                      }
+                    },
+                  ),
+                ),
+                if (!showingMap && failedMapSession == session)
+                  const Text(
+                    '지도를 불러오지 못해 레이더를 표시해요.',
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+              ],
+              if (showingMap)
+                NearbyMap(
+                  latitude: center.latitude,
+                  longitude: center.longitude,
+                  groups: [
+                    for (final group in controller.groups)
+                      if (group.direction != null)
+                        {
+                          'key': group.key,
+                          'band': group.band,
+                          'direction': group.direction,
+                          'count': group.count,
+                          'label': group.label,
+                        },
+                  ],
+                  selected: chosen?.key,
+                  onSelect: (key) {
+                    final group = controller.groups
+                        .where((group) => group.key == key)
+                        .firstOrNull;
+                    if (group != null) select(group);
+                  },
+                  onFailure: () {
+                    if (mapSession != session) return;
+                    setState(() {
+                      mapSession = null;
+                      failedMapSession = session;
+                    });
+                  },
+                )
+              else
+                RadarChart(
+                  groups: controller.groups,
+                  photo: photo,
+                  selected: selected,
+                  onSelect: select,
+                  active: active,
+                ),
+              const Center(
+                child: Text(
+                  '안쪽부터 약 300m · 600m · 1km',
+                  style: TextStyle(fontSize: 12, color: muted),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ];
+            final detail = <Widget>[
+              if (controller.groups.any(
+                (group) => group.direction == null,
+              )) ...[
+                const Text(
+                  '방향을 알기 어려운 수집가',
+                  style: TextStyle(color: ink, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final group in controller.groups.where(
+                      (group) => group.direction == null,
+                    ))
+                      ActionChip(
+                        avatar: const Icon(Icons.people_outline, size: 18),
+                        label: Text('${group.distance} · ${group.count}명'),
+                        onPressed: () => select(group),
+                      ),
+                  ],
+                ),
+                const Text(
+                  '위치 오차가 크거나 너무 가까우면 거리만 표시해요.',
+                  style: TextStyle(color: muted, fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+              ],
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      chosen == null
+                          ? Icons.explore_outlined
+                          : Icons.people_outline,
+                      color: ink,
+                      size: 26,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            chosen == null
+                                ? (active && controller.count == 0
+                                      ? '공유 중인 수집가를 기다리고 있어요'
+                                      : active
+                                      ? '아이콘을 눌러 살펴보세요'
+                                      : '나를 중심으로 가까운 수집가 찾기')
+                                : '익명 수집가 ${chosen.count}명',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: ink,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            chosen == null
+                                ? '레이더에는 거리 구간과 인원수가 표시돼요.'
+                                : '${chosen.distance} · ${chosen.bearing}',
+                            style: const TextStyle(
+                              color: muted,
+                              fontSize: 13,
+                              height: 1.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (active) ...[
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: listGroups,
+                    icon: const Icon(Icons.list_alt, size: 18),
+                    label: const Text('목록으로 보기'),
+                  ),
+                ),
+                Text(
+                  controller.updatedAt == null
+                      ? '위치를 확인하고 있어요…'
+                      : '30초마다 갱신 · 공유 약 ${(controller.remainingSeconds / 60).ceil()}분 남음',
+                  style: const TextStyle(fontSize: 12, color: muted),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '대략적인 구간이에요. 실제 거리·방향은 GPS 오차에 따라 달라질 수 있어요.',
+                  style: TextStyle(fontSize: 12, color: muted, height: 1.5),
+                ),
+              ],
+            ];
+            Widget column(List<Widget> children) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            );
+            return Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: wide ? 1210 : 560),
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    wide ? 28 : 16,
+                    12,
+                    wide ? 28 : 16,
+                    24,
+                  ),
+                  child: wide
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 3, child: column(radar)),
+                            const SizedBox(width: 24),
+                            Expanded(
+                              flex: 2,
+                              child: column([...overview, ...detail]),
+                            ),
+                          ],
+                        )
+                      : column([...overview, ...radar, ...detail]),
+                ),
+              ),
+            );
+          },
         ),
         bottomNavigationBar: SafeArea(
           top: false,

@@ -24,7 +24,7 @@ from PIL import Image
 from .gpu import Segmenter
 from .depth import DepthEstimator
 from .stickers import generate, normalized_image
-from . import notebook, asset_trash, admin, social_auth, nearby, accounts, account_policy
+from . import notebook, asset_trash, admin, social_auth, nearby, accounts, account_policy, collectors
 from .admin_approval import REMOTE_PATHS
 from .db import Jsonb, connection, owner_scope, current_owner
 from .goods import api as goods_api
@@ -158,6 +158,7 @@ async def lifespan(app):
 
 app = FastAPI(title='굿모닝 · local studio', lifespan=lifespan)
 nearby.attach(app)
+collectors.register(app, DATA)
 accounts.register(app)
 account_policy.register(app)
 ALLOWED_ORIGINS = [origin.strip() for origin in os.getenv('GOODMORNING_FRONTEND_ORIGINS', 'https://niraaah.github.io').split(',') if origin.strip()]
@@ -195,7 +196,7 @@ async def same_origin(request: Request, call_next):
         async with accounts.owner_lock(request.state.owner):
             response=await dispatch()
     else:response=await dispatch()
-    if request.url.path.startswith(('/api/nearby/', '/api/admin/')):
+    if request.url.path.startswith(('/api/nearby/', '/api/admin/', '/api/collectors/')):
         response.headers['Cache-Control']='no-store'
     response.headers['Referrer-Policy']='no-referrer'
     response.headers['X-Content-Type-Options']='nosniff'

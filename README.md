@@ -8,7 +8,7 @@
 
 개발 변경은 고정 개발 브랜치 **`niraaah`**에서 PR로 올립니다. 빌드·보안 검사를 거쳐 **`main`**에 병합하며, PR에서는 배포하지 않습니다. 병합 후에도 `niraaah`를 유지합니다. [브랜치 운영 방법](CONTRIBUTING.md)을 참고하세요.
 
-원본 [프로토타입](https://github.com/mokma18/goodmorning-prototype-demo)의 홈·다이어리·훔쳐보기 소스를 재사용합니다. **Flutter 앱의 HtmlElementView 안에 원본 HTML/CSS/JS 화면을 넣은 혼합 구조**이며, 모든 UI를 네이티브 Flutter 위젯으로 다시 그린 구현은 아닙니다. 다이어리는 원본의 투명 바인더, 표지·링 여닫기, 사진·마스킹테이프, 입체 스티커, 페이지 넘김, 편집/취소/게시 UI를 사용합니다. 에셋함과 사진의 SAM 2 선택 창은 Flutter입니다.
+홈·금고·에셋함·다이어리·훔쳐보기는 Dart/Flutter 화면입니다. 모바일은 하단 탭, PC는 왼쪽 탐색과 넓은 작업 공간을 사용합니다. 다이어리 편집은 Flutter 화면과 ViewModel, 기존 노트북 API를 호출하는 Repository로 나눴습니다. [원본 프로토타입](https://github.com/mokma18/goodmorning-prototype-demo)의 샘플 사진과 고정 스티커 에셋은 빌드 때 가져옵니다. 지도 배경과 관리자 조회에는 기존 전용 웹 리소스를 사용합니다.
 
 스티커의 테두리·볼록 메시·유광 GLB 생성 함수는 [goodmorning-3d](https://github.com/bloodmoon3929/goodmorning-3d)의 `pipeline/sticker.py`에서 재사용합니다. 사물함 설정·스티커 배치와 생성한 에셋·다이어리는 PC의 DB에 계정별로 저장합니다.
 
@@ -146,20 +146,20 @@ GoodMorNing/
 │  │  ├─ api.dart              API 요청과 업로드
 │  │  ├─ asset_actions.dart    이름 입력 삭제 확인·휴지통·복구
 │  │  ├─ goods_match_dialog.dart 사진 검색·굿즈 후보 선택·재촬영 안내
-│  │  ├─ diary_scene.dart      Flutter ↔ Three.js 메시지 연결
-│  │  ├─ reference_view.dart   원본 홈·훔쳐보기·메뉴 ↔ Flutter 탭 연결
+│  │  ├─ studio/              금고·다이어리·탭 화면, ViewModel 및 노트북 Repository
+│  │  ├─ collectors/          공개 다이어리·친구 요청·대화 화면과 API Repository
 │  │  ├─ photo_selection.dart 사진 영역 선택 전용 터치 처리
 │  │  └─ studio_dialog.dart   모달 아래 HTML 화면의 터치 차단
 │  ├─ assets/wordmark.png      원본 프로토타입 워드마크
 │  ├─ web/                    웹 진입점·아이콘·manifest
 │  │  ├─ admin/               주소로만 여는 DB 조회 화면 (/admin)
-│  │  ├─ reference/           빌드 때 원본 소스·폰트·샘플 복사 (Git 제외)
-│  │  └─ scene/               빌드 때 입체 렌더러 복사 (Git 제외)
+│  │  └─ nearby/              레이더에서 여는 MapLibre 지도
 │  ├─ test/                   API 응답 처리 테스트
 │  └─ pubspec.yaml
 ├─ server/
 │  ├─ app.py                  FastAPI, 작업 큐, 파일 제공
-│  ├─ nearby.py               동의 기반 근처 감지·메모리 TTL·알림 제한 (DB 저장 없음)
+│  ├─ nearby.py               동의한 계정의 근처 감지와 메모리 TTL
+│  ├─ collectors.py           공개 장, 친구 요청, 1:1 굿즈 질문
 │  ├─ db.py                   제한된 PostgreSQL 연결 풀·트랜잭션별 소유자 전달
 │  ├─ db_security.py          오프라인 역할/권한 설정·12개 테이블 FORCE RLS
 │  ├─ diary_schema.sql        사용자·소유권 연결·다이어리·페이지·배치 구조

@@ -204,7 +204,8 @@ def test_barcode_links_are_reusable_only_by_the_asset_owner(secured):
         con.execute("INSERT INTO ownership VALUES('asset','barcode-asset','guest-a')")
         con.execute("INSERT INTO assets VALUES('barcode-asset','test','sticker','test',now(),'{}')")
         catalog.link_asset(con, 'barcode-asset', 'guest-a', goods)
-        assert barcode.lookup(con, 'guest-a', code)['title'] == goods['title']
+        source, item = barcode.lookup(con, 'guest-a', code)
+        assert source == 'personal' and item['title'] == goods['title']
         assert api.selection(con, 'guest-a', '', '', '', '', raw)['barcode'] == code
         con.execute("INSERT INTO asset_trash VALUES('guest-a','barcode-asset',now())")
         assert barcode.lookup(con, 'guest-a', code) is None
@@ -214,7 +215,8 @@ def test_barcode_links_are_reusable_only_by_the_asset_owner(secured):
         con.execute("SELECT set_config('goodmorning.owner','guest-b',true)")
         assert barcode.lookup(con, 'guest-b', code) is None
         assert barcode.lookup(con, 'guest-a', code) is None
-        assert '릴리에' in barcode.lookup(con, 'guest-b', barcode.normalize('4580416905367'))['title']
+        source, item = barcode.lookup(con, 'guest-b', barcode.normalize('4580416905367'))
+        assert source == 'seed' and '릴리에' in item['title']
         with pytest.raises(HTTPException) as error:
             api.selection(con, 'guest-b', '', '', '', '', raw)
         assert error.value.status_code == 422
@@ -225,18 +227,32 @@ def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secur
     from fastapi.testclient import TestClient
     from server.goods import api, barcode
 
-    _, urls = secured
+    admin, urls = secured
+    admin.execute("""INSERT INTO catalog_products (id,name,state,created_at,updated_at)
+                     VALUES ('test-product','등록한 상품','verified',now(),now())""")
+    admin.execute("""INSERT INTO catalog_variants (id,product_id,name,barcode,created_at)
+                     VALUES ('test-variant','test-product','기본','036000291452',now())""")
+    admin.execute("""INSERT INTO catalog_malls VALUES
+                     ('test-mall','테스트 판매처','https://www.amiami.com','crawl',now())""")
+    admin.execute("""INSERT INTO catalog_offers
+                     (id,mall_id,external_id,variant_id,title,title_search,url,observed_at,created_at)
+                     VALUES ('test-offer','test-mall','1','test-variant','등록한 상품','등록한 상품',
+                             'https://www.amiami.com/eng/detail/?gcode=TEST',now(),now())""")
+    admin.commit()
     monkeypatch.setenv('GOODMORNING_API_DATABASE_URL', urls['api'])
     db.initialize()
     raw = '4002293401102'
     code = barcode.normalize(raw)
+    photo = 'https://i5.walmartimages.com/test.jpg'
     calls = []
 
     def external(digits):
         calls.append(digits)
         if digits != raw:
             return {'state': 'rate_limited'}
-        return {'state': 'found', 'item': {'barcode': code, 'title': '상품 후보',
+        return {'state': 'found', 'cached': len(calls) > 1,
+                'item': {'barcode': code, 'title': '상품 후보',
+                'product_image_url': photo,
                 'url': 'https://www.upcitemdb.com/upc/'+raw}}
 
     monkeypatch.setattr(api, 'external_barcode', external)
@@ -251,12 +267,19 @@ def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secur
     api.register(app, db.connection, None)
     with TestClient(app, headers={'x-test-owner': 'guest-a'}) as client:
         seed = client.get('/api/goods/barcodes/4580416905367').json()
-        assert seed['item'] and not calls
+        assert seed['item'] and seed['lookup_source'] == 'seed' and not calls
+        stored = client.get('/api/goods/barcodes/036000291452').json()
+        assert stored['lookup_source'] == 'catalog'
+        assert stored['item']['title'] == '등록한 상품' and not calls
         assert client.get('/api/goods/barcodes/4002293401103').status_code == 422
         assert not calls
         candidate = client.get('/api/goods/barcodes/'+raw).json()
         search_id, candidate_id = candidate['confirmation_search_id'], candidate['item']['id']
-        assert client.get('/api/goods/barcodes/'+code).json() == candidate
+        assert candidate['lookup_source'] == 'upcitemdb_live'
+        assert candidate['item']['product_image_url'] == photo
+        assert client.get('/api/goods/barcodes/'+code).json() == {
+            **candidate, 'lookup_source': 'upcitemdb_cached',
+        }
         assert calls == [raw]
         with db.owner_scope('guest-b'), db.connection() as con:
             assert api.stored_barcode_candidate(con, 'guest-a', code) is None
@@ -272,7 +295,12 @@ def test_upcitemdb_candidate_is_owner_scoped_and_reused_after_confirmation(secur
             catalog.link_asset(con, 'upc-asset', 'guest-a', goods)
         linked = client.get('/api/goods/barcodes/'+raw).json()
         assert linked['item']['title'] == goods['title']
+        assert linked['item']['product_image_url'] == photo
+        assert linked['lookup_source'] == 'personal'
         assert 'confirmation_search_id' not in linked and calls == [raw]
+        other = client.get('/api/goods/barcodes/'+raw, headers={'x-test-owner': 'guest-b'}).json()
+        assert other['lookup_source'] == 'upcitemdb_cached'
+        assert other['confirmation_search_id'] != search_id
         missed = client.get('/api/goods/barcodes/6978312625515').json()
         assert missed['item'] is None and missed['external_lookup'] == 'rate_limited'
 def test_external_admin_requires_matching_local_approval(secured, monkeypatch):

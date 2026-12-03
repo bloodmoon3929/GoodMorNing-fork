@@ -1,0 +1,33 @@
+-- Account-owned opt-in snapshots and participant-only questions.
+-- No presence or location records are stored in these tables.
+CREATE TABLE IF NOT EXISTS collector_profiles (
+    owner text PRIMARY KEY REFERENCES account_profiles(owner) ON DELETE CASCADE,
+    public_id uuid NOT NULL UNIQUE,
+    nickname text NOT NULL CHECK(length(nickname) BETWEEN 1 AND 24),
+    snapshot jsonb,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS collector_friendships (
+    id uuid PRIMARY KEY,
+    owner_a text NOT NULL REFERENCES collector_profiles(owner) ON DELETE CASCADE,
+    owner_b text NOT NULL REFERENCES collector_profiles(owner) ON DELETE CASCADE,
+    requested_by text NOT NULL,
+    status text NOT NULL CHECK(status IN ('pending', 'accepted', 'closed')),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK(owner_a < owner_b AND requested_by IN (owner_a, owner_b)),
+    UNIQUE(owner_a, owner_b)
+);
+CREATE INDEX IF NOT EXISTS collector_friendships_owner_b ON collector_friendships(owner_b);
+
+CREATE TABLE IF NOT EXISTS collector_messages (
+    id uuid PRIMARY KEY,
+    friendship uuid NOT NULL REFERENCES collector_friendships(id) ON DELETE CASCADE,
+    sender text NOT NULL,
+    message text NOT NULL CHECK(length(message) BETWEEN 1 AND 1000),
+    goods_title text CHECK(length(goods_title) BETWEEN 1 AND 300),
+    sent_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS collector_messages_thread ON collector_messages(friendship, sent_at DESC, id DESC);
+
+INSERT INTO schema_migrations VALUES('20261203_collectors_v1', now()) ON CONFLICT DO NOTHING;
