@@ -144,7 +144,7 @@ impl DefaultSetting {
             DefaultSetting::ListenAddress => "127.0.0.1:8790",
             DefaultSetting::DataDirectory => "data",
             DefaultSetting::FrontendOrigin => "https://niraaah.github.io",
-            DefaultSetting::MigrationsDirectory => "db/migrations",
+            DefaultSetting::MigrationsDirectory => "backend/db/migrations",
             DefaultSetting::AccessKeyFile => "access.key",
         }
     }

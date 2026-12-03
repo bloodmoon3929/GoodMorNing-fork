@@ -7,7 +7,7 @@ COPY backend/server/requirements.txt /tmp/goodmorning-requirements.txt
 RUN pip install --no-cache-dir -r /tmp/goodmorning-requirements.txt     && mkdir -p /var/lib/goodmorning     && chown 10001:10001 /var/lib/goodmorning
 COPY backend/server /srv/goodmorning/backend/server
 COPY backend/scripts /srv/goodmorning/backend/scripts
-COPY db/legacy /srv/goodmorning/db/legacy
+COPY backend/db/legacy /srv/goodmorning/backend/db/legacy
 COPY frontend/assets /srv/goodmorning/frontend/assets
 
 USER 10001:10001

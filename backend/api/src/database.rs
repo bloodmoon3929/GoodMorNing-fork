@@ -1,4 +1,4 @@
-//! Connecting to PostgreSQL and applying `db/migrations`.
+//! Connecting to PostgreSQL and applying `backend/db/migrations`.
 
 use std::path::Path;
 

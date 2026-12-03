@@ -72,7 +72,7 @@
 - [x] 스티커를 꾹 누르면 옆에 이름·굿즈·링크 메모지
 - [x] 레이더 공개 다이어리 옆에 그 다이어리의 방명록 (다이어리별 방명록)
 
-- [x] 저장소를 frontend / backend / db로 정리, 불필요 파일 삭제, SQL 한 곳(db/)
+- [x] 저장소를 frontend / backend / db로 정리, 불필요 파일 삭제, SQL 한 곳(backend/db/)
 - [x] Rust 전환 설계서(docs/backend-rust-design.md)와 새 DB 스키마
 - [x] Rust API 1단계: 인증 토큰·다이어리·금고 (테스트·CI 포함)
 - [ ] Rust API 2단계: 보물함·휴지통·파일, AI 작업 큐와 Python 워커

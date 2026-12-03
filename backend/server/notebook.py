@@ -17,7 +17,7 @@ DEFAULT_BOOK_TITLE = '나의 수집 다이어리'
 
 
 def initialize(con, data):
-    # Tables are created from db/legacy/schema.sql.
+    # Tables are created from backend/db/legacy/schema.sql.
     (data / 'notebook-files').mkdir(exist_ok=True)
 
 

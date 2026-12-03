@@ -66,7 +66,7 @@
 
 ## 다이어리와 스티커 기능
 
-상품 데이터는 PC의 PostgreSQL(Docker)에 지속적으로 저장합니다. 판매처별 상품 후보·가격 관측 기록·수집 작업·상품 이미지·모델 버전별 임베딩과 개인 에셋 연결을 분리했습니다. 수집 실패 시 과거 상품도 다시 비교하며, 화면에는 수집 날짜를 표시합니다. 기존 에셋·다이어리 데이터는 유지합니다. [현재 DB 구조](docs/database.md), 실행 스키마는 `db/legacy/schema.sql`·`db/legacy/catalog.sql`을 참고하세요.
+상품 데이터는 PC의 PostgreSQL(Docker)에 지속적으로 저장합니다. 판매처별 상품 후보·가격 관측 기록·수집 작업·상품 이미지·모델 버전별 임베딩과 개인 에셋 연결을 분리했습니다. 수집 실패 시 과거 상품도 다시 비교하며, 화면에는 수집 날짜를 표시합니다. 기존 에셋·다이어리 데이터는 유지합니다. [현재 DB 구조](docs/database.md), 실행 스키마는 `backend/db/legacy/schema.sql`·`backend/db/legacy/catalog.sql`을 참고하세요.
 
 - **편집 → 개체 선택 → 모서리 드래그**로 사진·스티커 크기를 조절합니다. 위 툴바의 **회전**을 누르면 툴바가 **적용 / 취소**로 바뀌고 네 모서리가 회전 핸들로 전환됩니다. 회전 커서가 표시된 모서리를 드래그하면 개체 중심을 기준으로 자유롭게 돌아가며, **적용**하면 각도를 유지합니다. **취소**, Escape 또는 다른 개체 선택 시 회전 전 각도로 돌아갑니다. 회전 모드에서 모서리에 초점을 두고 방향키로도 조절할 수 있습니다.
 - 폴라로이드 툴바의 **앞으로 / 뒤로**는 사진끼리 한 단계씩 순서를 바꿉니다. 끝에 도달한 방향은 비활성화되며, 완전히 가려진 사진은 사진 선택 목록에서 고를 수 있습니다. 사진의 순서는 게시할 때 저장되고 편집 취소 시 되돌아갑니다. **스티커는 모든 폴라로이드보다 위에 유지**되며, 사진 순서 변경은 스티커 레이어에 영향을 주지 않습니다.
@@ -154,10 +154,8 @@ GoodMorNing/
 │  ├─ api/                     Rust API (axum + PostgreSQL) — 전환 중, docs/backend-rust-design.md
 │  │  └─ src/                  controller(View) → service(ViewModel) → repository, model, constant
 │  ├─ server/                  Python: 현재 운영 API + AI 처리(SAM 2.1·YOLO 깊이·GLB)·상품 검색
-│  └─ scripts/                 Windows 운영(control.ps1 등)·빌드·DB 보안 적용·검증 도구
-├─ db/
-│  ├─ migrations/              Rust API용 새 스키마
-│  └─ legacy/                  현재 Python API 스키마
+│  ├─ scripts/                 Windows 운영(control.ps1 등)·빌드·DB 보안 적용·검증 도구
+│  └─ db/                      SQL: migrations(Rust API 새 스키마), legacy(현재 Python 스키마)
 ├─ containers/                 검색 격리 컨테이너, Linux API 이미지
 ├─ GoodMorning-Server.cmd      서버 관리 메뉴 (더블클릭)
 ├─ data/                      로컬 전용, Git 제외
@@ -326,7 +324,7 @@ cd app
 
 진행 중인 작업이 없어야 하며, 백업을 임시 DB에 실제 복원하고 기존 열의 값 보존을 검사한 뒤 추가 스키마와 제한 권한을 적용합니다. 런타임은 관리자 DB 권한을 사용하지 않습니다. 새 설치는 기존 setup-postgres 절차에 포함됩니다.
 
-관련 파일: `frontend/lib/account_page.dart`(프로필·설정·법적 안내), `backend/server/accounts.py`(프로필·탈퇴·재시도), `backend/server/account_policy.py`(문서 버전), `db/legacy/auth_schema.sql`(프로필·동의·삭제 상태), `backend/server/test_accounts.py`(합성 계정 검증). 공개 Git에는 키·DB·사진·백업을 포함하지 않습니다.
+관련 파일: `frontend/lib/account_page.dart`(프로필·설정·법적 안내), `backend/server/accounts.py`(프로필·탈퇴·재시도), `backend/server/account_policy.py`(문서 버전), `backend/db/legacy/auth_schema.sql`(프로필·동의·삭제 상태), `backend/server/test_accounts.py`(합성 계정 검증). 공개 Git에는 키·DB·사진·백업을 포함하지 않습니다.
 
 관리 DB 백업은 생성 후 7일 기준으로 정리하며 PC가 꺼졌다면 다음 시작에 정리합니다. `data/privacy-erasure/`는 복원 시 재접속 방지·삭제 재시도용 최소 기록으로 최대 31일 유지하며, 삭제 실패가 남아 있으면 완료까지 보관합니다. 복구 작업에서 이 폴더를 과거 DB와 함께 되돌리거나 지우지 마세요. 수동/OS 백업과 이전 SQLite 원본은 별도 파기 점검 대상입니다. 방문자 토큰은 30일 유효하며 이전 형식은 2026-12-27 UTC에 종료됩니다.
 

@@ -34,7 +34,7 @@ impl TestServer {
         admin.execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE {databaseName}"))).await.unwrap();
         let databaseUrl = replaceDatabaseName(&adminUrl, &databaseName);
         let databasePool = connectDatabase(&databaseUrl).await.unwrap();
-        let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/migrations");
+        let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../db/migrations");
         applyMigrations(&databasePool, &migrations).await.unwrap();
         let appConfig = AppConfig::new(databaseUrl, std::env::temp_dir(), "integration-test-key".into());
         let router = buildRouter(AppState::new(databasePool, appConfig));

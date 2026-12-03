@@ -108,7 +108,7 @@ def main():
     with connection() as con:
         con.execute("SELECT pg_advisory_xact_lock(hashtextextended('goodmorning:diary-migration',0))")
         before = fingerprints(con)
-        con.execute((ROOT/'db/legacy/diary_schema.sql').read_text(encoding='utf-8'))
+        con.execute((ROOT/'backend/db/legacy/diary_schema.sql').read_text(encoding='utf-8'))
         backfill(con)
         first = verify(con)
         backfill(con)

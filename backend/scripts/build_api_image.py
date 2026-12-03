@@ -18,7 +18,7 @@ def build(tag):
             context / 'backend' / 'server',
             ignore=shutil.ignore_patterns('__pycache__', 'test_*.py', '.*', '*.local.json', '*.key', '*.pyc'),
         )
-        shutil.copytree(ROOT / 'db' / 'legacy', context / 'db' / 'legacy')
+        shutil.copytree(ROOT / 'backend' / 'db' / 'legacy', context / 'backend' / 'db' / 'legacy')
         samples = context / 'frontend' / 'assets' / 'samples'
         samples.mkdir(parents=True)
         for path in (ROOT / 'frontend' / 'assets' / 'samples').iterdir():

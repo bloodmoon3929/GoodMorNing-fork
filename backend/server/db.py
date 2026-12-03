@@ -13,8 +13,8 @@ from psycopg_pool import ConnectionPool
 from pgvector.psycopg import register_vector
 
 ROOT = Path(__file__).resolve().parents[2]  # repository root
-# All SQL lives in db/: db/legacy is this Python server's schema, applied in order.
-LEGACY_SQL = ROOT / 'db' / 'legacy'
+# All SQL lives in backend/db/: backend/db/legacy is this Python server's schema, applied in order.
+LEGACY_SQL = ROOT / 'backend' / 'db' / 'legacy'
 SCHEMAS = tuple(LEGACY_SQL / name for name in (
     'schema.sql', 'catalog.sql', 'diary_schema.sql', 'auth_schema.sql',
     'collector_schema.sql', 'catalog_admin_schema.sql'))

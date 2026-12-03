@@ -6,7 +6,7 @@ class Confirmation(BaseModel):
     name: str = Field(min_length=1, max_length=60)
 
 def initialize(con):
-    pass  # asset_trash is created from db/legacy/schema.sql
+    pass  # asset_trash is created from backend/db/legacy/schema.sql
 
 def hidden(con, owner, ident):
     return con.execute('SELECT 1 FROM asset_trash WHERE owner=%s AND asset_id=%s',(owner,ident)).fetchone() is not None

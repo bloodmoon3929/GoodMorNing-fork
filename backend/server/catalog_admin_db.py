@@ -12,7 +12,7 @@ from . import db
 
 ROLE = 'goodmorning_catalog_admin'
 VERSION = '20261203_catalog_admin_v1'
-SCHEMA = Path(__file__).resolve().parents[2] / 'db' / 'legacy' / 'catalog_admin_schema.sql'
+SCHEMA = Path(__file__).resolve().parents[2] / 'backend' / 'db' / 'legacy' / 'catalog_admin_schema.sql'
 
 
 def provision(con, password, role=None):

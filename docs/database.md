@@ -11,7 +11,7 @@
 
 ## 이번에 추가한 테이블
 
-정확한 컬럼·제약은 앱 표는 `db/legacy/schema.sql`, 카탈로그는 `db/legacy/catalog.sql`이 실행 명세다. 모든 시간은 TIMESTAMPTZ(UTC)이고 JSON은 JSONB이며, 가격은 현재 수집처 기준 KRW 정수다. 모르는 배송비·가격은 NULL, 재고는 unknown이다.
+정확한 컬럼·제약은 앱 표는 `backend/db/legacy/schema.sql`, 카탈로그는 `backend/db/legacy/catalog.sql`이 실행 명세다. 모든 시간은 TIMESTAMPTZ(UTC)이고 JSON은 JSONB이며, 가격은 현재 수집처 기준 KRW 정수다. 모르는 배송비·가격은 NULL, 재고는 unknown이다.
 
 | 테이블 | 역할·주요 항목 |
 | --- | --- |
@@ -46,7 +46,7 @@ API 키 없이도 허용된 공식몰의 Scrapy/Playwright 수집 경로로 후�
 
 ## 회원·다이어리 구조 (2026-11-27)
 
-`db/legacy/diary_schema.sql`에 다음 테이블을 추가했다. 기존 `notebook_pages.body` JSON은 현재 API의 기준 데이터로 유지하며, 저장할 때 아래 페이지·배치 테이블도 같은 트랜잭션에서 갱신한다. 페이지별 advisory lock으로 동시에 저장한 JSON과 배치가 서로 달라지는 것을 방지한다.
+`backend/db/legacy/diary_schema.sql`에 다음 테이블을 추가했다. 기존 `notebook_pages.body` JSON은 현재 API의 기준 데이터로 유지하며, 저장할 때 아래 페이지·배치 테이블도 같은 트랜잭션에서 갱신한다. 페이지별 advisory lock으로 동시에 저장한 JSON과 배치가 서로 달라지는 것을 방지한다.
 
 | 테이블 | 역할 |
 | --- | --- |

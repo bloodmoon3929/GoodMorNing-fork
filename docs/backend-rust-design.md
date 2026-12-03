@@ -8,7 +8,7 @@
 - **AI 처리(SAM 2.1 누끼, YOLO 깊이, 볼록 스티커 GLB 생성)와 상품 사진 검색·크롤러는 Python에 남깁니다.** 이 부분은 PyTorch·ONNX·Playwright 생태계에 묶여 있어 옮길 이득이 없습니다.
 - 서버는 계속 **Windows PC**에서 운영합니다(GPU 추론 때문). 켜기·끄기·업데이트는 저장소 루트의 `GoodMorning-Server.cmd` 메뉴로 합니다.
 - Flutter 앱(`frontend/`)은 **바꾸지 않습니다.** Rust API는 지금과 같은 주소·요청·응답 형식(아래 6장)을 그대로 제공합니다.
-- DB는 새 구조(`db/migrations/`)로 새로 만들고, 기존 데이터는 이전 도구로 옮깁니다(8장).
+- DB는 새 구조(`backend/db/migrations/`)로 새로 만들고, 기존 데이터는 이전 도구로 옮깁니다(8장).
 
 ## 2. 저장소 구조
 
@@ -18,10 +18,8 @@ GoodMorNing/
 ├─ backend/
 │  ├─ api/                   Rust API (새로 작성, 이 설계서의 대상)
 │  ├─ server/                Python: 현재 운영 API + AI 처리(전환 후 AI 워커만 남음)
-│  └─ scripts/               Windows 운영 스크립트·빌드·검증 도구
-├─ db/
-│  ├─ migrations/            새 스키마 (Rust API가 순서대로 적용)
-│  └─ legacy/                현재 Python API 스키마 (전환 완료 시 제거)
+│  ├─ scripts/               Windows 운영 스크립트·빌드·검증 도구
+│  └─ db/                    SQL: migrations(새 스키마, Rust가 순서대로 적용), legacy(현재 Python 스키마)
 ├─ containers/               검색 격리 컨테이너, Linux API 이미지
 └─ GoodMorning-Server.cmd    서버 관리 메뉴
 ```
@@ -52,7 +50,7 @@ GoodMorNing/
 6. **메서드는 15줄 미만**입니다. 길어지면 private 함수로 나눕니다.
 7. **`else` 금지.** 조기 반환(`return`), `?`, `match`, `let ... else`가 아닌 `if ... { return }` 패턴을 씁니다.
 
-## 5. 데이터베이스 (`db/migrations/0001_core.sql`)
+## 5. 데이터베이스 (`backend/db/migrations/0001_core.sql`)
 
 | 영역 | 표 | 핵심 |
 |---|---|---|
