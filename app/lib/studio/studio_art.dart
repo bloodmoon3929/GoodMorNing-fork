@@ -314,7 +314,13 @@ class _Ribbon extends CustomPainter {
 
 /// Open diary: hardcover edge, stacked paper and a ring binding.
 class DiaryPageFrame extends StatelessWidget {
-  const DiaryPageFrame({super.key, required this.paper, required this.child});
+  const DiaryPageFrame({
+    super.key,
+    required this.paper,
+    required this.child,
+    this.rings = true,
+  });
+  final bool rings;
   final Color paper;
   final Widget child;
 
@@ -385,13 +391,14 @@ class DiaryPageFrame extends StatelessWidget {
               ),
             ),
           ),
-          const Positioned(
-            left: -9,
-            top: 0,
-            bottom: 0,
-            width: 20,
-            child: IgnorePointer(child: CustomPaint(painter: _Rings())),
-          ),
+          if (rings)
+            const Positioned(
+              left: -9,
+              top: 0,
+              bottom: 0,
+              width: 20,
+              child: IgnorePointer(child: CustomPaint(painter: _Rings())),
+            ),
         ],
       ),
     ),
@@ -556,11 +563,8 @@ class _DoorSwing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Swing a little past 90° so the open door folds flat against the hinge
-    // and the whole interior shows; a gentle perspective keeps it from
-    // ballooning toward the viewer.
-    final angle = math.pi * .53 * swing;
-    final back = angle > math.pi / 2;
+    // Stop shy of 90° so the edge and its close control remain reachable.
+    final angle = math.pi * .46 * swing;
     return Transform(
       alignment: Alignment.centerLeft,
       transform: Matrix4.identity()
@@ -592,17 +596,7 @@ class _DoorSwing extends StatelessWidget {
                 ),
               ),
             ),
-          if (back)
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.all(Radius.circular(12)),
-                gradient: LinearGradient(
-                  colors: [Color(0xff4c5a62), Color(0xff6f7d85)],
-                ),
-              ),
-            )
-          else
-            child,
+          child,
         ],
       ),
     );
@@ -712,7 +706,8 @@ class SafeDoor extends StatelessWidget {
 
 /// The diary kept inside the safe, standing on the shelf.
 class SafeDiary extends StatelessWidget {
-  const SafeDiary({super.key, required this.onTap});
+  const SafeDiary({super.key, required this.onTap, required this.title});
+  final String title;
   final VoidCallback? onTap;
 
   @override
@@ -729,11 +724,11 @@ class SafeDiary extends StatelessWidget {
             return SizedBox(
               height: height,
               width: height * .7,
-              child: const FittedBox(
+              child: FittedBox(
                 child: SizedBox(
                   width: 280,
                   height: 400,
-                  child: DiaryCover(hint: '꺼내 보기'),
+                  child: DiaryCover(title: title, hint: '꺼내 보기'),
                 ),
               ),
             );

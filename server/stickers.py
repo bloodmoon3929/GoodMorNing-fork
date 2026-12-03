@@ -60,12 +60,14 @@ def generate(image_path, output, segmenter, options, progress, estimator=None):
         alpha = np.ones(alpha.shape)
         segmentation = 'full-photo'
     elif np.all(alpha > .99):
-        source_alpha = segmenter.mask(source, options.get('box'))
+        bounds = options.get('box')
+        # The whole image is a search area, not the object's bounding box.
+        source_alpha = segmenter.mask(source, None if bounds == [0, 0, 1, 1] else bounds)
         alpha = np.asarray(Image.fromarray(source_alpha.astype('float32')).resize(
             image.size, Image.Resampling.BOX), dtype=np.float64)
         segmentation = 'sam2.1-' + ('directml' if 'DmlExecutionProvider' in segmenter.session.get_providers() else 'cpu')
     if np.count_nonzero(alpha > .5) < 80:
-        raise ValueError('분리된 굿즈가 너무 작아요. 다른 사진이나 ‘배경 유지’를 선택해 주세요.')
+        raise ValueError('분리된 굿즈가 너무 작아요. 다른 사진이나 굿즈를 감싸는 영역을 다시 그려 주세요.')
     record.segment(image, alpha)
     lap('segment')
     depth = None

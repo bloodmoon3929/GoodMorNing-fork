@@ -15,6 +15,7 @@ class NotebookAssetDrawer extends StatefulWidget {
     required this.onAssets,
     this.onNewPolaroid,
     this.horizontal = false,
+    this.stickersOnly = false,
     this.header,
   });
 
@@ -28,7 +29,7 @@ class NotebookAssetDrawer extends StatefulWidget {
   final VoidCallback? onNewPolaroid;
 
   /// A single scrolling row for narrow screens instead of a grid.
-  final bool horizontal;
+  final bool horizontal, stickersOnly;
 
   /// Optional controls for the selected item, shown above the treasures.
   final Widget? header;
@@ -115,7 +116,7 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          _tabs(),
+          if (!widget.stickersOnly) _tabs(),
           const SizedBox(height: 6),
           SizedBox(
             height: 92,
@@ -181,15 +182,18 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
               child: widget.header,
             ),
+          if (!widget.stickersOnly)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+              child: _tabs(),
+            ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
-            child: _tabs(),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(12, 4, 12, 4),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
             child: Text(
-              '눌러서 붙이거나 페이지로 끌어다 놓아요.',
-              style: TextStyle(fontSize: 12, color: Color(0xff6d7684)),
+              widget.stickersOnly
+                  ? '스티커를 눌러 사물함에 붙여요.'
+                  : '눌러서 붙이거나 페이지로 끌어다 놓아요.',
+              style: const TextStyle(fontSize: 12, color: Color(0xff6d7684)),
             ),
           ),
           Expanded(

@@ -58,8 +58,15 @@ def placements(body):
 
 def sync_page(con, owner, key, body, updated):
     user = ensure_user(con, owner)
-    notebook = ident('notebook', f'{user}:default')
-    con.execute('INSERT INTO user_notebooks(id,user_id) VALUES(%s,%s) ON CONFLICT DO NOTHING', (notebook, user))
+    book = key.split(':')[1] if key.startswith('book:') else 'default'
+    notebook = ident('notebook', f'{user}:{book}')
+    con.execute('INSERT INTO user_notebooks(id,user_id,notebook_key) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING',
+                (notebook, user, book))
+    if key == 'diary-cover' or key.endswith(':cover'):
+        title = body.get('title')
+        if isinstance(title, str):
+            con.execute('UPDATE user_notebooks SET title=%s WHERE id=%s',
+                        (title or '나의 수집 다이어리', notebook))
     page = ident('page', f'{owner}:{key}')
     paper = body.get('paperStyle', {})
     con.execute('''INSERT INTO diary_pages(id,notebook_id,legacy_owner,page_key,paper_style,source_hash,updated_at)

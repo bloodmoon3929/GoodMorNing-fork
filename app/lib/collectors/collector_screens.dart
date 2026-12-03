@@ -7,8 +7,10 @@ import '../studio/book_board.dart';
 import '../studio/notebook_model.dart';
 import '../studio/notebook_screen.dart';
 import '../studio/studio_shell.dart';
+import '../studio/studio_art.dart';
 import '../studio_dialog.dart';
 import 'collector_repository.dart';
+import 'collector_records.dart';
 import 'collector_view_models.dart';
 
 const _repository = CollectorRepository();
@@ -23,23 +25,24 @@ class CollectorCover extends StatelessWidget {
     color: Colors.white,
     child: ListTile(
       contentPadding: const EdgeInsets.all(10),
-      leading: Container(
+      leading: SizedBox(
         width: 46,
         height: 62,
-        decoration: BoxDecoration(
-          color: const Color(0xffe3ccb1),
-          borderRadius: BorderRadius.circular(6),
-          border: const Border(
-            left: BorderSide(color: Color(0xff907055), width: 5),
+        child: ExcludeSemantics(
+          child: FittedBox(
+            child: SizedBox(
+              width: 230,
+              height: 290,
+              child: DiaryCover(title: card.title ?? card.name),
+            ),
           ),
         ),
-        child: const Icon(Icons.auto_stories_outlined),
       ),
       title: Text(
-        card.name,
+        card.title ?? '${card.name}의 다이어리',
         style: const TextStyle(fontWeight: FontWeight.w700),
       ),
-      subtitle: const Text('공개 다이어리'),
+      subtitle: Text(card.name),
       trailing: const Icon(Icons.chevron_right),
       onTap: onOpen,
     ),
@@ -144,7 +147,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                         )
                       : const CircularProgressIndicator()
                 : StudioBookLayout(
-                    title: '${data['name']}의 다이어리',
+                    title: data['title'] as String? ?? '${data['name']}의 다이어리',
                     board: BookBoard(document: document),
                     wide: MediaQuery.sizeOf(context).width >= 820,
                     footer: Column(
@@ -160,6 +163,19 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                             TextButton(
                               onPressed: () => Navigator.pop(context),
                               child: const Text('돌아가기'),
+                            ),
+                            OutlinedButton(
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => GuestbookPage(
+                                    card: data['self'] == true
+                                        ? null
+                                        : widget.card,
+                                  ),
+                                ),
+                              ),
+                              child: const Text('방명록'),
                             ),
                             if (state == 'sent')
                               const FilledButton(

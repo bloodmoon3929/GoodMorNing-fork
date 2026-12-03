@@ -36,7 +36,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
@@ -47,7 +46,7 @@ jobs:
         run: python3 -m compileall -q server scripts
       - name: Check catalog login navigation and management scripts
         run: node --test scripts/test_catalog_callback.mjs
-      - name: Bundle Flutter sample thumbnails
+      - name: Bundle Flutter barcode catalog
         run: python3 scripts/bundle_flutter_samples.py
       - run: flutter pub get
         working-directory: app

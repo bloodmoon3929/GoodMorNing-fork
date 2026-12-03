@@ -33,7 +33,7 @@ from .access import COOKIE, load_key, session, requires_access, authorized, conn
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.getenv('GOODMORNING_DATA', str(ROOT / 'data'))).resolve()
-ENGINE = ROOT / 'sticker-engine'
+SAMPLE_IMAGES = ROOT / 'app' / 'assets' / 'samples'
 tasks = queue.Queue(maxsize=4)
 segmenter = Segmenter(DATA / 'models' / 'sam2')
 depth_estimator = DepthEstimator(DATA / 'models' / 'yolo-depth', segmenter.device_id)
@@ -56,15 +56,14 @@ def initialize():
         asset_trash.initialize(con)
         goods_api.initialize(con)
         con.execute('SELECT public.gm_recover_jobs()')
-        for ident, title in [('pochita', '포치타'), ('2026_11_24_08_15', '디무'), ('2026_11_24_08_16', '토끼 인형')]:
-            src = ENGINE / 'assets' / ident
-            if not (src / 'sticker.glb').exists():
-                continue
+        for ident, title, name in [('pochita', '포치타', 'pochita'),
+                                   ('2026_11_24_08_15', '디무', 'dimoo'),
+                                   ('2026_11_24_08_16', '토끼 인형', 'rabbit')]:
             dest = DATA / 'assets' / ident
             dest.mkdir(exist_ok=True)
-            for filename in ('sticker.glb', 'sticker.png', 'sticker.json'):
-                if not (dest / filename).exists() and (src / filename).exists():
-                    shutil.copy2(src / filename, dest / filename)
+            image = dest / 'sticker.png'
+            if not image.exists():
+                shutil.copy2(SAMPLE_IMAGES / f'{name}.png', image)
             con.execute('INSERT INTO ownership VALUES(%s,%s,%s) ON CONFLICT DO NOTHING', ('asset',ident,'private'))
             con.execute('INSERT INTO assets VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',
                         (ident, title, 'sticker', 'sam3d-sample', now(), Jsonb({'sample': True})))
@@ -92,7 +91,8 @@ def assign(con, kind, ident, owner):
 def asset_dict(row):
     result = dict(row)  # metadata is JSONB, already a dict
     result['thumbnail'] = f"/files/{result['id']}/sticker.png"
-    result['model'] = f"/files/{result['id']}/sticker.glb" if result['kind'] == 'sticker' else None
+    has_model = result['kind'] == 'sticker' and (DATA / 'assets' / result['id'] / 'sticker.glb').is_file()
+    result['model'] = f"/files/{result['id']}/sticker.glb" if has_model else None
     return result
 
 
@@ -198,7 +198,8 @@ async def same_origin(request: Request, call_next):
                 return JSONResponse({'detail':'먼저 프로필 설정과 약관 확인을 마쳐 주세요.'},428)
         with owner_scope(request.state.owner):
             return await call_next(request)
-    if request.state.member:
+    # This read-only wait must not delay the member's heartbeat or stop request.
+    if request.state.member and request.url.path != '/api/nearby/watch':
         async with accounts.owner_lock(request.state.owner):
             response=await dispatch()
     else:response=await dispatch()

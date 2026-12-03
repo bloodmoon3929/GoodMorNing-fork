@@ -4,7 +4,7 @@
 
 사진 속 굿즈를 모아 스티커로 만들고 다이어리를 꾸미는 Flutter Web 앱입니다.
 
-[GitHub Pages](https://niraaah.github.io/GoodMorNing/)용 빌드는 브라우저에서 실행되는 시연 모드입니다. 보물함, 스티커 사진, 상품 연결, 다이어리 배치, 시연용 친구와 대화는 브라우저의 IndexedDB에 저장됩니다. 같은 주소를 다시 열면 이어서 쓸 수 있고 브라우저·프로필·기기별로 보관함이 분리됩니다. 사이트 데이터를 지우면 만든 작업도 삭제됩니다.
+[GitHub Pages](https://niraaah.github.io/GoodMorNing/)에서 시연 모드를 선택하면 브라우저에서 실행됩니다. 보물함, 스티커 사진, 상품 연결, 다이어리 배치, 시연용 친구와 대화는 브라우저의 IndexedDB에 저장됩니다. 같은 주소를 다시 열면 이어서 쓸 수 있고 브라우저·프로필·기기별로 보관함이 분리됩니다. 사이트 데이터를 지우면 만든 작업도 삭제됩니다.
 
 - **시연 저장소**는 상단 사용자 아이콘 또는 `/GoodMorNing/admin/`에서 로그인 없이 볼 수 있습니다. 현재 브라우저의 보물함·문서·대화 기록 요약을 보여 줍니다.
 - **시연 상품 목록**은 `/GoodMorNing/db/`에서 열립니다. 바코드 `2000000000015`는 상품 사진과 확인 과정을 위한 시연 번호입니다. `4521329188485`는 기본 목록에 있는 피카츄 인형의 실제 번호입니다.
@@ -96,7 +96,9 @@
 
 ## GitHub Pages 시연 배포
 
-GitHub 저장소 Settings → Pages → Source를 GitHub Actions로 설정합니다. `.github/workflows/pages.yml`은 `GOODMORNING_DEMO=true`로 Flutter를 빌드해 저장소 경로에 배포합니다. 같은 산출물을 시연할 때는 빌드한 파일을 해당 경로에서 정적으로 서빙합니다.
+GitHub 저장소 Settings → Pages → Source를 GitHub Actions로 설정합니다. `.github/workflows/pages.yml`은 저장소 변수 `APP_API_URL`의 공개 HTTPS API에 연결하는 빌드를 배포합니다. 기존 구성은 `GPU_API_URL`에서도 읽습니다. 브라우저별 시연을 배포하려면 `PAGES_DEMO=true`를 지정합니다. PostgreSQL과 파일은 실행 호스트에서 영속 저장하고 API 자격 증명은 호스트에 둡니다. 같은 산출물을 시연할 때는 빌드한 파일을 해당 경로에서 정적으로 서빙합니다.
+
+Windows에서는 PostgreSQL/pgvector와 격리 상품 검색 작업을 Docker에서 실행합니다. FastAPI와 SAM 2.1·YOLO 추론은 Windows Python 프로세스에서 실행하며, DirectML을 사용할 수 없는 실행 환경에서는 CPU로 추론합니다. APP_API_URL은 준비된 공유 서버에 연결하는 설정입니다. 공유 운영 시에는 API를 지속 실행할 호스트, 영속 PostgreSQL과 사진 저장 볼륨, HTTPS와 소셜 로그인 콜백 구성이 필요합니다. 운영 DB에 새 방명록·방문 이력을 쓰기 전에 관리 환경에서 scripts/harden_database.py로 추가 테이블과 권한을 적용합니다. 기존 DB 백업과 사진 저장소는 호스트 이관 절차에서 별도로 다룹니다.
 
 ```bash
 python3 scripts/bundle_flutter_samples.py
@@ -125,7 +127,7 @@ flowchart LR
 
 ![포치타 정면 사진으로 만든 볼록 스티커 과정](docs/sticker_process_pochita.jpg)
 
-1. 사진과 선택 영역 → 2. SAM 2.1 누끼 → 3. 누끼 안의 YOLO 깊이(가까울수록 붉은색) → 4. 칼선의 둥근 테두리 + 깊이 부조 높이 → 5. 유광 스티커. 서버는 단계가 끝날 때마다 `process/1_photo.jpg`~`5_sticker.jpg`를 저장하고, 마지막에 한 장으로 합친 `process.jpg`를 만듭니다. 단계별 소요 시간은 `sticker.json`의 `process.seconds`에 남습니다. 위 그림은 `sticker-engine/assets/pochita/sam3d_input/0001.jpg`를 이 PC의 CPU로 처리한 결과입니다(누끼 1.5초, 깊이 0.16초, 높이 0.17초, 스티커 0.06초).
+1. 사진과 선택 영역 → 2. SAM 2.1 누끼 → 3. 누끼 안의 YOLO 깊이(가까울수록 붉은색) → 4. 칼선의 둥근 테두리 + 깊이 부조 높이 → 5. 유광 스티커. 서버는 단계가 끝날 때마다 `process/1_photo.jpg`~`5_sticker.jpg`를 저장하고, 마지막에 한 장으로 합친 `process.jpg`를 만듭니다. 단계별 소요 시간은 `sticker.json`의 `process.seconds`에 남습니다. 위 그림은 초기 포치타 예제 사진을 CPU로 처리한 결과입니다(누끼 1.5초, 깊이 0.16초, 높이 0.17초, 스티커 0.06초).
 
 깊이는 사진 한 장에서 추정한 값(미터, 가까울수록 작음)입니다. 누끼 안에서 2~98% 범위를 0~1로 바꿔, 굿즈 긴 변의 5%까지 볼록하게 올립니다. 이 비율은 goodmorning-3d의 SAM 3D 샘플 스티커와 같습니다. 깊이 모델이 없으면 이전처럼 윤곽에서 떨어진 거리로 높이를 만들고, `sticker.json`의 `depth`에 `silhouette-distance`로 기록합니다. 모델은 `scripts/setup_models.py`가 Ultralytics 공개 릴리스(v8.4.0)에서 SHA-256을 확인해 받습니다.
 
@@ -199,17 +201,12 @@ GoodMorNing/
 │  ├─ verify_search_sandbox.py  파일·통신·Chromium 격리 검증
 │  ├─ build.ps1               Flutter 웹 빌드
 │  ├─ finalize_web.py         배포별 JS 주소 분리·이전 실행 파일 캐시 방지
-│  ├─ prepare_frontend.py      원본 홈·메뉴·정적 3D 파일 준비
-│  ├─ adapt_diary.py           원본 다이어리의 저장 함수·GPU 에셋 연결 변경
 │  ├─ write_connection.py      공개 GPU 주소를 웹 런타임 설정에 기록
 │  ├─ publish_connection.ps1   터널 주소 변경 → Pages 자동 재배포
 │  ├─ start.ps1               앱/API 백그라운드 실행
 │  ├─ tunnel.ps1              외부 접속 링크 생성
 │  ├─ stop.ps1                이 프로젝트의 서버·터널 종료
 │  ├─ browser_check.py        수동 실행 가능한 브라우저 확인 도구
-│  └─ smoke_generate.py       샘플 생성 확인 도구
-├─ prototype/                 프로토타입 Git submodule
-├─ sticker-engine/            goodmorning-3d Git submodule
 ├─ data/                      로컬 전용, Git 제외
 │  ├─ postgres.key            유지보수 관리자 비밀번호 (실행 서버에서 사용하지 않음)
 │  ├─ postgres-*.key          API·검색·조회 전용 DB 비밀번호
@@ -258,13 +255,13 @@ PC 안에서: **http://127.0.0.1:8787**
 Git, Python 3.12, Docker Desktop이 필요합니다. Windows DirectX 12 GPU에서는 DirectML을 사용하며, DirectML이 없는 환경에서는 CPU provider를 사용할 수 있습니다. 기본 설치 스크립트와 lock 파일은 Windows용입니다.
 
 ```powershell
-git clone --recurse-submodules https://github.com/niraaah/GoodMorNing.git
+git clone https://github.com/niraaah/GoodMorNing.git
 cd GoodMorNing
 .\scripts\setup.ps1
 .\scripts\start.ps1
 ```
 
-원본 저장소는 submodule로 고정되어 있습니다. 모델·SDK·사용자 사진·DB는 GitHub에 올리지 않으며, setup 과정에서 필요한 SDK와 모델을 받습니다. 모델 버전과 다운로드 파일의 해시는 `data/models/sam2/manifest.json`에 기록됩니다.
+빌드에 필요한 예시 이미지는 앱에 포함되어 있습니다. 모델·SDK·사용자 사진·DB는 GitHub에 올리지 않으며, setup 과정에서 필요한 SDK와 모델을 받습니다. 모델 버전과 다운로드 파일의 해시는 `data/models/sam2/manifest.json`에 기록됩니다.
 
 ## PostgreSQL (Docker)
 

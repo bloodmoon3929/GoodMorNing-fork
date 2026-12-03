@@ -23,6 +23,7 @@ class StudioShell extends StatelessWidget {
     super.key,
     required this.tab,
     required this.onNavigate,
+    required this.onFriends,
     required this.onNearby,
     required this.onAccount,
     required this.accountLabel,
@@ -35,7 +36,7 @@ class StudioShell extends StatelessWidget {
 
   final int tab;
   final ValueChanged<int> onNavigate;
-  final VoidCallback onNearby, onAccount, onReconnect;
+  final VoidCallback onNearby, onAccount, onReconnect, onFriends;
   final bool nearbyActive, connected, loading;
   final String accountLabel;
   final Widget Function(bool wide) body;
@@ -100,8 +101,11 @@ class StudioShell extends StatelessWidget {
                     Material(
                       color: Colors.white,
                       child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: wide ? 24 : 12,
+                        padding: EdgeInsets.fromLTRB(
+                          wide ? 24 : 12,
+                          0,
+                          wide ? 24 : 2,
+                          0,
                         ),
                         child: SizedBox(
                           height: wide ? 60 : 52,
@@ -120,7 +124,9 @@ class StudioShell extends StatelessWidget {
                                   child: Text(loading ? '연결 중' : '다시 연결'),
                                 ),
                               IconButton(
-                                tooltip: Api.demo ? '시연 레이더' : nearbyActive
+                                tooltip: Api.demo
+                                    ? '시연 레이더'
+                                    : nearbyActive
                                     ? '위치 공유 중 · 설정'
                                     : '근처 수집가',
                                 onPressed: onNearby,
@@ -160,14 +166,42 @@ class StudioShell extends StatelessWidget {
                 height: 62,
                 backgroundColor: Colors.white,
                 indicatorColor: studioSelection,
-                selectedIndex: tab,
-                onDestinationSelected: onNavigate,
+                selectedIndex: const [2, 0, 1, 4][tab],
+                onDestinationSelected: (index) {
+                  if (index == 3) {
+                    onFriends();
+                  } else {
+                    onNavigate(const [1, 2, 0, 0, 3][index]);
+                  }
+                },
                 destinations: [
-                  for (var i = 0; i < _tabs.length; i++)
-                    NavigationDestination(
-                      icon: studioEmoji(_icons[i]),
-                      label: _tabs[i],
+                  NavigationDestination(
+                    icon: studioEmoji(_icons[1]),
+                    label: _tabs[1],
+                  ),
+                  NavigationDestination(
+                    icon: studioEmoji(_icons[2]),
+                    label: _tabs[2],
+                  ),
+                  NavigationDestination(
+                    icon: Transform.translate(
+                      offset: const Offset(0, -7),
+                      child: CircleAvatar(
+                        radius: 20,
+                        backgroundColor: studioSelection,
+                        child: studioEmoji(_icons[0]),
+                      ),
                     ),
+                    label: _tabs[0],
+                  ),
+                  const NavigationDestination(
+                    icon: Icon(Icons.people_outline),
+                    label: '친구',
+                  ),
+                  NavigationDestination(
+                    icon: studioEmoji(_icons[3]),
+                    label: _tabs[3],
+                  ),
                 ],
               ),
       );

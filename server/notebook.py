@@ -4,9 +4,17 @@ import io
 import json
 import re
 import struct
+from uuid import uuid4
 from fastapi import Request, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
 from .diary_store import ensure_user, store_page
+
+BOOK_ID = r'[0-9a-f]{32}'
+PAGE_NO = r'[1-9][0-9]{0,3}'
+DIARY_PAGE = rf'(?:story:chiikawa|page:{PAGE_NO}|book:{BOOK_ID}:page:{PAGE_NO})'
+COVER = rf'(?:diary-cover|book:{BOOK_ID}:cover)'
+DEFAULT_BOOK_TITLE = '나의 수집 다이어리'
+
 
 def initialize(con, data):
     # Tables are created from server/schema.sql.
@@ -15,14 +23,76 @@ def initialize(con, data):
 
 def register(app, data, connection, accessible, normalized_image, now):
     def valid_key(key):
-        if not re.fullmatch(r'(home-note|story:chiikawa|page:[1-9][0-9]{0,3})', key):
+        if not re.fullmatch(rf'(?:home-note|{DIARY_PAGE}|{COVER})', key):
             raise HTTPException(422, '다이어리 페이지 주소를 확인해 주세요.')
 
-    @app.get('/api/notebook/pages')
-    def pages(request: Request):
+    def book_pages(con, owner, book):
+        if not book:
+            return rf'^(story:chiikawa|page:{PAGE_NO})$'
+        if not re.fullmatch(BOOK_ID, book):
+            raise HTTPException(422, '다이어리 주소를 확인해 주세요.')
+        if not con.execute("SELECT 1 FROM notebook_pages WHERE owner=%s AND page_key=%s",
+                           (owner, f'book:{book}:cover')).fetchone():
+            raise HTTPException(404, '다이어리를 찾지 못했어요.')
+        return rf'^book:{book}:page:{PAGE_NO}$'
+
+    @app.get('/api/notebook/books')
+    def books(request: Request):
         with connection() as con:
+            rows = con.execute("""SELECT page_key,body->>'title' AS title FROM notebook_pages
+                WHERE owner=%s AND page_key ~ %s ORDER BY updated""",
+                (request.state.owner, rf'^{COVER}$')).fetchall()
+        titles = {row['page_key']: row['title'] for row in rows}
+        return [{'id': '', 'title': titles.pop('diary-cover', None) or DEFAULT_BOOK_TITLE},
+                *[{'id': key.split(':')[1], 'title': title or DEFAULT_BOOK_TITLE}
+                  for key, title in titles.items()]]
+
+    @app.post('/api/notebook/books', status_code=201)
+    async def create_book(request: Request):
+        try:
+            body = await request.json()
+            name = body.get('title', '').strip()
+            if not 1 <= len(name) <= 24:
+                raise ValueError()
+        except (ValueError, AttributeError):
+            raise HTTPException(422, '다이어리 이름을 24자 이내로 입력해 주세요.') from None
+        owner = request.state.owner
+        with connection() as con:
+            con.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
+                        (f'notebook-books:{owner}',))
+            count = con.execute("""SELECT count(*) AS count FROM notebook_pages
+                WHERE owner=%s AND page_key ~ %s""", (owner, rf'^book:{BOOK_ID}:cover$')).fetchone()
+            if count['count'] >= 24:
+                raise HTTPException(409, '다이어리는 25권까지 만들 수 있어요.')
+            book = uuid4().hex
+            store_page(con, owner, f'book:{book}:cover', {'title': name, 'items': [], 'diaryLayout': []}, now())
+        return {'id': book, 'title': name}
+
+    @app.get('/api/notebook/pages')
+    def pages(request: Request, book: str = ''):
+        owner = request.state.owner
+        with connection() as con:
+            pattern = book_pages(con, owner, book)
             return [row['page_key'] for row in con.execute(
-                "SELECT page_key FROM notebook_pages WHERE owner=%s AND page_key<>'home-note'", (request.state.owner,))]
+                "SELECT page_key FROM notebook_pages WHERE owner=%s AND page_key ~ %s", (owner, pattern))]
+
+    @app.post('/api/notebook/pages', status_code=201)
+    def append_page(request: Request, book: str = ''):
+        owner = request.state.owner
+        with connection() as con:
+            pattern = book_pages(con, owner, book)
+            # Serialize page number allocation with other appends for this diary.
+            con.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
+                        (f'notebook-append:{owner}:{book}',))
+            row = con.execute("""SELECT COALESCE(MAX(substring(page_key FROM '[0-9]+$')::int),1) AS last
+                FROM notebook_pages WHERE owner=%s AND page_key ~ %s""",
+                (owner, pattern)).fetchone()
+            if row['last'] == 9999:
+                raise HTTPException(409, '다이어리 장을 더 추가할 수 없어요.')
+            prefix = f'book:{book}:' if book else ''
+            key = f"{prefix}page:{row['last'] + 1}"
+            store_page(con, owner, key, {'items': [], 'diaryLayout': []}, now())
+        return {'key': key}
 
     @app.get('/api/notebook/pages/{key}')
     def read_page(key: str, request: Request):
@@ -48,6 +118,10 @@ def register(app, data, connection, accessible, normalized_image, now):
             raise HTTPException(422, '페이지에는 에셋을 60개까지 저장할 수 있어요.')
         if not isinstance(body.get('diaryLayout'), list) or len(body['diaryLayout']) > 100:
             raise HTTPException(422, '사진 배치를 확인해 주세요.')
+        if re.fullmatch(COVER, key):
+            title = body.get('title')
+            if not isinstance(title, str) or len(title) > 24 or body['items'] or body['diaryLayout'] or body.get('photo') is not None:
+                raise HTTPException(422, '다이어리 표지 이름을 확인해 주세요.')
         if key == 'home-note':
             style = body.get('cabinetStyle', {})
             if (not isinstance(style, dict) or not isinstance(style.get('name', ''), str)
@@ -61,6 +135,8 @@ def register(app, data, connection, accessible, normalized_image, now):
                 raise HTTPException(422, '스티커 배치를 확인해 주세요.')
             body['items'] = [{**item, 'finish': 'sticker'} for item in body['items']]
         with connection() as con:
+            if key.startswith('book:'):
+                book_pages(con, request.state.owner, key.split(':')[1])
             def validate(value, depth=0):
                 if depth > 20:
                     raise HTTPException(422, '페이지 구조가 너무 복잡해요.')

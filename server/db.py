@@ -18,7 +18,7 @@ SCHEMAS = (Path(__file__).with_name('schema.sql'), Path(__file__).parent/'goods/
            Path(__file__).with_name('collector_schema.sql'), Path(__file__).with_name('catalog_admin_schema.sql'))
 ROLES = {'api':'goodmorning_api', 'search':'goodmorning_search', 'reader':'goodmorning_reader'}
 READER = ROLES['reader']
-SECURITY_VERSION = '20261127_least_privilege_rls_v1'
+SECURITY_VERSION = '20261203_least_privilege_rls_v2'
 current_owner = ContextVar('goodmorning_owner', default='')
 _service = 'api'
 _pool = None

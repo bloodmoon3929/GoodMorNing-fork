@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:web/web.dart' as web;
 
+import '../collectors/collector_records.dart';
+import '../collectors/collector_screens.dart';
 import 'demo_api.dart';
 
 class DemoDataPage extends StatefulWidget {
-  const DemoDataPage({super.key, this.catalog = false});
+  const DemoDataPage({super.key, this.catalog = false, this.community = false});
 
-  final bool catalog;
+  final bool catalog, community;
 
   @override
   State<DemoDataPage> createState() => _DemoDataPageState();
@@ -41,6 +43,30 @@ class _DemoDataPageState extends State<DemoDataPage> {
                         ),
                   child: const Text('앱으로 돌아가기'),
                 ),
+                if (widget.community) ...[
+                  TextButton(
+                    onPressed: () => openCollectorsInbox(context),
+                    child: const Text('친구 목록'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => DiaryVisitsPage(),
+                      ),
+                    ),
+                    child: const Text('방문한 다이어리'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const GuestbookPage(),
+                      ),
+                    ),
+                    child: const Text('내 방명록'),
+                  ),
+                ],
                 if (!widget.catalog)
                   TextButton(
                     onPressed: () => Navigator.push(

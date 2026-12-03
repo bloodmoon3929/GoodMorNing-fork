@@ -14,6 +14,18 @@ class _Store implements NotebookStore {
       saved[key]?.copy() ?? NotebookDocument(key, null);
 
   @override
+  Future<NotebookDocument> append() async {
+    final numbers = [
+      1,
+      for (final key in saved.keys.where((key) => key.startsWith('page:')))
+        int.parse(key.split(':').last),
+    ]..sort();
+    final page = NotebookDocument('page:${numbers.last + 1}', null);
+    await write(page);
+    return page;
+  }
+
+  @override
   Future<void> write(NotebookDocument doc) async {
     if (unavailable) throw StateError('temporary failure');
     saved[doc.key] = doc.copy();
@@ -56,7 +68,10 @@ void main() {
       expect(model.visible!.items, isEmpty);
       expect(model.visible!.data['future'], 'preserved');
       expect(await model.turn(1), isTrue);
-      expect(await model.turn(1), isFalse);
+      expect(await model.turn(1), isTrue);
+      expect(model.document!.key, 'page:11');
+      expect(model.editing, isFalse);
+      expect(store.saved['page:11']!.items, isEmpty);
     },
   );
 
@@ -70,7 +85,9 @@ void main() {
     expect(model.dirty, isTrue);
     model.cancel();
     expect(model.dirty, isFalse);
-    await model.newPage();
+    expect(await model.newPage(), isTrue);
+    expect(model.editing, isFalse);
+    model.edit();
     expect(model.dirty, isFalse);
     model.add({'name': '새 장 스티커'});
     expect(model.dirty, isTrue);

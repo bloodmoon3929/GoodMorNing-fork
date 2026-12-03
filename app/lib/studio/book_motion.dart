@@ -14,6 +14,7 @@ class BookMotion extends StatefulWidget {
   const BookMotion({
     super.key,
     required this.document,
+    this.title = '나의 수집 다이어리',
     required this.open,
     required this.onOpen,
     required this.onTurn,
@@ -23,6 +24,7 @@ class BookMotion extends StatefulWidget {
   });
 
   final NotebookDocument document;
+  final String title;
   final bool open;
   final Future<bool> Function() onOpen;
   final Future<bool> Function(int) onTurn;
@@ -168,9 +170,9 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     label: '다이어리 표지 열기',
     child: GestureDetector(
       onTap: _open,
-      child: const MouseRegion(
+      child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: DiaryCover(hint: '눌러서 펼치기'),
+        child: DiaryCover(title: widget.title, hint: '눌러서 펼치기'),
       ),
     ),
   );
@@ -192,6 +194,8 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
             ),
           );
         }
+        final spread = size.maxWidth >= 450;
+        final pageWidth = spread ? size.maxWidth / 2 : size.maxWidth;
         final shine = _shine.value;
         final strength = _hasOrientation
             ? .46
@@ -216,7 +220,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
           bottom: 0,
           left: direction < 0 ? 0 : null,
           right: direction > 0 ? 0 : null,
-          width: math.min(64, size.maxWidth * .20),
+          width: math.min(64, pageWidth * .24),
           child: Semantics(
             label: direction < 0
                 ? '왼쪽 모서리, 이전 장'
@@ -248,10 +252,10 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
                     return;
                   }
                   _drag -= event.delta.dx * direction;
-                  _turn.value = (_drag / size.maxWidth).clamp(0, .91);
+                  _turn.value = (_drag / pageWidth).clamp(0, .91);
                 },
                 onHorizontalDragEnd: (_) {
-                  if (_drag >= size.maxWidth * .5) {
+                  if (_drag >= pageWidth * .5) {
                     _next(direction);
                   } else {
                     _cancel();
@@ -284,7 +288,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
             ),
           ),
         );
-        return Focus(
+        final readingPage = Focus(
           onKeyEvent: (_, event) {
             if (event is! KeyDownEvent) return KeyEventResult.ignored;
             if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
@@ -318,6 +322,26 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
             ),
           ),
         );
+        if (!spread) return readingPage;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Opacity(
+                opacity: _opening ? _turn.value : 1,
+                child: Transform.flip(
+                  flipX: true,
+                  child: const DiaryPageFrame(
+                    paper: diaryPaper,
+                    rings: false,
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(child: readingPage),
+          ],
+        );
       },
     ),
   );
@@ -331,7 +355,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
       alignment: Alignment.centerLeft,
       transform: Matrix4.identity()
         ..setEntry(3, 2, .0009)
-        ..rotateY(-angle),
+        ..rotateY(_opening ? angle : -angle),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),

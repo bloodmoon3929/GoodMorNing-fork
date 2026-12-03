@@ -31,3 +31,25 @@ CREATE TABLE IF NOT EXISTS collector_messages (
 CREATE INDEX IF NOT EXISTS collector_messages_thread ON collector_messages(friendship, sent_at DESC, id DESC);
 
 INSERT INTO schema_migrations VALUES('20261203_collectors_v1', now()) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS collector_guestbook (
+    diary_owner text NOT NULL REFERENCES collector_profiles(owner) ON DELETE CASCADE,
+    visitor text NOT NULL REFERENCES collector_profiles(owner) ON DELETE CASCADE,
+    visitor_name text NOT NULL CHECK(length(visitor_name) BETWEEN 1 AND 24),
+    note text NOT NULL CHECK(length(note) BETWEEN 1 AND 300),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(diary_owner, visitor),
+    CHECK(diary_owner <> visitor)
+);
+CREATE INDEX IF NOT EXISTS collector_guestbook_visitor ON collector_guestbook(visitor);
+
+CREATE TABLE IF NOT EXISTS collector_visits (
+    visitor text NOT NULL REFERENCES collector_profiles(owner) ON DELETE CASCADE,
+    diary_owner text NOT NULL REFERENCES collector_profiles(owner) ON DELETE CASCADE,
+    public_id uuid NOT NULL,
+    diary_name text NOT NULL CHECK(length(diary_name) BETWEEN 1 AND 24),
+    visited_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(visitor, diary_owner),
+    CHECK(visitor <> diary_owner)
+);
+CREATE INDEX IF NOT EXISTS collector_visits_diary_owner ON collector_visits(diary_owner);

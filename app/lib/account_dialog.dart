@@ -1,17 +1,20 @@
 import 'package:material_ui/material_ui.dart';
-import 'api.dart';
-import 'account_page.dart';
 
-class AccountDialog extends StatefulWidget {
-  const AccountDialog({super.key});
+import 'account_page.dart';
+import 'api.dart';
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+
   @override
-  State<AccountDialog> createState() => _AccountDialogState();
+  State<LoginPage> createState() => _LoginPageState();
 }
 
-class _AccountDialogState extends State<AccountDialog> {
-  Map<String, dynamic>? account, providers, legal;
-  bool busy = false;
-  String? error;
+class _LoginPageState extends State<LoginPage> {
+  Map<String, dynamic>? providers, legal;
+  bool loading = true;
+  String? pending, error;
+
   @override
   void initState() {
     super.initState();
@@ -19,183 +22,196 @@ class _AccountDialogState extends State<AccountDialog> {
   }
 
   Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
     try {
       await Api.autoConnect();
       final values = await Future.wait([
-        Api.get('/auth/me'),
         Api.get('/auth/providers'),
         Api.get('/auth/legal'),
       ]);
-      if (mounted)
-        setState(() {
-          account = Map<String, dynamic>.from(values[0]);
-          providers = Map<String, dynamic>.from(values[1]);
-          legal = Map<String, dynamic>.from(values[2]);
-        });
-    } catch (_) {
-      if (mounted) setState(() => error = '로그인 정보를 불러오지 못했어요. 서버 연결을 확인해 주세요.');
+      if (!mounted) return;
+      setState(() {
+        providers = Map<String, dynamic>.from(values[0]);
+        legal = Map<String, dynamic>.from(values[1]);
+        loading = false;
+      });
+    } catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        error = Api.errorMessage(failure);
+      });
     }
   }
 
   Future<void> login(String provider) async {
     setState(() {
-      busy = true;
+      pending = provider;
       error = null;
     });
     try {
       await Api.socialLogin(provider);
-    } catch (e) {
-      if (mounted)
-        setState(() {
-          busy = false;
-          error = e.toString().replaceFirst('Exception: ', '');
-        });
+    } catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        pending = null;
+        error = Api.errorMessage(failure);
+      });
     }
   }
 
-  Future<void> logout() async {
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      await Api.logout();
-    } catch (_) {
-      if (mounted)
-        setState(() {
-          busy = false;
-          error = '로그아웃하지 못했어요. 연결 후 다시 시도해 주세요.';
-        });
-    }
+  Widget artwork(String name, {double? height, double? width}) => Image.asset(
+    'assets/brand/$name.png',
+    height: height,
+    width: width,
+    fit: BoxFit.contain,
+    excludeFromSemantics: true,
+  );
+
+  Widget providerButton(
+    String provider,
+    String label,
+    Color color,
+    Widget icon,
+  ) {
+    final enabled = providers?[provider]?['enabled'] == true;
+    return Expanded(
+      child: Column(
+        children: [
+          IconButton(
+            tooltip: enabled ? '$label 로그인' : '$label 로그인 준비 중',
+            style: IconButton.styleFrom(
+              backgroundColor: color,
+              foregroundColor: Colors.black87,
+              minimumSize: const Size(48, 48),
+              side: const BorderSide(color: Color(0x22000000)),
+            ),
+            onPressed: enabled && pending == null
+                ? () => login(provider)
+                : null,
+            icon: icon,
+          ),
+          const SizedBox(height: 6),
+          Text(label),
+        ],
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context) {
-    final member = account?['kind'] == 'member';
-    return AlertDialog(
-      title: Text(member ? '내 계정' : '내 수집방 로그인'),
-      content: SizedBox(
-        width: 340,
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xfffff4ea),
+    appBar: AppBar(backgroundColor: Colors.transparent),
+    body: SafeArea(
+      child: Center(
         child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (account == null && error == null)
-                const Center(child: CircularProgressIndicator()),
-              if (member) ...[
-                Text('${account!['name']}님'),
-                const SizedBox(height: 12),
-                const Text('로그아웃해도 계정에 저장한 에셋과 다이어리는 남아 있어요.'),
-                const SizedBox(height: 20),
-                OutlinedButton(
-                  onPressed: busy ? null : logout,
-                  child: const Text('로그아웃'),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 400),
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: const Color(0xfff0dfce)),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    for (final sticker in ['gacha', 'kuji', 'itabag'])
+                      Expanded(child: artwork(sticker, height: 70)),
+                  ],
                 ),
-              ] else if (providers != null) ...[
-                const Text('구글·카카오·네이버 계정으로 나의 에셋과 다이어리를 이어서 사용해 보세요.'),
+                const SizedBox(height: 14),
+                Image.asset(
+                  'assets/brand/logo.png',
+                  width: 252,
+                  semanticLabel: '굿즈 모으는 닝겐들',
+                ),
+                artwork('hero', height: 112),
+                const SizedBox(height: 14),
+                Text(
+                  'SNS로 모으러 가기',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const SizedBox(height: 16),
-                if (legal != null) ...[
+                if (loading || pending != null) const LinearProgressIndicator(),
+                Row(
+                  children: [
+                    providerButton(
+                      'kakao',
+                      '카카오',
+                      const Color(0xfffee500),
+                      const Icon(Icons.chat_bubble_rounded),
+                    ),
+                    providerButton(
+                      'naver',
+                      '네이버',
+                      const Color(0xff03c75a),
+                      const Text(
+                        'N',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    providerButton(
+                      'google',
+                      'Google',
+                      Colors.white,
+                      const Text(
+                        'G',
+                        style: TextStyle(
+                          color: Color(0xff4285f4),
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(error!, textAlign: TextAlign.center),
+                  if (providers == null)
+                    TextButton(onPressed: load, child: const Text('다시 시도')),
+                ],
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: pending != null
+                      ? null
+                      : () => Navigator.pop(context),
+                  child: const Text('로그인 없이 모아보기'),
+                ),
+                if (legal case final Map<String, dynamic> documents)
                   Wrap(
+                    alignment: WrapAlignment.center,
                     children: [
-                      TextButton(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                LegalPage(legal: legal!, privacy: false),
+                      for (final (label, privacy) in [
+                        ('이용약관', false),
+                        ('개인정보 처리방침', true),
+                      ])
+                        TextButton(
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  LegalPage(legal: documents, privacy: privacy),
+                            ),
                           ),
+                          child: Text(label),
                         ),
-                        child: const Text('이용약관'),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                LegalPage(legal: legal!, privacy: true),
-                          ),
-                        ),
-                        child: const Text('개인정보 처리방침'),
-                      ),
                     ],
                   ),
-                ],
-                for (final provider in ['google', 'kakao', 'naver'])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: OutlinedButton(
-                      onPressed:
-                          !busy && providers![provider]?['enabled'] == true
-                          ? () => login(provider)
-                          : null,
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: provider == 'naver'
-                            ? const Color(0xff03a94d)
-                            : provider == 'kakao'
-                            ? const Color(0xfffee500)
-                            : Colors.white,
-                        foregroundColor: const Color(0xff1f1f1f),
-                        padding: EdgeInsets.symmetric(
-                          vertical: provider == 'naver' ? 0 : 16,
-                        ),
-                      ),
-                      child: provider == 'naver'
-                          ? Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Image.asset(
-                                  'assets/naver-login.png',
-                                  height: 48,
-                                  fit: BoxFit.contain,
-                                  semanticLabel: '네이버 로그인',
-                                ),
-                                if (providers![provider]?['enabled'] != true)
-                                  const Padding(
-                                    padding: EdgeInsets.only(bottom: 6),
-                                    child: Text(
-                                      '준비 중',
-                                      style: TextStyle(color: Colors.white),
-                                    ),
-                                  ),
-                              ],
-                            )
-                          : Text(
-                              '${provider == 'google' ? 'Google 계정으로 로그인' : '카카오 로그인'}${providers![provider]?['enabled'] == true ? '' : ' · 준비 중'}',
-                            ),
-                    ),
-                  ),
-                const Text(
-                  '처음 이용하는 계정은 계정 확인 후 가입 동의와 프로필 설정을 진행해요.',
-                  style: TextStyle(fontSize: 12),
-                ),
               ],
-              if (busy)
-                const Padding(
-                  padding: EdgeInsets.only(top: 16),
-                  child: LinearProgressIndicator(),
-                ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: Text(
-                    error!,
-                    style: const TextStyle(color: Colors.red),
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: busy ? null : () => Navigator.pop(context),
-          child: const Tooltip(
-            message: '닫기',
-            child: Icon(Icons.close, semanticLabel: '닫기'),
-          ),
-        ),
-      ],
-    );
-  }
+    ),
+  );
 }

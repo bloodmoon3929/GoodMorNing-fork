@@ -95,10 +95,14 @@ class Segmenter:
         inp = (inp - np.array([.485, .456, .406], np.float32)) / np.array([.229, .224, .225], np.float32)
         embeddings = session.run(None, {'pixel_values': inp.transpose(2, 0, 1)[None].copy()})
         feed = {o.name: value for o, value in zip(session.get_outputs(), embeddings)}
-        box = box or [.05, .05, .95, .95]
-        feed.update({'input_points': np.zeros((1, 1, 1, 2), np.float32),
-                     'input_labels': np.full((1, 1, 1), -1, np.int64),
-                     'input_boxes': np.array([[box]], np.float32) * 1024})
+        automatic = box is None
+        # In automatic mode, positively prompt the subject at the image center.
+        # A manually selected region keeps the bounding-box-only prompt.
+        feed.update({
+            'input_points': np.array([[[[512, 512] if automatic else [0, 0]]]], np.float32),
+            'input_labels': np.array([[[1 if automatic else -1]]], np.int64),
+            'input_boxes': np.array([[box if box is not None else [.05, .05, .95, .95]]], np.float32) * 1024,
+        })
         scores, masks, _ = self.decoder.run(None, feed)
         pred = masks[0, 0, int(np.argmax(scores[0, 0]))]
         return alpha_from_logits(pred, image.size)

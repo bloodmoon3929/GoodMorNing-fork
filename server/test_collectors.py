@@ -93,6 +93,16 @@ def test_publication_and_two_account_conversation(service):
     assert http.get(image, headers=ch).status_code == 404
     assert http.get(image, headers=ah).headers['cache-control'] == 'private, no-store'
     assert b['owner'] not in str(diary) and 'never-return-this' not in str(diary)
+    visits = http.get('/api/collectors/visits', headers=ah).json()
+    assert len(visits) == 1 and visits[0]['id'] == cards[0]['id'] and visits[0]['available']
+    notes = diary_url + '/guestbook'
+    assert http.post(notes, headers=ch, json={'note': '비공개'}).status_code == 404
+    written = http.post(notes, headers=ah, json={'note': '안녕하세요!'})
+    assert written.status_code == 200, written.text
+    assert written.json()['own_note'] == '안녕하세요!'
+    received_notes = http.get('/api/collectors/guestbook', headers=bh).json()['entries']
+    assert [note['note'] for note in received_notes] == ['안녕하세요!']
+    assert http.post(notes, headers=ah, json={'note': ''}).json()['own_note'] == ''
     friend_url = f"/api/collectors/friends/{cards[0]['id']}/request"
     assert http.post(friend_url, headers=ch).status_code == 404
     requested = http.post(friend_url, headers=ah)

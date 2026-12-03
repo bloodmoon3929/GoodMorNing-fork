@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 import 'api.dart';
+import 'collectors/collector_records.dart';
+import 'collectors/collector_screens.dart';
 import 'nearby.dart';
 
 class LegalPage extends StatelessWidget {
@@ -308,6 +310,24 @@ class _AccountPageState extends State<AccountPage> {
                 if (account == null && error == null)
                   const LinearProgressIndicator(),
                 if (account != null) ...[
+                  if (!widget.onboarding)
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        TextButton(
+                          onPressed: () => openCollectorsInbox(context),
+                          child: const Text('친구 목록'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DiaryVisitsPage())),
+                          child: const Text('방문한 다이어리'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const GuestbookPage())),
+                          child: const Text('내 방명록'),
+                        ),
+                      ],
+                    ),
                   Center(
                     child: ClipOval(
                       child: image == null

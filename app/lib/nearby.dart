@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 import 'api.dart';
 import 'nearby_map.dart';
+import 'studio/studio_shell.dart';
 import 'collectors/collector_repository.dart';
 import 'collectors/collector_screens.dart';
 
@@ -252,6 +253,7 @@ class NearbyController extends ChangeNotifier {
       active = true;
       starting = false;
       _schedule(epoch);
+      unawaited(_watch(epoch, lease));
       notifyListeners();
       if (diaryPage != null) unawaited(_publishDiary(epoch, diaryPage));
     } catch (error) {
@@ -355,6 +357,36 @@ class NearbyController extends ChangeNotifier {
     if (result['notify'] == true) alertSerial++;
     // Discovery is optional alongside the anonymous radar and can fail independently.
     unawaited(_loadCollectors(epoch));
+  }
+
+  Future<void> _watch(int epoch, String lease) async {
+    var revision = '';
+    while (epoch == _epoch && active) {
+      final Map<String, dynamic> result;
+      try {
+        result = await _request(_origin, _token, 'watch', {
+          'lease': lease,
+          'revision': revision,
+        });
+      } catch (_) {
+        // A slow or older deployment can still refresh on the location heartbeat.
+        if (epoch != _epoch) return;
+        await Future<void>.delayed(const Duration(seconds: 5));
+        continue;
+      }
+      if (epoch != _epoch || !active) return;
+      final next = result['revision'];
+      if (next is! String || next == revision) continue;
+      revision = next;
+      groups = (result['clusters'] as List)
+          .map((row) => RadarGroup.fromJson(Map<String, dynamic>.from(row)))
+          .toList();
+      message = result['nearby'] == true
+          ? '약 1km 안에서 위치 공유를 켠 사용자가 있어요.'
+          : '근처에서 위치 공유를 켠 사용자를 기다리고 있어요.';
+      notifyListeners();
+      await _loadCollectors(epoch);
+    }
   }
 
   Future<void> _loadCollectors(int epoch) async {
@@ -535,10 +567,10 @@ class _NearbyPageState extends State<NearbyPage> {
           .where((group) => group.key == selected)
           .firstOrNull;
       return Scaffold(
-        backgroundColor: const Color(0xffeef7fc),
+        backgroundColor: studioBackground,
         appBar: AppBar(
           title: const Text(Api.demo ? '시연 레이더' : '근처 수집가'),
-          backgroundColor: const Color(0xffeef7fc),
+          backgroundColor: studioBackground,
           actions: [
             if (member == true)
               IconButton(
@@ -852,8 +884,8 @@ class _NearbyPageState extends State<NearbyPage> {
                   controller.updatedAt == null
                       ? '위치를 확인하고 있어요…'
                       : controller.remainingSeconds == null
-                      ? '30초마다 갱신 · 앱을 켜 둔 동안 계속 공유'
-                      : '30초마다 갱신 · 공유 약 ${_remaining(controller.remainingSeconds!)} 남음',
+                      ? '수집가 변경 즉시 갱신 · 앱을 켜 둔 동안 공유'
+                      : '수집가 변경 즉시 갱신 · 공유 약 ${_remaining(controller.remainingSeconds!)} 남음',
                   style: const TextStyle(fontSize: 12, color: muted),
                 ),
                 if (controller.diaryNote != null)

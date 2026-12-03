@@ -31,6 +31,21 @@ class DemoApi {
         entry.key: _asset(entry.key, entry.value, 'sticker'),
     },
     'pages': {
+      'home-note': {
+        'items': [
+          {
+            'id': 'cabinet-rabbit',
+            'name': '토끼인형',
+            'backendAssetId': 'rabbit',
+            'preview': {'__gmAsset': 'rabbit', 'part': 'thumbnail'},
+            'finish': 'sticker',
+            'x': 22,
+            'y': 44,
+            'size': 24,
+            'rotation': -9,
+          },
+        ],
+      },
       'story:chiikawa': {
         'items': [
           {
@@ -67,7 +82,8 @@ class DemoApi {
     'metadata': {'goods': ?goods},
   };
 
-  static DemoData _table(DemoData state, String key) => state[key] as DemoData;
+  static DemoData _table(DemoData state, String key) =>
+      state.putIfAbsent(key, () => <String, dynamic>{}) as DemoData;
   static String _id() => web.window.crypto.randomUUID();
   static String _now() => DateTime.now().toUtc().toIso8601String();
 
@@ -135,6 +151,17 @@ class DemoApi {
     ],
   };
 
+  static Map<String, dynamic> _books(DemoData state) => {
+    '': _table(state, 'pages')['diary-cover']?['title'] ?? '나의 수집 다이어리',
+    for (final entry in _table(state, 'pages').entries)
+      if (entry.key.startsWith('book:') && entry.key.endsWith(':cover'))
+        entry.key.split(':')[1]: entry.value['title'] as String,
+  };
+
+  static bool _pageMatches(String key, String book) => book.isEmpty
+      ? key == 'story:chiikawa' || key.startsWith('page:')
+      : key.startsWith('book:$book:page:');
+
   Future<dynamic> get(String path) async {
     final uri = Uri.parse(path);
     switch (uri.pathSegments) {
@@ -160,6 +187,19 @@ class DemoApi {
           'sources': [],
         };
     }
+    if (uri.pathSegments case [
+      'api',
+      'collectors',
+      'diaries',
+      final id,
+    ] when _peers.containsKey(id)) {
+      return _store.write((state) {
+        final visits = _table(state, 'visits');
+        visits.remove(id);
+        visits[id] = _now();
+        return _peerDiary(state, id);
+      });
+    }
     return _store.read<dynamic>(
       (state) => switch (uri.pathSegments) {
         ['api', 'assets'] => [
@@ -176,12 +216,29 @@ class DemoApi {
           for (final id in _table(state, 'trash').keys)
             _table(state, 'assets')[id],
         ],
-        ['api', 'notebook', 'pages'] => _table(state, 'pages').keys.toList(),
+        ['api', 'notebook', 'books'] => [
+          for (final book in _books(state).entries)
+            {'id': book.key, 'title': book.value},
+        ],
+        ['api', 'notebook', 'pages'] => [
+          for (final key in _table(state, 'pages').keys)
+            if (_pageMatches(key, uri.queryParameters['book'] ?? '')) key,
+        ],
         ['api', 'notebook', 'pages', final key] => _table(state, 'pages')[key],
         ['api', 'collectors', 'publication'] => {'page': state['publication']},
-        ['api', 'collectors', 'diaries', final id]
+        ['api', 'collectors', 'visits'] => [
+          for (final entry in _table(state, 'visits').entries.toList().reversed)
+            {
+              'id': entry.key,
+              'name': _peers[entry.key],
+              'visited_at': entry.value,
+              'available': true,
+            },
+        ],
+        ['api', 'collectors', 'guestbook'] => _guestbook(state, 'self'),
+        ['api', 'collectors', 'diaries', final id, 'guestbook']
             when _peers.containsKey(id) =>
-          _peerDiary(state, id),
+          _guestbook(state, id),
         ['api', 'collectors', 'friends'] => [
           for (final peer in _cards)
             if (_table(state, 'friends')[peer['id']] != null)
@@ -244,12 +301,61 @@ class DemoApi {
     }
   }
 
+  static DemoData _guestbook(DemoData state, String id) {
+    final note = _table(state, 'guestbook')[id] as String? ?? '';
+    return {
+      'own_note': note,
+      'entries': [
+        if (note.isNotEmpty) {'name': '시연 수집가', 'note': note, 'own': true},
+      ],
+    };
+  }
+
   Future<dynamic> post(String path, DemoData body) => _store.write((state) {
-    switch (Uri.parse(path).pathSegments) {
+    final uri = Uri.parse(path);
+    switch (uri.pathSegments) {
       case ['api', 'assets', final id, 'trash']:
         _table(state, 'trash')[id] = _now();
       case ['api', 'trash', final id, 'restore']:
         _table(state, 'trash').remove(id);
+      case ['api', 'notebook', 'books']:
+        if (_books(state).length >= 25) {
+          throw StateError('다이어리는 25권까지 만들 수 있어요.');
+        }
+        final book = _id().replaceAll('-', '');
+        final title = (body['title'] as String).trim();
+        _table(state, 'pages')['book:$book:cover'] = {
+          'title': title,
+          'items': [],
+          'diaryLayout': [],
+        };
+        return {'id': book, 'title': title};
+      case ['api', 'notebook', 'pages']:
+        final pages = _table(state, 'pages');
+        final book = uri.queryParameters['book'] ?? '';
+        if (!_books(state).containsKey(book)) {
+          throw StateError('다이어리를 찾지 못했어요.');
+        }
+        var last = 1;
+        for (final key in pages.keys.where((key) => _pageMatches(key, book))) {
+          final number = int.tryParse(key.split(':').last);
+          if (number != null) last = math.max(last, number);
+        }
+        if (last == 9999) throw StateError('다이어리 장을 더 추가할 수 없어요.');
+        final prefix = book.isEmpty ? '' : 'book:$book:';
+        final key = '${prefix}page:${last + 1}';
+        pages[key] = {'items': [], 'diaryLayout': []};
+        return {'key': key};
+      case ['api', 'collectors', 'diaries', final id, 'guestbook']
+          when _peers.containsKey(id):
+        final note = (body['note'] as String).trim();
+        final guestbook = _table(state, 'guestbook');
+        if (note.isEmpty) {
+          guestbook.remove(id);
+        } else {
+          guestbook[id] = note;
+        }
+        return _guestbook(state, id);
       case ['api', 'collectors', 'publication']:
         state['publication'] = body['page'];
       case ['api', 'collectors', 'friends', final id, 'request']:
@@ -378,7 +484,10 @@ class DemoApi {
             'trashed': _table(state, 'trash').containsKey(row['id']),
           },
       ],
-      'pages': _table(state, 'pages').keys.toList(),
+      'pages': _table(
+        state,
+        'pages',
+      ).keys.where((key) => !key.endsWith('cover')).toList(),
       'friends': _table(state, 'friends').length,
       'messages': _table(
         state,
