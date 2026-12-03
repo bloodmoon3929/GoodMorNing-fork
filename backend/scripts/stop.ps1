@@ -3,7 +3,9 @@ param([switch]$TunnelOnly,[switch]$ServerOnly,[switch]$SearchOnly)
 # former Python uvicorn process), the AI worker and the search sandbox.
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+. (Join-Path $PSScriptRoot 'rust-common.ps1')
 if(([int]$TunnelOnly.IsPresent+[int]$ServerOnly.IsPresent+[int]$SearchOnly.IsPresent) -gt 1){throw 'Choose one stop scope.'}
+if (-not $TunnelOnly -and -not $SearchOnly -and (Test-DockerApi)) { Invoke-DockerApi @('stop') }
 $names=if($SearchOnly){@('search')}elseif($TunnelOnly){@('tunnel')}elseif($ServerOnly){@('server','worker','search')}else{@('tunnel','server','worker','search')}
 $markers=@{server=@('goodmorning-api','uvicorn');worker=@('server.ml_worker');search=@('uvicorn');tunnel=@('cloudflared')}
 foreach($name in $names){

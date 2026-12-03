@@ -29,5 +29,6 @@ frontend/web/runtime-config.json
 /prototype/
 /sticker-engine/
 
-/app/assets/samples/barcodes.json
+# Ignored remnants of the pre-frontend Flutter directory (builds/local config).
+/app/
 backend/api/target/

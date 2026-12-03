@@ -206,7 +206,25 @@ impl<'pool> LegacySource<'pool> {
     where
         Row: for<'row> FromRow<'row, PgRow> + Send + Unpin,
     {
+        if self.isOptionalTableMissing(legacyQuery).await? {
+            return Ok(Vec::new());
+        }
         sqlx::query_as(legacyQuery.getStatement()).fetch_all(self.databasePool).await
+    }
+
+    // Older deployments predate these features; other missing tables remain errors.
+    async fn isOptionalTableMissing(&self, legacyQuery: LegacyQuery) -> Result<bool, sqlx::Error> {
+        let optionalTable = match legacyQuery {
+            LegacyQuery::Guestbook => Some("public.collector_guestbook"),
+            LegacyQuery::Visits => Some("public.collector_visits"),
+            _ => None,
+        };
+        if let Some(table) = optionalTable {
+            let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+                .bind(table).fetch_one(self.databasePool).await?;
+            return Ok(!exists);
+        }
+        Ok(false)
     }
 
     /// Every row of one copied table, as JSON records in v2 column names.

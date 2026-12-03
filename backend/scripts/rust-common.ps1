@@ -9,6 +9,16 @@ function Get-ProjectRoot { return $script:GoodMorningRoot }
 
 function Get-ApiExe { return $script:ApiExe }
 
+function Test-DockerApi {
+  $marker = Join-Path $script:GoodMorningRoot 'data\api-runtime.txt'
+  return (Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq 'docker')
+}
+
+function Invoke-DockerApi([string[]]$Arguments) {
+  & (Join-Path $script:GoodMorningRoot '.venv\Scripts\python.exe') (Join-Path $script:GoodMorningScripts 'docker_api.py') @Arguments
+  if ($LASTEXITCODE -ne 0) { throw 'Docker API operation failed.' }
+}
+
 function Use-Cargo {
   $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
   if ((Test-Path -LiteralPath $cargoBin) -and -not ($env:PATH -split ';' -contains $cargoBin)) { $env:PATH = "$cargoBin;$env:PATH" }
@@ -26,6 +36,10 @@ function Test-RustBinaryStale {
 
 # Builds backend/api in release mode when needed (or always with -Force); returns the exe path.
 function Update-RustBinary([switch]$Force) {
+  if (Test-DockerApi) {
+    Invoke-DockerApi @('build') | Out-Host
+    return 'docker'
+  }
   if ($Force -or (Test-RustBinaryStale)) {
     Use-Cargo
     Push-Location $script:ApiProject
@@ -59,6 +73,11 @@ function Get-DatabaseUrl([ValidateSet('api', 'admin', 'legacy')][string]$Role) {
 # Runs goodmorning-api with the given database role; the URL only lives in
 # this process's environment while the command runs.
 function Invoke-RustApi([ValidateSet('api', 'admin')][string]$Role, [string[]]$Arguments) {
+  if (Test-DockerApi) {
+    if ($Role -ne 'admin') { throw 'Use start.ps1 for the Docker API runtime.' }
+    Invoke-DockerApi $Arguments
+    return
+  }
   $env:GOODMORNING_V2_DATABASE_URL = Get-DatabaseUrl -Role $Role
   $env:GOODMORNING_DATA = Join-Path $script:GoodMorningRoot 'data'
   Push-Location $script:GoodMorningRoot

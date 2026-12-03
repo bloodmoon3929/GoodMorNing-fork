@@ -19,7 +19,7 @@ $apiExe = Update-RustBinary
 $running = $null
 try { $running = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 2 } catch { $running = $null }
 if ($running) {
-  if ($running.engine -eq 'sam2-gaussian') { Write-Output "Already running: http://127.0.0.1:$Port"; exit 0 }
+  if ($running.engine -eq 'goodmorning-rust-v2') { Write-Output "Already running: http://127.0.0.1:$Port"; exit 0 }
   throw "Port $Port is occupied by another service."
 }
 
@@ -39,15 +39,19 @@ try {
     $worker.Id | Set-Content -LiteralPath (Join-Path $logsPath 'worker.pid')
     Write-Output "AI worker PID: $($worker.Id)"
   }
-  if ($Foreground) {
+  if ($Foreground -and -not (Test-DockerApi)) {
     & $apiExe
     exit $LASTEXITCODE
   }
-  $serverProcess = Start-Process -FilePath $apiExe -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logsPath 'server.out.log') -RedirectStandardError (Join-Path $logsPath 'server.err.log')
-  $serverProcess.Id | Set-Content -LiteralPath (Join-Path $logsPath 'server.pid')
+  if (Test-DockerApi) {
+    Invoke-DockerApi @('start', '--port', [string]$Port)
+  } else {
+    $serverProcess = Start-Process -FilePath $apiExe -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logsPath 'server.out.log') -RedirectStandardError (Join-Path $logsPath 'server.err.log')
+    $serverProcess.Id | Set-Content -LiteralPath (Join-Path $logsPath 'server.pid')
+  }
 } finally {
   # Child processes keep their copy; the URL does not stay in this shell.
   Remove-Item Env:GOODMORNING_V2_DATABASE_URL -ErrorAction SilentlyContinue
 }
-Write-Output "Server PID: $($serverProcess.Id)"
+if (-not (Test-DockerApi)) { Write-Output "Server PID: $($serverProcess.Id)" }
 Write-Output "http://127.0.0.1:$Port"

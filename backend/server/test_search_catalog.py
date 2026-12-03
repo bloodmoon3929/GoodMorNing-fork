@@ -23,11 +23,11 @@ ADMIN_URL = os.getenv('TEST_DATABASE_URL') or os.getenv('GOODMORNING_ADMIN_DATAB
 PASSWORD = 'search-test-' + uuid.uuid4().hex
 
 
-def prepare_role(admin):
-    if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname='goodmorning_search'").fetchone():
-        admin.execute('CREATE ROLE goodmorning_search')
-    admin.execute(sql.SQL('ALTER ROLE goodmorning_search WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD {}')
-                  .format(sql.Literal(PASSWORD)))
+def prepare_role(admin, role):
+    # Roles belong to the cluster, not the throwaway database. Never alter the
+    # live search role when these tests run on a developer's server PC.
+    admin.execute(sql.SQL('CREATE ROLE {} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD {}')
+                  .format(sql.Identifier(role), sql.Literal(PASSWORD)))
 
 
 @pytest.fixture
@@ -35,16 +35,19 @@ def search_database(monkeypatch):
     if not ADMIN_URL:
         pytest.skip('TEST_DATABASE_URL is not set')
     name = 'goodmorning_search_test_' + uuid.uuid4().hex[:12]
+    role = 'gm_search_test_' + uuid.uuid4().hex[:12]
     with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
         admin.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
-        prepare_role(admin)
+        prepare_role(admin, role)
     admin_target = make_conninfo(**{**conninfo_to_dict(ADMIN_URL), 'dbname': name})
     try:
         with psycopg.connect(admin_target, autocommit=True) as setup:
             for path in sorted((DATABASE / 'migrations').glob('*.sql')):
                 setup.execute(path.read_text(encoding='utf-8'))
-            setup.execute((DATABASE / 'grants.sql').read_text(encoding='utf-8'))
-        search_target = make_conninfo(**{**conninfo_to_dict(admin_target), 'user': 'goodmorning_search', 'password': PASSWORD})
+            grants = (DATABASE / 'grants.sql').read_text(encoding='utf-8').replace('goodmorning_search', role)
+            setup.execute(grants)
+        search_target = make_conninfo(**{**conninfo_to_dict(admin_target), 'user': role, 'password': PASSWORD})
+        monkeypatch.setattr(db, 'ROLE', role)
         monkeypatch.setenv('GOODMORNING_SEARCH_DATABASE_URL', search_target)
         db.close()
         yield admin_target
@@ -53,6 +56,8 @@ def search_database(monkeypatch):
         assert name.startswith('goodmorning_search_test_')
         with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
             admin.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
+            assert role.startswith('gm_search_test_')
+            admin.execute(sql.SQL('DROP ROLE {}').format(sql.Identifier(role)))
 
 
 def collect(query, title, url):

@@ -182,6 +182,9 @@ function Backup-Database {
 }
 
 function Show-Logs {
+  if (Test-DockerApi) {
+    if (Use-Docker) { docker logs --tail 25 goodmorning-api }
+  }
   foreach ($name in @('server.err.log', 'worker.err.log', 'tunnel.err.log')) {
     $path = Join-Path $logs $name
     Say "  --- $name (마지막 25줄) ---" 'Cyan'

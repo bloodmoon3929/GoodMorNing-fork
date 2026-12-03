@@ -1,0 +1,27 @@
+# Only public source and runtime resources enter the API build context.
+**
+!backend/
+!backend/api/
+!backend/api/Cargo.toml
+!backend/api/Cargo.lock
+!backend/api/src/
+!backend/api/src/**
+!backend/api/tests/
+!backend/api/tests/**
+!backend/db/
+!backend/db/migrations/
+!backend/db/migrations/**
+!backend/db/grants.sql
+!backend/server/
+!backend/server/goods/
+!backend/server/goods/barcode_products.json
+!backend/containers/
+!backend/containers/api/
+!backend/containers/api/Dockerfile
+!frontend/
+!frontend/assets/
+!frontend/assets/samples/
+!frontend/assets/samples/**
+!docs/
+!docs/TERMS.md
+!docs/PRIVACY.md
