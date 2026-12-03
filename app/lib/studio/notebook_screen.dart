@@ -157,7 +157,7 @@ class NotebookScreen extends StatelessWidget {
                           ),
                         ),
                   icon: const Icon(Icons.tune),
-                  label: const Text('크기·회전·메모'),
+                  label: const Text('크기·메모'),
                 ),
               Wrap(
                 spacing: 8,
@@ -377,18 +377,6 @@ class _SelectionTools extends StatelessWidget {
                       ? null
                       : (value) => model.patch({'size': value}),
                 ),
-                const Text('회전'),
-                Slider(
-                  value: (row['rotation'] as num? ?? 0).toDouble().clamp(
-                    -180,
-                    180,
-                  ),
-                  min: -180,
-                  max: 180,
-                  onChanged: model.busy
-                      ? null
-                      : (value) => model.patch({'rotation': value}),
-                ),
                 if (model.photoSelected)
                   TextFormField(
                     key: ValueKey(row['id'] ?? model.selection),
@@ -397,9 +385,9 @@ class _SelectionTools extends StatelessWidget {
                     decoration: const InputDecoration(labelText: '폴라로이드 메모'),
                     onChanged: (value) => model.patch({'caption': value}),
                   ),
-                TextButton(
-                  onPressed: model.busy ? null : model.remove,
-                  child: const Text('떼기'),
+                const Text(
+                  '회전·떼기는 붙인 항목 옆 버튼으로 해요.',
+                  style: TextStyle(fontSize: 12),
                 ),
               ],
             ],

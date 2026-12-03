@@ -8,7 +8,7 @@ import 'package:web/web.dart' as web;
 
 import 'book_board.dart';
 import 'notebook_model.dart';
-import 'studio_shell.dart';
+import 'studio_art.dart';
 
 class BookMotion extends StatefulWidget {
   const BookMotion({
@@ -155,46 +155,14 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  Widget _cover() => Material(
-    color: const Color(0xffd1b397),
-    borderRadius: BorderRadius.circular(15),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(15),
+  Widget _cover() => Semantics(
+    button: true,
+    label: '다이어리 표지 열기',
+    child: GestureDetector(
       onTap: _open,
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [
-              Color(0xff80634b),
-              Color(0xffa0866e),
-              Color(0xffe4cbae),
-              Color(0xffd0ab8b),
-            ],
-            stops: [0, .11, .14, 1],
-          ),
-          borderRadius: BorderRadius.circular(15),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0xff9f886c),
-              blurRadius: 4,
-              offset: Offset(5, 7),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.auto_stories_outlined, size: 38, color: studioInk),
-            const SizedBox(height: 12),
-            const Text(
-              '나의 수집 다이어리',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 12),
-            const Text('표지 열기'),
-          ],
-        ),
+      child: const MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: DiaryCover(hint: '눌러서 펼치기'),
       ),
     ),
   );
