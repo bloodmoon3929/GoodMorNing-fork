@@ -145,7 +145,7 @@ class NotebookScreen extends StatelessWidget {
                     ),
                 ],
               ),
-              if (!wide && model.selected != null)
+              if (!wide && model.selected != null && model.photoSelected)
                 TextButton.icon(
                   onPressed: model.busy
                       ? null
@@ -157,7 +157,7 @@ class NotebookScreen extends StatelessWidget {
                           ),
                         ),
                   icon: const Icon(Icons.tune),
-                  label: const Text('크기·메모'),
+                  label: const Text('메모'),
                 ),
               Wrap(
                 spacing: 8,
@@ -368,15 +368,6 @@ class _SelectionTools extends StatelessWidget {
               ),
               if (row != null) ...[
                 const SizedBox(height: 8),
-                const Text('크기'),
-                Slider(
-                  value: (row['size'] as num? ?? 23).toDouble().clamp(10, 90),
-                  min: 10,
-                  max: 90,
-                  onChanged: model.busy
-                      ? null
-                      : (value) => model.patch({'size': value}),
-                ),
                 if (model.photoSelected)
                   TextFormField(
                     key: ValueKey(row['id'] ?? model.selection),
@@ -386,7 +377,7 @@ class _SelectionTools extends StatelessWidget {
                     onChanged: (value) => model.patch({'caption': value}),
                   ),
                 const Text(
-                  '회전·떼기는 붙인 항목 옆 버튼으로 해요.',
+                  '회전·크기·떼기는 붙인 항목 옆 버튼으로 해요.',
                   style: TextStyle(fontSize: 12),
                 ),
               ],

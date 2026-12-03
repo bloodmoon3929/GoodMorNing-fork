@@ -335,8 +335,8 @@ double _normalizedDegrees(double value) {
 }
 
 /// Wraps a placed object. When [model] is set (the object is selected while
-/// editing) a delete button and a rotate handle float beside the object:
-/// drag the handle around the object to rotate it, or tap it for +15°.
+/// editing) a delete (×) button and a transform handle float beside the
+/// object: dragging the handle rotates and resizes it together.
 class _ObjectControls extends StatefulWidget {
   const _ObjectControls({required this.model, required this.child});
   final NotebookViewModel? model;
@@ -349,28 +349,35 @@ class _ObjectControls extends StatefulWidget {
 class _ObjectControlsState extends State<_ObjectControls> {
   Offset? _center;
   double _startPointer = 0, _startRotation = 0;
+  double _startDistance = 1, _startSize = 25;
 
-  double get _rotation =>
-      (widget.model?.selected?['rotation'] as num? ?? 0).toDouble();
+  Map<String, dynamic>? get _item => widget.model?.selected;
 
-  double _pointerAngle(Offset global) {
-    final delta = global - _center!;
-    return math.atan2(delta.dy, delta.dx) * 180 / math.pi;
-  }
-
-  void _startRotate(DragStartDetails details) {
+  void _start(DragStartDetails details) {
     final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
+    final item = _item;
+    if (box == null || !box.hasSize || item == null) return;
     _center = box.localToGlobal(box.size.center(Offset.zero));
-    _startPointer = _pointerAngle(details.globalPosition);
-    _startRotation = _rotation;
+    final delta = details.globalPosition - _center!;
+    _startPointer = delta.direction;
+    _startDistance = math.max(delta.distance, 8);
+    _startRotation = (item['rotation'] as num? ?? 0).toDouble();
+    _startSize = (item['size'] as num? ?? 25).toDouble();
   }
 
-  void _rotate(DragUpdateDetails details) {
-    if (_center == null) return;
+  /// One handle: the pointer's angle around the centre rotates the object and
+  /// its distance from the centre scales it.
+  void _transform(DragUpdateDetails details) {
+    final center = _center;
+    if (center == null) return;
+    final delta = details.globalPosition - center;
     final turned =
-        _startRotation + _pointerAngle(details.globalPosition) - _startPointer;
-    widget.model?.patch({'rotation': _normalizedDegrees(turned)});
+        _startRotation + (delta.direction - _startPointer) * 180 / math.pi;
+    final size = (_startSize * delta.distance / _startDistance).clamp(10, 90);
+    widget.model?.patch({
+      'rotation': _normalizedDegrees(turned),
+      'size': (size * 10).roundToDouble() / 10,
+    });
   }
 
   @override
@@ -391,26 +398,25 @@ class _ObjectControlsState extends State<_ObjectControls> {
             child: _ObjectButton(
               icon: Icons.close_rounded,
               tooltip: '떼기',
-              color: const Color(0xffb3473b),
+              filled: true,
+              color: const Color(0xffd6453a),
               onTap: enabled ? model.remove : null,
             ),
           ),
           Positioned(
             bottom: 0,
             right: 0,
-            child: GestureDetector(
-              onPanStart: enabled ? _startRotate : null,
-              onPanUpdate: enabled ? _rotate : null,
-              onPanEnd: (_) => _center = null,
-              child: _ObjectButton(
-                icon: Icons.rotate_right_rounded,
-                tooltip: '드래그해서 회전 · 누르면 15° 회전',
-                color: const Color(0xff337668),
-                onTap: enabled
-                    ? () => model.patch({
-                        'rotation': _normalizedDegrees(_rotation + 15),
-                      })
-                    : null,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.grab,
+              child: GestureDetector(
+                onPanStart: enabled ? _start : null,
+                onPanUpdate: enabled ? _transform : null,
+                onPanEnd: (_) => _center = null,
+                child: const _ObjectButton(
+                  icon: Icons.screen_rotation_alt_rounded,
+                  tooltip: '끌어서 회전·크기 조절',
+                  color: Color(0xff337668),
+                ),
               ),
             ),
           ),
@@ -425,11 +431,13 @@ class _ObjectButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.color,
-    required this.onTap,
+    this.filled = false,
+    this.onTap,
   });
   final IconData icon;
   final String tooltip;
   final Color color;
+  final bool filled;
   final VoidCallback? onTap;
 
   @override
@@ -444,18 +452,18 @@ class _ObjectButton extends StatelessWidget {
           width: 30,
           height: 30,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: filled ? color : Colors.white,
             shape: BoxShape.circle,
-            border: Border.all(color: color, width: 2),
+            border: Border.all(color: filled ? Colors.white : color, width: 2),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x33000000),
+                color: Color(0x44000000),
                 blurRadius: 3,
                 offset: Offset(0, 1),
               ),
             ],
           ),
-          child: Icon(icon, size: 18, color: color),
+          child: Icon(icon, size: 19, color: filled ? Colors.white : color),
         ),
       ),
     ),
