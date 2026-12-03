@@ -286,15 +286,17 @@ def register(app, data):
             raise HTTPException(404)
         media = row['snapshot']['rows'][slot]['media']
         if 'asset' in media:
-            path = data / 'assets' / media['asset'] / 'sticker.png'
+            folder = data / 'assets' / media['asset']
+            animation = folder / 'photo.gif'
+            path = animation if animation.is_file() else folder / 'sticker.png'
         elif 'file' in media:
             path = data / 'notebook-files' / media['file']
         else:
             path = Path(__file__).resolve().parents[1] / 'app' / 'assets' / 'samples' / f"{media['sample']}.jpg"
         if not path.is_file():
             raise HTTPException(404)
-        return FileResponse(path, media_type='image/jpeg' if 'sample' in media else 'image/png',
-            headers={'Cache-Control': 'private, no-store'})
+        mime = {'.gif': 'image/gif', '.jpg': 'image/jpeg'}.get(path.suffix, 'image/png')
+        return FileResponse(path, media_type=mime, headers={'Cache-Control': 'private, no-store'})
 
     @app.post('/api/collectors/friends/{ident}/request')
     def request_friend(request: Request, ident: UUID):

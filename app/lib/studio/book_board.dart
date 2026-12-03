@@ -261,12 +261,12 @@ class BookBoard extends StatelessWidget {
                                                 ),
                                                 colors: [
                                                   Colors.transparent,
-                                                  const Color(
-                                                    0xffffedb9,
-                                                  ).withValues(alpha: strength),
+                                                  const Color(0xfffbe5ba).withValues(alpha: strength * .28),
+                                                  Colors.white.withValues(alpha: strength),
+                                                  const Color(0xfffbe5ba).withValues(alpha: strength * .24),
                                                   Colors.transparent,
                                                 ],
-                                                stops: const [.36, .50, .64],
+                                                stops: const [.31, .45, .50, .53, .65],
                                               ).createShader(rect),
                                           child: NotebookImage(ref: ref),
                                         )

@@ -75,6 +75,12 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
     query = TextEditingController(
       text: name == filename.split('.').first ? '' : name,
     );
+    if (widget.draft['demo_barcode'] case final String digits when Api.demo) {
+      barcodeText.text = digits;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) findBarcode();
+      });
+    }
   }
 
   @override

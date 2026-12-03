@@ -5,7 +5,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:web/web.dart' as web;
 
+import '../photo_format.dart';
 import 'browser_store.dart';
+import 'demo_album.dart';
 
 /// Implements the same repository payloads for the standalone Pages build.
 class DemoApi {
@@ -90,13 +92,7 @@ class DemoApi {
   Future<List<DemoData>> _loadCatalog() async {
     final json = await rootBundle.loadString('assets/samples/barcodes.json');
     return [
-      {
-        'id': '2000000000015',
-        'code': '2000000000015',
-        'title': '토끼인형',
-        'source': '굿모닝 시연 전용 번호',
-        'product_image_asset': 'assets/samples/rabbit.png',
-      },
+      for (final sample in demoAlbum) <String, dynamic>{...sample},
       for (final row in jsonDecode(json) as List)
         <String, dynamic>{...row as DemoData, 'id': row['code']},
     ];
@@ -418,10 +414,19 @@ class DemoApi {
       if (_searches.length > 50) _searches.remove(_searches.keys.first);
       return {'id': id, 'state': 'completed'};
     }
-    final image = await _thumbnail(
-      bytes,
-      fields['background'] == 'keep' ? null : fields['box'],
-    );
+    final sticker = path == '/api/stickers';
+    final preview = path == '/api/stickers/preview';
+    if ((sticker || preview) && !isPng(bytes)) {
+      throw Exception('스티커는 정지 PNG 사진만 올릴 수 있어요.');
+    }
+    final image = path == '/api/photos' && isGif(bytes)
+        ? bytes
+        : await _thumbnail(
+            bytes,
+            fields['background'] == 'keep' ? null : fields['box'],
+            still: sticker || preview,
+          );
+    if (preview) return {'preview_png': base64Encode(image)};
     if (path == '/api/notebook/files') {
       return _store.write(
         (_) => {'__gmFile': id, 'name': filename, 'type': 'image/png'},
@@ -432,7 +437,6 @@ class DemoApi {
     if (path != '/api/stickers' && path != '/api/photos') {
       throw UnsupportedError(path);
     }
-    final sticker = path == '/api/stickers';
     final goods = sticker ? await _goods(fields) : null;
     final asset = _asset(
       id,
@@ -496,10 +500,15 @@ class DemoApi {
     },
   );
 
-  static Future<Uint8List> _thumbnail(Uint8List bytes, String? box) async {
+  static Future<Uint8List> _thumbnail(
+    Uint8List bytes,
+    String? box, {
+    bool still = false,
+  }) async {
     const limit = 1024;
     final codec = await ui.instantiateImageCodec(bytes);
     try {
+      if (still && codec.frameCount != 1) throw Exception('정지 PNG를 골라 주세요.');
       final original = (await codec.getNextFrame()).image;
       try {
         final bounds = box == null ? [0, 0, 1, 1] : jsonDecode(box) as List;

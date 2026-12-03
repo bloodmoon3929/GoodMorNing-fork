@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import io
 from contextlib import suppress
 import hmac
 import json
@@ -20,10 +22,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 from PIL import Image
+from starlette.concurrency import run_in_threadpool
 
 from .gpu import Segmenter
 from .depth import DepthEstimator
-from .stickers import generate, normalized_image
+from .stickers import generate, normalized_image, preview_image
 from . import notebook, asset_trash, admin, social_auth, nearby, accounts, account_policy, collectors, presentation
 from .admin_approval import REMOTE_PATHS
 from .db import Jsonb, connection, owner_scope, current_owner
@@ -253,15 +256,53 @@ def assets(request: Request, include_deleted: bool = False):
         return [asset_dict(row) for row in con.execute('SELECT * FROM assets ORDER BY created DESC') if accessible(con, 'asset', row['id'], request.state.owner) and (include_deleted or not asset_trash.hidden(con,request.state.owner,row['id']))]
 
 
-async def uploaded_image(photo):
-    content = await photo.read(16 * 1024 * 1024 + 1)
-    await photo.close()
+async def read_photo(photo):
+    try:
+        content = await photo.read(16 * 1024 * 1024 + 1)
+    finally:
+        await photo.close()
     if len(content) > 16 * 1024 * 1024:
         raise HTTPException(413, '사진은 16MB 이하로 올려 주세요.')
+    return content
+
+
+async def uploaded_image(photo, *, sticker=False):
+    content = await read_photo(photo)
     try:
-        return normalized_image(content)
+        return normalized_image(content, sticker=sticker)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
+
+
+def sticker_box(box):
+    try:
+        bounds = json.loads(box)
+        if (not isinstance(bounds, list) or len(bounds) != 4
+                or not all(type(x) in (int, float) and 0 <= x <= 1 for x in bounds)
+                or bounds[2] - bounds[0] < .02 or bounds[3] - bounds[1] < .02):
+            raise ValueError()
+        return bounds
+    except (ValueError, TypeError):
+        raise HTTPException(422, '굿즈를 감싸는 사각형을 선택해 주세요.') from None
+
+
+preview_slot = threading.BoundedSemaphore(1)
+
+
+@app.post('/api/stickers/preview')
+async def preview_sticker(photo: UploadFile = File(), box: str = Form('[0,0,1,1]')):
+    bounds = sticker_box(box)
+    if not preview_slot.acquire(blocking=False):
+        raise HTTPException(429, '다른 사진을 분리하고 있어요. 잠시 후 다시 시도해 주세요.')
+    try:
+        image = await uploaded_image(photo, sticker=True)
+        cutout = await run_in_threadpool(preview_image, image, segmenter, bounds)
+        return JSONResponse({'preview_png': base64.b64encode(cutout).decode('ascii')},
+                            headers={'Cache-Control': 'private, no-store'})
+    except (ValueError, RuntimeError) as error:
+        raise HTTPException(422, str(error)) from error
+    finally:
+        preview_slot.release()
 
 
 @app.post('/api/stickers', status_code=202)
@@ -273,15 +314,10 @@ async def create_sticker(request: Request, photo: UploadFile = File(), name: str
                          goods_barcode: str = Form('',max_length=14)):
     if not name.strip():
         raise HTTPException(422, '스티커 이름을 입력해 주세요.')
-    try:
-        bounds = json.loads(box)
-        if len(bounds) != 4 or not all(isinstance(x, (int, float)) and 0 <= x <= 1 for x in bounds) or bounds[2]-bounds[0] < .02 or bounds[3]-bounds[1] < .02:
-            raise ValueError()
-    except (ValueError, TypeError):
-        raise HTTPException(422, '굿즈를 감싸는 사각형을 선택해 주세요.')
+    bounds = sticker_box(box)
     if tasks.full():
         raise HTTPException(429, '만드는 중인 스티커가 많아요. 잠시 후 다시 시도해 주세요.')
-    image = await uploaded_image(photo)
+    image = await uploaded_image(photo, sticker=True)
     with connection() as con:
         goods = goods_api.selection(con,request.state.owner,goods_search_id,goods_candidate_id,goods_manual_url,goods_manual_title,goods_barcode)
     ident = uuid.uuid4().hex
@@ -301,11 +337,22 @@ async def create_sticker(request: Request, photo: UploadFile = File(), name: str
 
 @app.post('/api/photos', status_code=201)
 async def add_photo(request: Request, photo: UploadFile = File(), name: str = Form('나의 사진', max_length=60)):
-    image = await uploaded_image(photo)
+    content = await read_photo(photo)
+    try:
+        image = normalized_image(content)
+        gif = content.startswith((b'GIF87a', b'GIF89a'))
+        if gif:
+            with Image.open(io.BytesIO(content)) as animation:
+                if max(animation.size) > 1600 or animation.n_frames > 120:
+                    raise ValueError('GIF는 가로·세로 1600px, 120프레임 이하로 올려 주세요.')
+    except (ValueError, OSError) as error:
+        raise HTTPException(400, str(error)) from error
     ident = uuid.uuid4().hex
     dest = DATA / 'assets' / ident
     dest.mkdir()
     image.save(dest / 'sticker.png')
+    if gif:
+        (dest / 'photo.gif').write_bytes(content)
     with connection() as con:
         assign(con, 'asset', ident, request.state.owner)
         con.execute('INSERT INTO assets VALUES(%s,%s,%s,%s,%s,%s)', (ident, name, 'photo', 'photo', now(), Jsonb({})))
@@ -392,6 +439,9 @@ def file(ident: str, filename: str, request: Request):
         if not accessible(con, 'asset', ident, request.state.owner):
             raise HTTPException(404)
     path = DATA / 'assets' / ident / filename
+    if filename == 'sticker.png' and (animation := path.with_name('photo.gif')).is_file():
+        return FileResponse(animation, media_type='image/gif',
+                            headers={'Cache-Control': 'private, no-store'})
     if not path.is_file():
         raise HTTPException(404)
     return FileResponse(path, media_type='model/gltf-binary' if filename.endswith('.glb') else None,

@@ -1,0 +1,31 @@
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17
+    environment:
+      POSTGRES_DB: goodmorning
+      POSTGRES_USER: goodmorning
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the PostgreSQL administrator password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U goodmorning -d goodmorning"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  api:
+    image: ${GOODMORNING_API_IMAGE:-goodmorning-api:local}
+    environment:
+      GOODMORNING_DATABASE_HOST: db
+      GOODMORNING_DATABASE_PORT: "5432"
+      GOODMORNING_FRONTEND_ORIGINS: ${GOODMORNING_FRONTEND_ORIGINS:-https://niraaah.github.io}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - application:/var/lib/goodmorning
+
+volumes:
+  postgres:
+  application:

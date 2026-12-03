@@ -47,7 +47,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
   );
   late final _shine = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 460),
+    duration: const Duration(milliseconds: 640),
     value: 1,
   );
   JSFunction? _listener;
@@ -56,6 +56,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
   int _direction = 1;
   double _drag = 0;
   Offset _angle = Offset.zero;
+  Offset? _pointerLight;
 
   Future<void> _startOrientation() async {
     if (_listener != null ||
@@ -135,7 +136,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
       final changed = await widget.onTurn(direction);
       if (!mounted) return;
       _turn.value = 0;
-      if (changed && !_hasOrientation && !_reduced) _shine.forward(from: 0);
+      if (changed && !_reduced) _shine.forward(from: 0);
     } on TickerCanceled {
       return;
     } finally {
@@ -196,14 +197,27 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
         }
         final spread = size.maxWidth >= 450;
         final pageWidth = spread ? size.maxWidth / 2 : size.maxWidth;
-        final shine = _shine.value;
-        final strength = _hasOrientation
-            ? .46
-            : math.sin(shine * math.pi) * .63;
+        final sweeping = !_reduced && _shine.isAnimating;
+        final tilt = _turn.value;
+        final turningLight = !_reduced && !_opening && tilt > 0 && tilt < 1;
+        final light = turningLight
+            ? Offset((tilt * 2 - 1) * _direction, -.35)
+            : sweeping
+            ? Offset(_shine.value * 2 - 1, -.18)
+            : _hasOrientation
+            ? _angle
+            : _pointerLight ?? const Offset(-.25, -.35);
+        final strength = turningLight
+            ? .25 + .66 * math.sin(tilt * math.pi)
+            : sweeping
+            ? .22 + .68 * math.sin(_shine.value * math.pi)
+            : _hasOrientation || _pointerLight != null
+            ? .52
+            : .25;
         final decoration = BookBoard(
           document: widget.document,
-          light: _hasOrientation ? _angle : Offset(shine * 2 - 1, 0),
-          strength: _reduced ? 0 : strength,
+          light: light,
+          strength: strength,
           onItemTap: widget.onItemTap,
         );
         final turning = _turn.value > 0 && _turn.value < 1 && !_opening;
@@ -322,7 +336,25 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
             ),
           ),
         );
-        if (!spread) return readingPage;
+        final responsivePage = MouseRegion(
+          onHover: (event) {
+            if (_reduced || _hasOrientation) return;
+            final point = event.localPosition;
+            setState(
+              () => _pointerLight = Offset(
+                (point.dx / pageWidth * 2 - 1).clamp(-1, 1).toDouble(),
+                (point.dy / size.maxHeight * 2 - 1).clamp(-1, 1).toDouble(),
+              ),
+            );
+          },
+          onExit: (_) {
+            if (mounted && _pointerLight != null) {
+              setState(() => _pointerLight = null);
+            }
+          },
+          child: readingPage,
+        );
+        if (!spread) return responsivePage;
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -339,7 +371,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
                 ),
               ),
             ),
-            Expanded(child: readingPage),
+            Expanded(child: responsivePage),
           ],
         );
       },

@@ -100,6 +100,8 @@ GitHub 저장소 Settings → Pages → Source를 GitHub Actions로 설정합니
 
 Windows에서는 PostgreSQL/pgvector와 격리 상품 검색 작업을 Docker에서 실행합니다. FastAPI와 SAM 2.1·YOLO 추론은 Windows Python 프로세스에서 실행하며, DirectML을 사용할 수 없는 실행 환경에서는 CPU로 추론합니다. APP_API_URL은 준비된 공유 서버에 연결하는 설정입니다. 공유 운영 시에는 API를 지속 실행할 호스트, 영속 PostgreSQL과 사진 저장 볼륨, HTTPS와 소셜 로그인 콜백 구성이 필요합니다. 운영 DB에 새 방명록·방문 이력을 쓰기 전에 관리 환경에서 scripts/harden_database.py로 추가 테이블과 권한을 적용합니다. 기존 DB 백업과 사진 저장소는 호스트 이관 절차에서 별도로 다룹니다.
 
+Linux API 이미지와 PostgreSQL 초기화 절차는 [공용 API 실행 안내](containers/api/README.md)를 참고합니다.
+
 ```bash
 python3 scripts/bundle_flutter_samples.py
 cd app

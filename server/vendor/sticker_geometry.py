@@ -59,7 +59,7 @@ def make_maps(acc: np.ndarray, a: np.ndarray, depth: np.ndarray, L: int, args) -
     # 높이 2 — SAM 3D 깊이: 앞으로 나온 곳일수록 높게 (보이는 깊이 범위를 0~1로)
     valid = sil & (a > 0.6)
     lo, hi = np.percentile(depth[valid], [2, 98])
-    rel = ((hi - depth) / (hi - lo)).clip(0, 1)
+    rel = ((hi - depth) / max(float(hi - lo), 1e-6)).clip(0, 1)
     idx = ndimage.distance_transform_edt(~valid, return_distances=False, return_indices=True)
     rel = blur(rel[idx[0], idx[1]], 0.008 * L)
     sil_dist = cv2.distanceTransform(sil.astype(np.uint8), cv2.DIST_L2, 5)
