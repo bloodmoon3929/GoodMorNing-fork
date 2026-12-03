@@ -1,0 +1,219 @@
+//! The collectors area (교류) for one member: publishing a diary page,
+//! opening other collectors' published diaries and their pictures, the
+//! per-diary guestbook, visits and the radar's collector list.
+
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::constant::{AssetFile, ContentType, ErrorMessage, SocialLimit};
+use crate::error::{ApiError, ApiResult};
+use crate::model::{BookReference, Diary, DiarySnapshot, Member, PageAddress, SnapshotMedia, SnapshotRow};
+use crate::repository::{CollectorRepository, DiaryRepository, FileStore, PageRepository, ShareRepository, readSamplePhoto};
+use crate::service::collector_presenter::{
+    presentCard, presentGuestbook, presentPublicDiary, presentPublication, presentVisit,
+};
+use crate::service::diary_access::openPublicDiary;
+use crate::service::radar_service::RadarService;
+use crate::service::snapshot_rules::{SnapshotCandidate, readSnapshotCandidates};
+use crate::state::AppState;
+
+pub struct CollectorService<'state> {
+    appState: &'state AppState,
+    member: &'state Member,
+}
+
+impl<'state> CollectorService<'state> {
+    pub fn new(appState: &'state AppState, member: &'state Member) -> Self {
+        Self { appState, member }
+    }
+
+    /// `{page}`: the page key of the published diary page, or `null`.
+    pub async fn readPublication(&self) -> ApiResult<Value> {
+        let share = self.shares().findActiveShare(self.getUserId()).await?;
+        Ok(presentPublication(share.as_ref().map(|share| share.getSnapshot().getPage())))
+    }
+
+    /// Publishes one page (`page: null` withdraws the publication).
+    pub async fn publishPage(&self, requestedPage: Option<&str>) -> ApiResult<Value> {
+        if let Some(pageKey) = requestedPage {
+            self.publishDiaryPage(pageKey).await?;
+            return Ok(presentPublication(Some(pageKey)));
+        }
+        self.shares().withdrawAll(self.getUserId()).await?;
+        Ok(presentPublication(None))
+    }
+
+    async fn publishDiaryPage(&self, pageKey: &str) -> ApiResult<()> {
+        let (bookReference, pageNumber) = parseDiaryPageKey(pageKey)?;
+        let pageMissing = ApiError::reportMissing(ErrorMessage::PublicationPageMissing);
+        let diary = self.findOwnDiary(bookReference).await?.ok_or(pageMissing)?;
+        let pageBody = PageRepository::new(self.appState.getDatabasePool()).readPageBody(diary.getDiaryId(), pageNumber).await?;
+        let pageBody = pageBody.ok_or(ApiError::reportMissing(ErrorMessage::PublicationPageMissing))?;
+        let rows = self.buildSnapshotRows(&pageBody).await?;
+        if rows.is_empty() {
+            return Err(ApiError::rejectInput(ErrorMessage::PublicationEmpty));
+        }
+        let snapshot = DiarySnapshot::new(pageKey.to_owned(), diary.getDiaryTitle().to_owned(), rows);
+        self.shares().publishDiary(self.getUserId(), (diary.getDiaryId(), pageNumber), &snapshot).await?;
+        Ok(())
+    }
+
+    async fn findOwnDiary(&self, bookReference: BookReference) -> ApiResult<Option<Diary>> {
+        let diaries = DiaryRepository::new(self.appState.getDatabasePool());
+        match bookReference {
+            BookReference::FirstDiary => Ok(Some(diaries.ensureFirstDiary(self.getUserId()).await?)),
+            BookReference::OtherDiary(diaryId) => Ok(diaries.findOtherDiary(self.getUserId(), diaryId).await?),
+        }
+    }
+
+    async fn buildSnapshotRows(&self, pageBody: &Value) -> ApiResult<Vec<SnapshotRow>> {
+        let mut rows = Vec::new();
+        for candidate in readSnapshotCandidates(pageBody) {
+            if let Some((media, goodsTitle)) = self.resolveMedia(&candidate).await? {
+                let caption = candidate.getCaption().to_owned();
+                let mut row = SnapshotRow::new(candidate.getKind().getText().to_owned(), media, candidate.getPlacement().clone(), caption);
+                row.attachGoodsTitle(goodsTitle);
+                rows.push(row);
+            }
+        }
+        Ok(rows)
+    }
+
+    /// The asset when one is named (and allowed); otherwise the attachment
+    /// when it is the publisher's PNG; otherwise the sample polaroid.
+    async fn resolveMedia(&self, candidate: &SnapshotCandidate) -> ApiResult<Option<(SnapshotMedia, Option<String>)>> {
+        if let Some(assetId) = candidate.getAssetId() {
+            let sticker = self.shares().findPublishableSticker(self.getUserId(), assetId).await?;
+            return Ok(sticker.map(|goodsTitle| (SnapshotMedia::Asset(assetId.to_owned()), cleanGoodsTitle(goodsTitle))));
+        }
+        if let Some(fileId) = candidate.getAttachmentId() {
+            if self.shares().isPublishableAttachment(self.getUserId(), fileId).await? {
+                return Ok(Some((SnapshotMedia::File(fileId.to_owned()), None)));
+            }
+        }
+        Ok(candidate.getSampleName().map(|sampleName| (SnapshotMedia::Sample(sampleName.to_owned()), None)))
+    }
+
+    /// The published diary; records a visit when it is someone else's.
+    pub async fn openDiary(&self, publicIdText: &str) -> ApiResult<Value> {
+        let openedDiary = openPublicDiary(self.appState, self.member, publicIdText).await?;
+        if openedDiary.getOwner().getUserId() != self.getUserId() {
+            let diaryId = openedDiary.getShare().getDiaryId();
+            self.collectors().recordVisit(self.getUserId(), diaryId).await?;
+        }
+        Ok(presentPublicDiary(&openedDiary, self.getUserId()))
+    }
+
+    /// The picture of one snapshot row; 404 for another revision or slot.
+    pub async fn readDiaryImage(&self, publicIdText: &str, slot: i64, revision: Uuid) -> ApiResult<(ContentType, Vec<u8>)> {
+        let openedDiary = openPublicDiary(self.appState, self.member, publicIdText).await?;
+        let share = openedDiary.getShare();
+        let rows = share.getSnapshot().getRows();
+        let row = usize::try_from(slot).ok().and_then(|index| rows.get(index)).filter(|_| share.getRevision() == revision);
+        let row = row.ok_or(ApiError::reportMissing(ErrorMessage::FileNotFound))?;
+        let picture = self.readMediaPicture(row.getMedia()).await?;
+        picture.ok_or(ApiError::reportMissing(ErrorMessage::FileNotFound))
+    }
+
+    async fn readMediaPicture(&self, media: &SnapshotMedia) -> ApiResult<Option<(ContentType, Vec<u8>)>> {
+        let files = FileStore::new(self.appState.getAppConfig().getDataDirectory());
+        match media {
+            SnapshotMedia::Asset(assetId) => self.readAssetPicture(&files, assetId).await,
+            SnapshotMedia::File(fileId) => Ok(files.readNotebookFile(fileId).await?.map(|bytes| (ContentType::Png, bytes))),
+            SnapshotMedia::Sample(sampleName) => {
+                let samples = self.appState.getAppConfig().getSampleImagesDirectory();
+                Ok(readSamplePhoto(samples, sampleName).await?.map(|bytes| (ContentType::Jpeg, bytes)))
+            }
+        }
+    }
+
+    /// `photo.gif` for a moving polaroid, otherwise `sticker.png`.
+    async fn readAssetPicture(&self, files: &FileStore<'_>, assetId: &str) -> ApiResult<Option<(ContentType, Vec<u8>)>> {
+        if let Some(animation) = files.readAssetFile(assetId, AssetFile::AnimatedPhoto).await? {
+            return Ok(Some((ContentType::Gif, animation)));
+        }
+        Ok(files.readAssetFile(assetId, AssetFile::StickerImage).await?.map(|bytes| (ContentType::Png, bytes)))
+    }
+
+    /// `{entries, own_note}` of one published diary.
+    pub async fn readDiaryGuestbook(&self, publicIdText: &str) -> ApiResult<Value> {
+        let openedDiary = openPublicDiary(self.appState, self.member, publicIdText).await?;
+        let diaryId = openedDiary.getShare().getDiaryId();
+        self.presentDiaryGuestbook(diaryId, openedDiary.getOwner().getUserId()).await
+    }
+
+    /// Leaves, replaces or (with an empty note) removes the caller's note.
+    pub async fn writeDiaryGuestbook(&self, publicIdText: &str, note: &str) -> ApiResult<Value> {
+        let openedDiary = openPublicDiary(self.appState, self.member, publicIdText).await?;
+        let ownerId = openedDiary.getOwner().getUserId();
+        if ownerId == self.getUserId() {
+            return Err(ApiError::rejectInput(ErrorMessage::OwnGuestbookNote));
+        }
+        let diaryId = openedDiary.getShare().getDiaryId();
+        if note.is_empty() {
+            self.collectors().deleteNote(diaryId, self.getUserId()).await?;
+            return self.presentDiaryGuestbook(diaryId, ownerId).await;
+        }
+        self.collectors().saveNote(diaryId, self.getUserId(), note).await?;
+        self.presentDiaryGuestbook(diaryId, ownerId).await
+    }
+
+    async fn presentDiaryGuestbook(&self, diaryId: Uuid, ownerId: Uuid) -> ApiResult<Value> {
+        let entryLimit = SocialLimit::GuestbookEntries.getValue();
+        let entries = self.collectors().listGuestbook((Some(diaryId), ownerId), self.getUserId(), entryLimit).await?;
+        let ownNote = self.collectors().readOwnNote(diaryId, self.getUserId()).await?.unwrap_or_default();
+        Ok(presentGuestbook(&entries, &ownNote))
+    }
+
+    /// Notes in all of the caller's own diaries.
+    pub async fn readOwnGuestbook(&self) -> ApiResult<Value> {
+        let entryLimit = SocialLimit::GuestbookEntries.getValue();
+        let entries = self.collectors().listGuestbook((None, self.getUserId()), self.getUserId(), entryLimit).await?;
+        Ok(presentGuestbook(&entries, ""))
+    }
+
+    /// `[{id, name, visited_at, available}]`, newest first.
+    pub async fn listVisits(&self) -> ApiResult<Value> {
+        let visits = self.collectors().listVisits(self.getUserId(), SocialLimit::ListedVisits.getValue()).await?;
+        let visibleUsers = RadarService::new(self.appState, self.member).listVisibleUsers().await?;
+        let presented = visits.iter().map(|visit| presentVisit(visit, visibleUsers.contains(&visit.getOwner().getUserId())));
+        Ok(Value::Array(presented.collect()))
+    }
+
+    /// `[{id, name, title?}]` of nearby collectors publishing on the radar.
+    pub async fn listNearbyCollectors(&self) -> ApiResult<Value> {
+        let visibleUsers = RadarService::new(self.appState, self.member).listVisibleUsers().await?;
+        if visibleUsers.is_empty() {
+            return Ok(json!([]));
+        }
+        let cards = self.collectors().listRadarCards(&visibleUsers, SocialLimit::NearbyCollectors.getValue()).await?;
+        Ok(Value::Array(cards.iter().map(|(collector, title)| Value::Object(presentCard(collector, title.as_deref()))).collect()))
+    }
+
+    fn getUserId(&self) -> Uuid {
+        self.member.getUserId()
+    }
+
+    fn shares(&self) -> ShareRepository<'state> {
+        ShareRepository::new(self.appState.getDatabasePool())
+    }
+
+    fn collectors(&self) -> CollectorRepository<'state> {
+        CollectorRepository::new(self.appState.getDatabasePool())
+    }
+}
+
+/// `story:chiikawa`, `page:N` or `book:<id>:page:N`; covers and the safe
+/// cannot be published.
+fn parseDiaryPageKey(pageKey: &str) -> ApiResult<(BookReference, i32)> {
+    match PageAddress::parsePageKey(pageKey) {
+        Some(PageAddress::DiaryPage { bookReference, pageNumber }) => Ok((bookReference, pageNumber)),
+        _ => Err(ApiError::rejectInput(ErrorMessage::InvalidPageAddress)),
+    }
+}
+
+/// Trimmed, non-empty, at most 300 characters.
+fn cleanGoodsTitle(goodsTitle: Option<String>) -> Option<String> {
+    let trimmed = goodsTitle?.trim().chars().take(SocialLimit::GoodsTitleCharacters.getCount()).collect::<String>();
+    Some(trimmed).filter(|title| !title.is_empty())
+}

@@ -68,6 +68,12 @@ impl<'config> FileStore<'config> {
     }
 }
 
+/// A sample polaroid shipped with the app (`<samples>/<name>.jpg`).
+pub async fn readSamplePhoto(sampleImagesDirectory: &Path, sampleName: &str) -> std::io::Result<Option<Vec<u8>>> {
+    let fileName = format!("{sampleName}{}", crate::constant::SAMPLE_PHOTO_EXTENSION);
+    readOptionalFile(&sampleImagesDirectory.join(fileName)).await
+}
+
 async fn readOptionalFile(filePath: &Path) -> std::io::Result<Option<Vec<u8>>> {
     match tokio::fs::read(filePath).await {
         Ok(fileBytes) => Ok(Some(fileBytes)),

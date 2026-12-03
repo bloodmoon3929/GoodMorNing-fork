@@ -502,3 +502,21 @@ Rust API는 아직 운영에 연결하지 않았습니다(포트 8790·별도 DB
 
 실제 SAM 2.1·YOLO 모델로 워커를 돌린 확인과 앱 화면 확인은 아직 하지 않았습니다. 상품 연결(`goods_*` 필드 해석, `PUT /api/goods/assets/{id}/product`)은 4단계에서 합니다. Rust API는 아직 운영에 연결하지 않았습니다.
 
+
+## 2026-12-04 Rust 백엔드 3단계: 교류·레이더·공통 요청 규칙
+
+**Rust API(`backend/api`):**
+- 공통 규칙(미들웨어): GET/HEAD/OPTIONS가 아닌 요청의 Origin 검사(허용 목록 또는 같은 호스트가 아니면 403 `다른 사이트에서 보낸 요청은 허용되지 않습니다.`), 모든 응답에 `Referrer-Policy: no-referrer`·`X-Content-Type-Options: nosniff`·`X-Frame-Options: SAMEORIGIN`, `/api/nearby/`·`/api/admin/`·`/api/collectors/`에 `Cache-Control: no-store`. 회원 요청은 회원별 비동기 잠금으로 하나씩 처리(`/api/nearby/watch` 제외)
+- 회원 전용: 방문자는 교류 403 `수집가 교류는 프로필 설정을 마친 후 이용할 수 있어요.`, 레이더 403 `근처 알림은 소셜 로그인 후 켤 수 있어요.`, 프로필 미완료 회원은 428
+- 공개: `GET/POST /api/collectors/publication {page}` — 한 다이어리의 한 장을 Python `snapshot()` 규칙(종류·그림 출처·위치/크기/회전 범위 제한·캡션 70자·굿즈 이름)으로 고정해 `diary_shares`에 저장하고 새 revision을 붙임. 다른 다이어리 공개는 내림, `page:null`이면 공개 종료. 응답은 앱이 보낸 장 주소 그대로
+- 공개 다이어리: `GET /api/collectors/diaries/{id}`(본인·수락한 친구·지금 1km 안 레이더만, 방문 기록), `…/image/{slot}?revision=`(스티커·첨부·샘플 사진)
+- 방명록(다이어리별, 내 다이어리 422, 빈 글은 삭제), `GET /api/collectors/guestbook`, 방문 목록, 친구 요청(하루 20회, 닫힌 관계 409)·목록·응답, 대화(50개씩 `before` 페이지, 앱이 만든 id로 재전송 안전, 분당 15개, 공개 revision이 바뀌면 409)
+- 레이더: `POST /api/nearby/{start,update,watch,stop}`, `GET /api/nearby/collectors`. `presence` 표(UNLOGGED)에 저장하고 Python `nearby.py`와 같은 규칙(300/600/1000m 구간, 8방향, 가까우면 방향 없음, 90초 만료, 공유 시간 목록, 20초 갱신 제한, 10초 재시작 제한, 정원, 임대 확인, 10초 watch와 HMAC revision, 알림 10분 간격). 본문 1KB 초과 413, 형식 오류 422(값을 되돌려주지 않음). 만료 행은 1분마다 삭제, 로그아웃·탈퇴용 `stopPresence(userId)` 준비
+- 마이그레이션 `0002_collectors_radar.sql`: `presence` 재구성(32자 임대, 위치는 첫 갱신 뒤, 세션·정확도·마지막 갱신·공유 마감), `presence_marks`(UNLOGGED), `messages.goods_title`, 방문·친구 요청 색인
+
+**검증:**
+- Rust 단위 테스트 38개(신규 12: 거리·방위·구간·방향을 Python 공식 값과 비교, watch revision HMAC을 Python 값과 비교, 스냅숏 행 범위 제한·순서, Origin 판정, 회원별 잠금)
+- 실제 PostgreSQL 통합 테스트 18개(기존 11 + 신규 7: 공통 헤더·Origin 403·회원 전용 403/401/428, 공개·이미지·다른 다이어리 공개 시 이전 공개 종료, 모르는 사람 404·근처 공개·친구 공개·방문, 친구 요청·수락·거절 후 409·하루 20회 429, 다이어리별 방명록, 대화 페이지·재전송·revision 409·분당 15개 429, 레이더 시작·갱신·구간/방향·알림 간격·watch·종료·만료 삭제·`stopPresence`)
+- 빌드 경고 0, `check_rust_style.py` 통과, 민감정보 검사 0건
+
+앱 화면에서의 확인, 여러 API 프로세스를 함께 띄운 확인, 실제 소셜 로그인 회원으로의 확인(회원은 테스트에서 DB에 직접 넣음)은 하지 않았습니다. `presence` 표 사용은 `docs/PRIVACY.md`를 고친 뒤 운영에 적용합니다. Rust API는 아직 운영에 연결하지 않았습니다.

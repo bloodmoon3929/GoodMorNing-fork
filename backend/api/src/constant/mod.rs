@@ -1,8 +1,11 @@
 //! Constants layer: every string and magic number lives here as an enum.
 
 pub mod asset;
+pub mod http;
 pub mod limit;
 pub mod message;
+pub mod radar;
+pub mod social;
 pub mod text;
 
 pub use asset::{
@@ -15,4 +18,16 @@ pub use message::ErrorMessage;
 pub use text::{
     ASSET_PARTS, CallerKind, HealthValue, ResponseField, DefaultSetting, DefaultText, EnvironmentName, PageField,
     PageKeyPart, PolicyVersion, SAFE_COLORS, SAFE_SIZES, StickerEngine, TokenPart,
+};
+pub use http::{
+    PRAGMA_PATH_PREFIXES, SCHEME_SEPARATOR, SecurityHeaderValue, UNCACHED_PATH_PREFIXES, UNSERIALIZED_PATH, WEB_SCHEMES,
+};
+pub use radar::{
+    ACCURACY_LIMIT_METERS, BAND_EDGES_METERS, COMPASS_SECTORS, COORDINATE_SCALE, DIRECTION_FLOOR_METERS,
+    DIRECTION_MARGIN_METERS, EARTH_RADIUS_METERS, FULL_TURN_DEGREES, LATITUDE_LIMIT, LONGITUDE_LIMIT, NEARBY_METERS,
+    NEIGHBOR_SEARCH_MARGIN,    RADAR_DURATIONS, RadarLimit, SECTOR_DEGREES, WATCH_KEY_LABEL,
+};
+pub use social::{
+    CollectorPath, FriendshipStatus, PageItemField, RelationState, SAMPLE_PHOTO_EXTENSION, SAMPLE_PHOTO_SOURCES,
+    SNAPSHOT_ROTATION_RULE, SNAPSHOT_SIZE_RULE, SNAPSHOT_X_RULE, SNAPSHOT_Y_RULE, SocialField, SocialLimit,
 };

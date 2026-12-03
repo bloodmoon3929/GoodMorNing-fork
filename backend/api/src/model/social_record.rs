@@ -1,0 +1,162 @@
+//! Rows the collectors screens list: guestbook notes, visits, friends and
+//! messages.
+
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+
+use crate::model::{Collector, Friendship};
+
+#[derive(Clone, Debug)]
+pub struct GuestbookEntry {
+    visitorName: String,
+    note: String,
+    ownNote: bool,
+    diaryTitle: String,
+}
+
+impl GuestbookEntry {
+    pub fn new(visitorName: String, note: String, ownNote: bool, diaryTitle: String) -> Self {
+        Self { visitorName, note, ownNote, diaryTitle }
+    }
+
+    pub fn getVisitorName(&self) -> &str {
+        &self.visitorName
+    }
+
+    pub fn getNote(&self) -> &str {
+        &self.note
+    }
+
+    pub fn isOwnNote(&self) -> bool {
+        self.ownNote
+    }
+
+    pub fn getDiaryTitle(&self) -> &str {
+        &self.diaryTitle
+    }
+}
+
+/// A diary the caller visited, with what is needed to tell whether it is
+/// still available to them.
+#[derive(Clone, Debug)]
+pub struct VisitRecord {
+    owner: Collector,
+    visitedAt: DateTime<Utc>,
+    friend: bool,
+    published: bool,
+}
+
+impl VisitRecord {
+    pub fn new(owner: Collector, visitedAt: DateTime<Utc>, (friend, published): (bool, bool)) -> Self {
+        Self { owner, visitedAt, friend, published }
+    }
+
+    pub fn getOwner(&self) -> &Collector {
+        &self.owner
+    }
+
+    pub fn getVisitedAt(&self) -> DateTime<Utc> {
+        self.visitedAt
+    }
+
+    pub fn isFriend(&self) -> bool {
+        self.friend
+    }
+
+    pub fn isPublished(&self) -> bool {
+        self.published
+    }
+}
+
+/// A friendship as listed for one member: the other collector and whether
+/// they currently publish a diary.
+#[derive(Clone, Debug)]
+pub struct FriendRecord {
+    friend: Collector,
+    friendship: Friendship,
+    published: bool,
+}
+
+impl FriendRecord {
+    pub fn new(friend: Collector, friendship: Friendship, published: bool) -> Self {
+        Self { friend, friendship, published }
+    }
+
+    pub fn getFriend(&self) -> &Collector {
+        &self.friend
+    }
+
+    pub fn getFriendship(&self) -> &Friendship {
+        &self.friendship
+    }
+
+    pub fn isPublished(&self) -> bool {
+        self.published
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ChatMessage {
+    messageId: Uuid,
+    senderId: Uuid,
+    text: String,
+    goodsTitle: Option<String>,
+    sentAt: DateTime<Utc>,
+}
+
+impl ChatMessage {
+    pub fn new(messageId: Uuid, senderId: Uuid, text: String, goodsTitle: Option<String>, sentAt: DateTime<Utc>) -> Self {
+        Self { messageId, senderId, text, goodsTitle, sentAt }
+    }
+
+    pub fn getMessageId(&self) -> Uuid {
+        self.messageId
+    }
+
+    pub fn getSenderId(&self) -> Uuid {
+        self.senderId
+    }
+
+    pub fn getText(&self) -> &str {
+        &self.text
+    }
+
+    pub fn getGoodsTitle(&self) -> Option<&str> {
+        self.goodsTitle.as_deref()
+    }
+
+    pub fn getSentAt(&self) -> DateTime<Utc> {
+        self.sentAt
+    }
+}
+
+/// A new message as the app sent it, already checked.
+#[derive(Clone, Debug)]
+pub struct OutgoingMessage {
+    messageId: Uuid,
+    text: String,
+    goodsSlot: Option<i64>,
+    publication: Option<Uuid>,
+}
+
+impl OutgoingMessage {
+    pub fn new(messageId: Uuid, text: String, goodsSlot: Option<i64>, publication: Option<Uuid>) -> Self {
+        Self { messageId, text, goodsSlot, publication }
+    }
+
+    pub fn getMessageId(&self) -> Uuid {
+        self.messageId
+    }
+
+    pub fn getText(&self) -> &str {
+        &self.text
+    }
+
+    pub fn getGoodsSlot(&self) -> Option<i64> {
+        self.goodsSlot
+    }
+
+    pub fn getPublication(&self) -> Option<Uuid> {
+        self.publication
+    }
+}

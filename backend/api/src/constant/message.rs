@@ -45,10 +45,37 @@ pub enum ErrorMessage {
     PreviewBusy,
     WorkerUnavailable,
     FormInvalid,
+    ForeignOrigin,
+    CollectorsMembersOnly,
+    RadarMembersOnly,
+    CollectorNotFound,
+    PublicDiaryUnavailable,
+    PublicationPageMissing,
+    PublicationEmpty,
+    OwnGuestbookNote,
+    SelfFriendRequest,
+    FriendRequestClosed,
+    FriendRequestLimit,
+    FriendRequestMissing,
+    FriendThreadOnly,
+    EarlierMessageMissing,
+    PublicationChanged,
+    LinkedGoodsMissing,
+    MessageRateLimit,
+    MessageIdentifierTaken,
+    RadarConsentRequired,
+    RadarNoticeRequired,
+    RadarDurationInvalid,
+    RadarRestartTooSoon,
+    RadarCapacityFull,
+    RadarLeaseEnded,
+    RadarUpdateTooSoon,
+    RadarBodyTooLarge,
+    RadarLocationInvalid,
 }
 
 /// Texts in the same order as the variants above.
-const MESSAGE_TEXTS: [&str; 42] = [
+const MESSAGE_TEXTS: [&str; 69] = [
     "접속 링크로 먼저 로그인해 주세요.", // LoginRequired
     "앱에서 연결해 주세요.", // AppOriginRequired
     "다이어리 페이지 주소를 확인해 주세요.", // InvalidPageAddress
@@ -91,6 +118,33 @@ const MESSAGE_TEXTS: [&str; 42] = [
     "다른 사진을 분리하고 있어요. 잠시 후 다시 시도해 주세요.", // PreviewBusy
     "AI 처리 서버가 준비되지 않았어요. 잠시 후 다시 시도해 주세요.", // WorkerUnavailable
     "보낸 내용을 확인해 주세요.", // FormInvalid
+    "다른 사이트에서 보낸 요청은 허용되지 않습니다.", // ForeignOrigin
+    "수집가 교류는 프로필 설정을 마친 후 이용할 수 있어요.", // CollectorsMembersOnly
+    "근처 알림은 소셜 로그인 후 켤 수 있어요.", // RadarMembersOnly
+    "수집가를 찾을 수 없어요.", // CollectorNotFound
+    "현재 볼 수 있는 공개 다이어리가 없어요.", // PublicDiaryUnavailable
+    "편집 화면에서 장을 먼저 게시해 주세요.", // PublicationPageMissing
+    "공개할 사진이나 스티커가 있는 장을 선택해 주세요.", // PublicationEmpty
+    "내 방명록에는 방문 글을 남길 수 없어요.", // OwnGuestbookNote
+    "자신에게 친구 요청을 할 수 없어요.", // SelfFriendRequest
+    "이 수집가에게 다시 요청할 수 없어요.", // FriendRequestClosed
+    "오늘 친구 요청 횟수를 모두 사용했어요.", // FriendRequestLimit
+    "처리할 친구 요청을 찾을 수 없어요.", // FriendRequestMissing
+    "친구와의 대화만 열 수 있어요.", // FriendThreadOnly
+    "이전 대화를 찾을 수 없어요.", // EarlierMessageMissing
+    "공개 장이 바뀌었어요. 다이어리에서 굿즈를 다시 선택해 주세요.", // PublicationChanged
+    "연결된 상품 정보를 찾지 못했어요.", // LinkedGoodsMissing
+    "메시지를 잠시 후 다시 보내 주세요.", // MessageRateLimit
+    "메시지를 다시 작성해 주세요.", // MessageIdentifierTaken
+    "위치 공유 동의가 필요해요.", // RadarConsentRequired
+    "화면을 새로고침하고 거리·방향 공유 안내를 확인해 주세요.", // RadarNoticeRequired
+    "공유 시간을 다시 선택해 주세요.", // RadarDurationInvalid
+    "잠시 후 다시 켜 주세요.", // RadarRestartTooSoon
+    "근처 알림이 잠시 붐비고 있어요. 나중에 다시 켜 주세요.", // RadarCapacityFull
+    "위치 공유가 끝났어요. 다시 켜 주세요.", // RadarLeaseEnded
+    "위치는 30초마다 확인해 주세요.", // RadarUpdateTooSoon
+    "요청 크기를 확인해 주세요.", // RadarBodyTooLarge
+    "위치를 확인하지 못했어요. 위치 정확도와 권한을 확인해 주세요.", // RadarLocationInvalid
 ];
 
 impl ErrorMessage {

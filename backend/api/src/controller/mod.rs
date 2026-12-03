@@ -4,9 +4,14 @@ mod asset_controller;
 mod attachment_controller;
 mod auth_controller;
 pub mod caller;
+mod collector_controller;
 mod file_response;
+mod friend_controller;
 mod health_controller;
+mod nearby_controller;
 mod notebook_controller;
+mod request_body;
+pub mod request_guard;
 mod sticker_controller;
 mod upload_reader;
 
@@ -14,6 +19,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use axum::middleware::from_fn_with_state;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderValue, Method};
 use axum::routing::{get, post};
@@ -33,6 +39,9 @@ pub fn buildRouter(appState: AppState) -> Router {
         .route("/api/notebook/pages", get(notebook_controller::listPageKeys).post(notebook_controller::appendPage))
         .route("/api/notebook/pages/{pageKey}", get(notebook_controller::readPage).put(notebook_controller::savePage))
         .merge(buildStudioRoutes())
+        .merge(buildCollectorRoutes())
+        .merge(buildNearbyRoutes())
+        .layer(from_fn_with_state(appState.clone(), request_guard::guardRequest))
         .layer(corsLayer)
         .with_state(appState)
 }
@@ -59,6 +68,33 @@ fn buildUploadRoutes() -> Router<AppState> {
         .route("/api/photos", post(sticker_controller::addPhoto))
         .route("/api/notebook/files", post(attachment_controller::uploadAttachment))
         .layer(DefaultBodyLimit::disable())
+}
+
+/// Collectors (교류): publication, public diaries, guestbook, visits,
+/// friends and messages. Friend routes share one path parameter name: a
+/// public id for `request`, a thread id for `respond`.
+fn buildCollectorRoutes() -> Router<AppState> {
+    Router::new()
+        .route("/api/collectors/publication", get(collector_controller::readPublication).post(collector_controller::publishPage))
+        .route("/api/collectors/diaries/{publicId}", get(collector_controller::openDiary))
+        .route("/api/collectors/diaries/{publicId}/image/{slot}", get(collector_controller::serveDiaryImage))
+        .route("/api/collectors/diaries/{publicId}/guestbook", get(collector_controller::readDiaryGuestbook).post(collector_controller::writeDiaryGuestbook))
+        .route("/api/collectors/guestbook", get(collector_controller::readOwnGuestbook))
+        .route("/api/collectors/visits", get(collector_controller::listVisits))
+        .route("/api/collectors/friends", get(friend_controller::listFriends))
+        .route("/api/collectors/friends/{identifier}/request", post(friend_controller::requestFriend))
+        .route("/api/collectors/friends/{identifier}/respond", post(friend_controller::respondToFriend))
+        .route("/api/collectors/messages/{thread}", get(friend_controller::listMessages).post(friend_controller::sendMessage))
+}
+
+/// The radar. Bodies are read by `RadarBody` (1 KiB, JSON errors).
+fn buildNearbyRoutes() -> Router<AppState> {
+    Router::new()
+        .route("/api/nearby/start", post(nearby_controller::startSharing))
+        .route("/api/nearby/update", post(nearby_controller::updatePosition))
+        .route("/api/nearby/watch", post(nearby_controller::watchRadar))
+        .route("/api/nearby/stop", post(nearby_controller::stopSharing))
+        .route("/api/nearby/collectors", get(collector_controller::listNearbyCollectors))
 }
 
 /// Same policy as the Python API: listed origins, bearer tokens, no cookies.

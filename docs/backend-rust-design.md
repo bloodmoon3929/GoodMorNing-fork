@@ -60,17 +60,18 @@ GoodMorNing/
 | 다이어리 | `diaries`, `diary_pages`, `safes`, `page_files` | 권별 다이어리, 장(JSONB 본문, 스티커 60·사진 100 한도), 홈 금고 |
 | 공개·교류 | `diary_shares`, `guestbook`, `diary_visits` | **다이어리별** 공개 범위: 친구 / 레이더 / 훔쳐보기 각각 켜고 끔. 방명록·방문도 다이어리 단위 |
 | 친구 | `friendships`, `messages` | 요청·수락·대화, 메시지 id는 앱이 만들어 재전송에 안전 |
-| 접속 상태 | `presence` | 레이더. `UNLOGGED`(백업·WAL 제외), 좌표 약 50m로 반올림, 만료 행 1분마다 삭제 |
+| 접속 상태 | `presence`, `presence_marks` | 레이더. `UNLOGGED`(백업·WAL 제외), 좌표는 소수 셋째 자리(약 100m)로 반올림해 저장, 만료 행 1분마다 삭제. `presence_marks`는 최근 켜기·알림 시각만 기억(재시작 10초 제한·정원·알림 10분 간격) |
 | 상품 | `products`, `product_barcodes`, `product_links`, `product_history`, `catalog_admins` | 바코드(GTIN-14) → 상품, 판매 링크, 수정 이력 |
 | 검색 | `goods_searches` | 사진 기반 상품 검색 작업(Python 검색 서비스가 결과 기록) |
 | 샘플 | `sample_photos` | 시연·예시용 더미 사진(출처·라이선스 기록) |
 
 **개인정보 변화:** 지금은 레이더 위치를 메모리에만 둡니다. 새 구조에서는 여러 프로세스가 공유하도록 `presence` 표에 둡니다. 그 대신 다음 조건을 지킵니다.
 - 표는 `UNLOGGED`라 WAL과 백업에 남지 않고, 서버가 비정상 종료되면 사라집니다.
-- 좌표는 소수 넷째 자리까지만 저장합니다.
-- 각 행에는 만료 시각이 있고, 만료된 행은 지웁니다.
+- 좌표는 소수 넷째 자리까지만 저장할 수 있고(`numeric(7,4)`), API는 Python과 같이 소수 셋째 자리로 반올림한 값만 넣습니다.
+- 각 행에는 만료 시각(마지막 신호 + 90초, 선택한 공유 시간 중 이른 쪽)이 있고, API가 1분마다 만료된 행을 지웁니다.
+- 로그아웃·탈퇴 때는 `stopPresence(userId)`가 그 회원의 `presence`·`presence_marks` 행을 바로 지웁니다(4단계에서 연결).
 
-이 변경은 개인정보 안내(`docs/PRIVACY.md`)에 반영한 뒤 운영에 적용합니다.
+**운영 적용 조건:** 레이더 위치가 메모리가 아니라 DB 표(`presence`)에 저장되는 변화는 **`docs/PRIVACY.md`를 먼저 고친 뒤에** 운영에 적용합니다. 3단계 코드는 개발용 DB(`goodmorning_v2`)에서만 검증했고, 개인정보 안내는 아직 바꾸지 않았습니다.
 
 ## 6. API 계약
 
@@ -110,11 +111,17 @@ GoodMorNing/
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 0 | 폴더 정리(frontend/backend/db), 불필요 파일 삭제, SQL 한 곳 | 완료 |
-| 1 | 새 스키마, Rust 뼈대(설정·오류·인증 토큰 확인·상태·다이어리·금고), DB 통합 테스트, CI | 진행 |
+| 1 | 새 스키마, Rust 뼈대(설정·오류·인증 토큰 확인·상태·다이어리·금고), DB 통합 테스트, CI | 완료 |
 | 2 | 보물함·휴지통·파일, AI 작업 큐와 Python 워커, 사진 업로드 | 완료 |
-| 3 | 교류(공개·방명록·방문·친구·대화), 레이더(presence) | 예정 |
+| 3 | 교류(공개·방명록·방문·친구·대화), 레이더(presence), 공통 요청 규칙(Origin 검사·보안 헤더·회원 요청 직렬화) | 완료 |
 | 4 | 소셜 로그인·프로필·탈퇴, 상품·바코드·검색 연동 | 예정 |
 | 5 | 기존 DB → 새 DB 이전 도구(행 수·지문 검증), 백업 후 전환, Python API 종료 | 예정 |
+
+3단계 메모:
+- 공통 규칙은 `controller/request_guard.rs`의 미들웨어 하나가 맡습니다: GET/HEAD/OPTIONS가 아닌 요청의 Origin 검사(허용 목록 또는 같은 호스트, 아니면 403), 회원별 요청 직렬화(`service/member_lock.rs`, `/api/nearby/watch` 제외), 모든 응답의 보안 헤더, `/api/nearby/`·`/api/admin/`·`/api/collectors/`의 `Cache-Control: no-store`(교류·레이더는 `Pragma: no-cache`도).
+- 공개는 회원마다 한 다이어리의 한 장만 유지합니다. 장을 공개하면 그 다이어리의 `diary_shares`가 친구·레이더 공개(`to_friends`, `on_radar`)가 되고, 다른 다이어리의 공개는 내려갑니다(`on_browse`는 그대로). 스냅숏은 Python `snapshot()`과 같은 규칙으로 만들고 새 `revision`을 붙입니다.
+- 방명록·방문은 다이어리 단위입니다. 방문 목록은 수집가별 최근 방문 한 줄로 보여 줍니다.
+- 레이더 watch의 revision 키는 `data/access.key`에서 HMAC으로 유도해, API 프로세스가 여러 개여도 같은 값이 나옵니다.
 
 전환 전까지는 운영 서버가 Python API입니다. Rust API는 다른 포트(8790)와 별도 DB(`goodmorning_v2`)에서 개발하고 검증합니다.
 

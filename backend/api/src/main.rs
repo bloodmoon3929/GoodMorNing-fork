@@ -5,6 +5,7 @@
 use goodmorning_api::buildRouter;
 use goodmorning_api::config::AppConfig;
 use goodmorning_api::database::{applyMigrations, connectDatabase};
+use goodmorning_api::service::radar_service::runPresenceCleanupLoop;
 use goodmorning_api::service::studio_maintenance::{
     prepareStorageFolders, recoverInterruptedJobs, runTrashPurgeLoop, seedSampleStickers,
 };
@@ -24,6 +25,7 @@ async fn main() -> Result<(), String> {
     let appState = AppState::new(databasePool, appConfig);
     prepareStudio(&appState).await?;
     tokio::spawn(runTrashPurgeLoop(appState.clone()));
+    tokio::spawn(runPresenceCleanupLoop(appState.clone()));
     serveRequests(appState).await
 }
 

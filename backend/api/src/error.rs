@@ -48,6 +48,26 @@ impl ApiError {
         Self { statusCode, errorMessage: ErrorMessage::InternalFailure, forwardedDetail: Some(forwardedDetail) }
     }
 
+    pub const fn forbid(errorMessage: ErrorMessage) -> Self {
+        Self::new(StatusCode::FORBIDDEN, errorMessage)
+    }
+
+    pub const fn throttle(errorMessage: ErrorMessage) -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, errorMessage)
+    }
+
+    pub const fn reportBusy(errorMessage: ErrorMessage) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, errorMessage)
+    }
+
+    pub const fn reportFailure() -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, ErrorMessage::InternalFailure)
+    }
+
+    pub const fn requireProfile() -> Self {
+        Self::new(StatusCode::PRECONDITION_REQUIRED, ErrorMessage::ProfileRequired)
+    }
+
     pub const fn requireLogin() -> Self {
         Self::new(StatusCode::UNAUTHORIZED, ErrorMessage::LoginRequired)
     }
