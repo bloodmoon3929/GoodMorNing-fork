@@ -88,6 +88,37 @@ class NotebookRepository implements NotebookStore {
     );
   }
 
+  /// Saves a photo to the treasure box as a polaroid asset.
+  Future<Map<String, dynamic>> uploadPolaroid(
+    Uint8List bytes,
+    String name,
+  ) async {
+    final request = http.MultipartRequest('POST', Api.uri('/api/photos'))
+      ..headers.addAll(Api.headers)
+      ..fields['name'] = '폴라로이드'
+      ..files.add(http.MultipartFile.fromBytes('photo', bytes, filename: name));
+    return Map<String, dynamic>.from(
+      Api.check(
+            await http.Response.fromStream(
+              await request.send(),
+            ).timeout(const Duration(seconds: 60)),
+          )
+          as Map,
+    );
+  }
+
+  /// A polaroid placement for a photo asset, tilted a little like a real
+  /// snapshot taped into a scrapbook.
+  static Map<String, dynamic> polaroid(Map<String, dynamic> asset) {
+    final seed = asset['id'].toString().codeUnits.fold(0, (a, b) => a + b);
+    return {
+      'file': {'__gmAsset': asset['id'], 'part': 'thumbnail'},
+      'caption': '',
+      'tape': const ['kraft', 'mint', 'rose', 'sky-ticket'][seed % 4],
+      'rotation': (seed % 11) - 5,
+    };
+  }
+
   static Map<String, dynamic> sticker(Map<String, dynamic> asset) {
     final id = asset['id'];
     final goods = asset['metadata']?['goods'];

@@ -3,61 +3,132 @@ import 'package:material_ui/material_ui.dart';
 import 'book_board.dart';
 import 'studio_shell.dart';
 
-/// Sticker assets offered while decorating the diary. The drawer stays open
-/// beside the book: tap a sticker to stick it on the page, or drag it onto
+/// The treasure box (내 보물함) kept open beside the diary. Switch between
+/// stickers and polaroids; tap one to stick it on the page, or drag it onto
 /// the spot where it should go.
-class NotebookAssetDrawer extends StatelessWidget {
+class NotebookAssetDrawer extends StatefulWidget {
   const NotebookAssetDrawer({
     super.key,
-    required this.assets,
+    required this.stickers,
+    required this.polaroids,
     required this.onAdd,
     required this.onAssets,
+    this.onNewPolaroid,
     this.horizontal = false,
     this.header,
   });
 
-  final List<Map<String, dynamic>> assets;
+  final List<Map<String, dynamic>> stickers, polaroids;
+
+  /// Receives the tapped asset; its `kind` says sticker or photo.
   final ValueChanged<Map<String, dynamic>> onAdd;
   final VoidCallback onAssets;
+
+  /// Uploads a new photo as a polaroid, when available.
+  final VoidCallback? onNewPolaroid;
 
   /// A single scrolling row for narrow screens instead of a grid.
   final bool horizontal;
 
-  /// Optional controls for the selected item, shown above the stickers.
+  /// Optional controls for the selected item, shown above the treasures.
   final Widget? header;
 
   @override
-  Widget build(BuildContext context) {
-    final empty = Center(
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              '아직 스티커가 없어요.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xff6d7684)),
-            ),
-            TextButton(onPressed: onAssets, child: const Text('스티커 만들기')),
-          ],
-        ),
+  State<NotebookAssetDrawer> createState() => _NotebookAssetDrawerState();
+}
+
+class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
+  bool polaroids = false;
+
+  List<Map<String, dynamic>> get _items =>
+      polaroids ? widget.polaroids : widget.stickers;
+
+  Widget _tabs() => SegmentedButton<bool>(
+    showSelectedIcon: false,
+    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+    segments: [
+      ButtonSegment(value: false, label: Text('스티커 ${widget.stickers.length}')),
+      ButtonSegment(
+        value: true,
+        label: Text('폴라로이드 ${widget.polaroids.length}'),
       ),
-    );
-    if (horizontal) {
-      return SizedBox(
-        height: 92,
-        child: assets.isEmpty
-            ? empty
-            : ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: assets.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, i) => SizedBox(
-                  width: 76,
-                  child: _AssetTile(asset: assets[i], onAdd: onAdd),
-                ),
+    ],
+    selected: {polaroids},
+    onSelectionChanged: (value) => setState(() => polaroids = value.first),
+  );
+
+  Widget _empty() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            polaroids ? '아직 폴라로이드가 없어요.' : '아직 스티커가 없어요.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xff6d7684)),
+          ),
+          TextButton(
+            onPressed: polaroids
+                ? widget.onNewPolaroid ?? widget.onAssets
+                : widget.onAssets,
+            child: Text(polaroids ? '사진 올리기' : '스티커 만들기'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget? _addTile() => polaroids && widget.onNewPolaroid != null
+      ? Tooltip(
+          message: '사진을 폴라로이드로 올리기',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: widget.onNewPolaroid,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xffc9b892)),
               ),
+              child: const Center(
+                child: Icon(Icons.add_a_photo_outlined, color: studioInk),
+              ),
+            ),
+          ),
+        )
+      : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items;
+    final add = _addTile();
+    final count = items.length + (add == null ? 0 : 1);
+    Widget tile(int i) => add != null && i == 0
+        ? add
+        : _AssetTile(
+            asset: items[add == null ? i : i - 1],
+            polaroid: polaroids,
+            onAdd: widget.onAdd,
+          );
+    if (widget.horizontal) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _tabs(),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 92,
+            child: count == 0
+                ? _empty()
+                : ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: count,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) => SizedBox(width: 76, child: tile(i)),
+                  ),
+          ),
+        ],
       );
     }
     return Container(
@@ -90,36 +161,40 @@ class NotebookAssetDrawer extends StatelessWidget {
                   color: studioInk,
                 ),
                 const SizedBox(width: 6),
-                Expanded(
+                const Expanded(
                   child: Text(
-                    '내 보물함 · ${assets.length}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    '내 보물함',
+                    style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
                 IconButton(
                   tooltip: '내 보물함 열기',
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.open_in_new, size: 17),
-                  onPressed: onAssets,
+                  onPressed: widget.onAssets,
                 ),
               ],
             ),
           ),
-          if (header != null)
+          if (widget.header != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-              child: header,
+              child: widget.header,
             ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+            child: _tabs(),
+          ),
           const Padding(
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 4),
+            padding: EdgeInsets.fromLTRB(12, 4, 12, 4),
             child: Text(
               '눌러서 붙이거나 페이지로 끌어다 놓아요.',
               style: TextStyle(fontSize: 12, color: Color(0xff6d7684)),
             ),
           ),
           Expanded(
-            child: assets.isEmpty
-                ? empty
+            child: count == 0
+                ? _empty()
                 : GridView.builder(
                     padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
                     gridDelegate:
@@ -129,9 +204,8 @@ class NotebookAssetDrawer extends StatelessWidget {
                           crossAxisSpacing: 8,
                           childAspectRatio: .82,
                         ),
-                    itemCount: assets.length,
-                    itemBuilder: (_, i) =>
-                        _AssetTile(asset: assets[i], onAdd: onAdd),
+                    itemCount: count,
+                    itemBuilder: (_, i) => tile(i),
                   ),
           ),
         ],
@@ -141,13 +215,27 @@ class NotebookAssetDrawer extends StatelessWidget {
 }
 
 class _AssetTile extends StatelessWidget {
-  const _AssetTile({required this.asset, required this.onAdd});
+  const _AssetTile({
+    required this.asset,
+    required this.polaroid,
+    required this.onAdd,
+  });
   final Map<String, dynamic> asset;
+  final bool polaroid;
   final ValueChanged<Map<String, dynamic>> onAdd;
 
   @override
   Widget build(BuildContext context) {
-    final thumbnail = NotebookImage(ref: {'__gmAsset': asset['id']});
+    final image = NotebookImage(
+      ref: {'__gmAsset': asset['id'], 'part': 'thumbnail'},
+    );
+    final thumbnail = polaroid
+        ? Container(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+            color: Colors.white,
+            child: ClipRect(child: SizedBox.expand(child: image)),
+          )
+        : image;
     final name = asset['name'] as String? ?? '';
     return Draggable<Map<String, dynamic>>(
       data: asset,
@@ -161,7 +249,7 @@ class _AssetTile extends StatelessWidget {
       ),
       childWhenDragging: Opacity(opacity: .35, child: _face(thumbnail, name)),
       child: Tooltip(
-        message: '$name 붙이기',
+        message: polaroid ? '폴라로이드 붙이기' : '$name 붙이기',
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: () => onAdd(asset),
@@ -174,20 +262,22 @@ class _AssetTile extends StatelessWidget {
   Widget _face(Widget thumbnail, String name) => Container(
     padding: const EdgeInsets.all(5),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: polaroid ? const Color(0xfff1ece2) : Colors.white,
       borderRadius: BorderRadius.circular(10),
       border: Border.all(color: studioLine),
     ),
     child: Column(
       children: [
         Expanded(child: thumbnail),
-        const SizedBox(height: 3),
-        Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 11),
-        ),
+        if (!polaroid) ...[
+          const SizedBox(height: 3),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11),
+          ),
+        ],
       ],
     ),
   );
