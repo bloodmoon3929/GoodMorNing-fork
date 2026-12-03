@@ -34,7 +34,6 @@ main = (root / 'main.dart.js').read_bytes()
 release = hashlib.sha256(main)
 for name in (
     'reference/index.html', 'reference/diary_bridge.js', 'scene/scene.js', 'auth/callback.js',
-    'nearby/index.html', 'nearby/nearby-map.js', 'nearby/nearby-map.css',
     'goods-input.js',
     'admin/index.html', 'admin/products.html', 'db/index.html',
 ):
@@ -54,16 +53,6 @@ goods_input = (root / 'goods-input.js').read_bytes()
 goods_input_name = f'goods-input.{hashlib.sha256(goods_input).hexdigest()[:16]}.js'
 (root / goods_input_name).write_bytes(goods_input)
 index = index.replace('"goods-input.js"', f'"{goods_input_name}"')
-map_page = root / 'nearby/index.html'
-if map_page.exists():
-    map_index = map_page.read_text(encoding='utf-8')
-    for filename in ('nearby-map.js', 'nearby-map.css'):
-        asset = map_page.with_name(filename)
-        content = asset.read_bytes()
-        name = f'{asset.stem}.{hashlib.sha256(content).hexdigest()[:16]}{asset.suffix}'
-        asset.with_name(name).write_bytes(content)
-        map_index = map_index.replace(f'"{filename}"', f'"{name}"')
-    map_page.write_text(map_index, encoding='utf-8')
 index = index.replace('<html lang="ko">', f'<html lang="ko" data-build="{revision}">')
 (root / 'index.html').write_text(index, encoding='utf-8')
 (root / 'build-info.json').write_text(json.dumps({'revision': revision, 'commit': os.getenv('GITHUB_SHA', 'local')}), encoding='utf-8')

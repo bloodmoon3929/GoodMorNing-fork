@@ -8,6 +8,7 @@ import '../studio/notebook_model.dart';
 import '../studio/notebook_screen.dart';
 import '../studio/studio_shell.dart';
 import '../studio/studio_art.dart';
+import '../studio/sticker_memo.dart';
 import '../studio_dialog.dart';
 import 'collector_repository.dart';
 import 'collector_records.dart';
@@ -148,8 +149,26 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                       : const CircularProgressIndicator()
                 : StudioBookLayout(
                     title: data['title'] as String? ?? '${data['name']}의 다이어리',
-                    board: BookBoard(document: document),
+                    board: BookBoard(
+                      document: document,
+                      strength: .3,
+                      light: const Offset(-.25, -.35),
+                      onItemLongPress: (item, photo, at) {
+                        if (!photo) showStickerMemo(context, item, at);
+                      },
+                    ),
                     wide: MediaQuery.sizeOf(context).width >= 820,
+                    after: MediaQuery.sizeOf(context).width >= 820
+                        ? SizedBox(
+                            width: 300,
+                            child: StudioPanel(
+                              child: GuestbookPage(
+                                embedded: true,
+                                card: data['self'] == true ? null : widget.card,
+                              ),
+                            ),
+                          )
+                        : null,
                     footer: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,19 +183,20 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                               onPressed: () => Navigator.pop(context),
                               child: const Text('돌아가기'),
                             ),
-                            OutlinedButton(
-                              onPressed: () => Navigator.push(
-                                context,
-                                MaterialPageRoute<void>(
-                                  builder: (_) => GuestbookPage(
-                                    card: data['self'] == true
-                                        ? null
-                                        : widget.card,
+                            if (MediaQuery.sizeOf(context).width < 820)
+                              OutlinedButton(
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => GuestbookPage(
+                                      card: data['self'] == true
+                                          ? null
+                                          : widget.card,
+                                    ),
                                   ),
                                 ),
+                                child: const Text('방명록'),
                               ),
-                              child: const Text('방명록'),
-                            ),
                             if (state == 'sent')
                               const FilledButton(
                                 onPressed: null,

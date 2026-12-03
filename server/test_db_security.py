@@ -454,7 +454,12 @@ def test_cabinet_settings_stickers_are_owner_scoped(secured, monkeypatch, tmp_pa
         assert client.get(path,headers={'x-test-owner':'guest-cabinet-b'}).json() is None
         for style in ({'name':'x'*25}, {'color':'unknown'}, {'size':'giant'}):
             assert client.put(path,json={**body,'cabinetStyle':style}).status_code == 422
-        assert client.put(path,json={**body,'diaryLayout':[{'x':1}]}).status_code == 422
+        assert client.put(path,json={**body,'diaryLayout':[None]}).status_code == 422
+        assert client.put(path,json={**body,'photo':{'x':1}}).status_code == 422
+        polaroid={**body,'diaryLayout':[{'id':'p1','source':'photozone','x':10,'y':12,'size':30}]}
+        assert client.put(path,json=polaroid).status_code == 200
+        assert client.get(path).json()['diaryLayout'] == polaroid['diaryLayout']
+        assert client.put(path,json=body).status_code == 200
         assert client.put(path,json={**body,'items':[None]}).status_code == 422
         foreign={**body,'items':[{'file':{'__gmFile':'foreign-owner-file'}}]}
         assert client.put(path,json=foreign).status_code == 404

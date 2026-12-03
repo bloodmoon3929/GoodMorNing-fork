@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +25,10 @@ class NotebookImage extends StatefulWidget {
 }
 
 class _NotebookImageState extends State<NotebookImage> {
+  /// Images already decoded once, drawn immediately (no placeholder flash)
+  /// when a page is rebuilt during a turn.
+  static final _ready = <String, Uint8List>{};
+
   String? _path;
   Future<Uint8List>? _bytes;
 
@@ -49,11 +54,16 @@ class _NotebookImageState extends State<NotebookImage> {
         : NotebookRepository.thumbnailPath(ref);
     if (path == _path) return;
     _path = path;
-    _bytes = path == null
-        ? null
-        : publicImage == path
-        ? _publicBytes(path)
-        : Api.image(path);
+    if (path == null || _ready.containsKey(path)) {
+      _bytes = null;
+      return;
+    }
+    final bytes = publicImage == path ? _publicBytes(path) : Api.image(path);
+    _bytes = bytes.then((value) {
+      if (_ready.length > 240) _ready.remove(_ready.keys.first);
+      _ready[path] = value;
+      return value;
+    });
   }
 
   Future<Uint8List> _publicBytes(String path) async {
@@ -69,6 +79,10 @@ class _NotebookImageState extends State<NotebookImage> {
   Widget build(BuildContext context) {
     if (widget.ref is String && (widget.ref as String).startsWith('assets/')) {
       return Image.asset(widget.ref as String, fit: widget.fit);
+    }
+    final ready = _ready[_path];
+    if (ready != null) {
+      return Image.memory(ready, fit: widget.fit, gaplessPlayback: true);
     }
     return FutureBuilder<Uint8List>(
       future: _bytes,
@@ -92,7 +106,8 @@ class BookBoard extends StatelessWidget {
     this.strength = 0,
     this.cabinet = false,
     this.showHint = true,
-    this.onItemTap,
+    this.onItemLongPress,
+    this.left = false,
   });
 
   final NotebookDocument document;
@@ -101,11 +116,16 @@ class BookBoard extends StatelessWidget {
   final double strength;
   final bool cabinet;
 
+  /// Drawn as the left page of an open spread (binding on the right).
+  final bool left;
+
   /// Shows the "decorate this page" hint on an empty page.
   final bool showHint;
 
-  /// Called when a placed item is tapped outside edit mode.
-  final void Function(Map<String, dynamic> item, bool photo)? onItemTap;
+  /// Called when a placed item is long-pressed outside edit mode, with the
+  /// global press position.
+  final void Function(Map<String, dynamic> item, bool photo, Offset at)?
+  onItemLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -171,11 +191,14 @@ class BookBoard extends StatelessWidget {
               child: _ObjectControls(
                 model: picked ? model : null,
                 child: GestureDetector(
-                  onTap: editing
-                      ? () => model!.select(i, photo: photo)
-                      : onItemTap == null
+                  onTap: editing ? () => model!.select(i, photo: photo) : null,
+                  onLongPressStart: editing || onItemLongPress == null
                       ? null
-                      : () => onItemTap!(item, photo),
+                      : (details) => onItemLongPress!(
+                          item,
+                          photo,
+                          details.globalPosition,
+                        ),
                   onPanStart: editing
                       ? (_) => model!.select(i, photo: photo)
                       : null,
@@ -204,114 +227,22 @@ class BookBoard extends StatelessWidget {
                             width: width,
                             picked: picked,
                           )
-                        : Container(
-                            padding: EdgeInsets.zero,
+                        : DecoratedBox(
                             decoration: BoxDecoration(
-                              color: photo ? Colors.white : Colors.transparent,
                               border: picked
                                   ? Border.all(
                                       color: const Color(0xff337668),
                                       width: 2,
                                     )
                                   : null,
-                              boxShadow: photo
-                                  ? const [
-                                      BoxShadow(
-                                        color: Color(0x44000000),
-                                        blurRadius: 4,
-                                        offset: Offset(2, 3),
-                                      ),
-                                    ]
-                                  : null,
                             ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                AspectRatio(
-                                  aspectRatio: photo ? 1.27 : 1,
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      if (!photo)
-                                        Transform.translate(
-                                          offset: Offset(
-                                            3 - light.dx * 3,
-                                            4 - light.dy * 3,
-                                          ),
-                                          child: ColorFiltered(
-                                            colorFilter: const ColorFilter.mode(
-                                              Color(0x500f1719),
-                                              BlendMode.srcIn,
-                                            ),
-                                            child: NotebookImage(ref: ref),
-                                          ),
-                                        ),
-                                      if (!photo && strength > 0)
-                                        ShaderMask(
-                                          blendMode: BlendMode.srcATop,
-                                          shaderCallback: (rect) =>
-                                              LinearGradient(
-                                                begin: Alignment(
-                                                  light.dx - 1.1,
-                                                  light.dy - .65,
-                                                ),
-                                                end: Alignment(
-                                                  light.dx + 1.1,
-                                                  light.dy + .7,
-                                                ),
-                                                colors: [
-                                                  Colors.transparent,
-                                                  const Color(0xfffbe5ba).withValues(alpha: strength * .28),
-                                                  Colors.white.withValues(alpha: strength),
-                                                  const Color(0xfffbe5ba).withValues(alpha: strength * .24),
-                                                  Colors.transparent,
-                                                ],
-                                                stops: const [.31, .45, .50, .53, .65],
-                                              ).createShader(rect),
-                                          child: NotebookImage(ref: ref),
-                                        )
-                                      else
-                                        NotebookImage(ref: ref),
-                                      if (photo && item['tape'] != 'none')
-                                        Align(
-                                          alignment: Alignment.topCenter,
-                                          child: Transform.rotate(
-                                            angle: -.15,
-                                            child: Container(
-                                              width: width * .40,
-                                              height: 11,
-                                              color: switch (item['tape']) {
-                                                'mint' || 'mint-check' =>
-                                                  const Color(0xbbadd4bc),
-                                                'rose' || 'peach' =>
-                                                  const Color(0xbbf2ac9b),
-                                                'lavender' => const Color(
-                                                  0xbbc6b0de,
-                                                ),
-                                                'sky-ticket' => const Color(
-                                                  0xbb9ecbe0,
-                                                ),
-                                                _ => const Color(0xbbdfc28f),
-                                              },
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                if (photo &&
-                                    item['caption'] is String &&
-                                    item['caption'] != '')
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      item['caption'],
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 10),
-                                    ),
-                                  ),
-                              ],
+                            child: AspectRatio(
+                              aspectRatio: 1,
+                              child: GlossySticker(
+                                image: ref,
+                                light: light,
+                                strength: strength,
+                              ),
                             ),
                           ),
                   ),
@@ -348,7 +279,104 @@ class BookBoard extends StatelessWidget {
     );
     return cabinet
         ? content
-        : DiaryPageFrame(paper: background, child: content);
+        : DiaryPageFrame(
+            paper: background,
+            left: left,
+            rings: !left,
+            child: content,
+          );
+  }
+}
+
+/// A die-cut vinyl sticker: a thin white rim for thickness, a soft cast
+/// shadow, dome shading that makes it look raised, and a glossy highlight
+/// band that follows [light] (pointer, page turn or device tilt).
+class GlossySticker extends StatelessWidget {
+  const GlossySticker({
+    super.key,
+    required this.image,
+    this.light = Offset.zero,
+    this.strength = 0,
+  });
+  final Object? image;
+  final Offset light;
+  final double strength;
+
+  @override
+  Widget build(BuildContext context) {
+    final gloss = math.max(strength, .3);
+    final lx = light.dx.clamp(-1.0, 1.0), ly = light.dy.clamp(-1.0, 1.0);
+    Widget tinted(Color color) => ColorFiltered(
+      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      child: NotebookImage(ref: image),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Cast shadow, falling away from the light.
+        Transform.translate(
+          offset: Offset(3 - lx * 3, 5 - ly * 3),
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2),
+            child: tinted(const Color(0x550f1719)),
+          ),
+        ),
+        // Edge of the vinyl: a pale rim peeking out below the face.
+        Transform.translate(
+          offset: const Offset(.6, 1.8),
+          child: tinted(const Color(0xffd9d2c6)),
+        ),
+        // Dome shading: lit toward the light, shaded at the far rim.
+        ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (rect) => RadialGradient(
+            center: Alignment(lx * .55 - .2, ly * .55 - .25),
+            radius: .95,
+            colors: const [
+              Color(0x40ffffff),
+              Color(0x00ffffff),
+              Color(0x00000000),
+              Color(0x33000000),
+            ],
+            stops: const [0, .42, .7, 1],
+          ).createShader(rect),
+          child: NotebookImage(ref: image),
+        ),
+        // Glossy highlight band and a small specular hot spot.
+        IgnorePointer(
+          child: ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (rect) => LinearGradient(
+              begin: Alignment(lx - 1.1, ly - .65),
+              end: Alignment(lx + 1.1, ly + .7),
+              colors: [
+                Colors.transparent,
+                const Color(0xfffbe5ba).withValues(alpha: gloss * .3),
+                Colors.white.withValues(alpha: gloss * .9),
+                const Color(0xfffbe5ba).withValues(alpha: gloss * .26),
+                Colors.transparent,
+              ],
+              stops: const [.31, .45, .5, .54, .66],
+            ).createShader(rect),
+            child: NotebookImage(ref: image),
+          ),
+        ),
+        IgnorePointer(
+          child: ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (rect) => RadialGradient(
+              center: Alignment(lx * .6 - .35, ly * .6 - .45),
+              radius: .22,
+              colors: [
+                Colors.white.withValues(alpha: .55 * gloss + .1),
+                Colors.white.withValues(alpha: 0),
+              ],
+            ).createShader(rect),
+            child: NotebookImage(ref: image),
+          ),
+        ),
+      ],
+    );
   }
 }
 

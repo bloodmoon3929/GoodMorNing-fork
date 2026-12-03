@@ -75,6 +75,28 @@ void main() {
     },
   );
 
+  test('neighbouring pages are read for the open spread', () async {
+    final store = _Store()
+      ..saved[firstNotebookPage] = NotebookDocument(firstNotebookPage, {
+        'note': 'first',
+      })
+      ..saved['page:2'] = NotebookDocument('page:2', {'note': 'second'})
+      ..saved['page:3'] = NotebookDocument('page:3', {'note': 'third'});
+    final model = NotebookViewModel(store);
+    addTearDown(model.dispose);
+    await model.open('page:2', refreshPages: true);
+    expect(model.atFirstPage, isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(model.neighbour(-1)!.data['note'], 'first');
+    expect(model.neighbour(1)!.data['note'], 'third');
+    expect(model.neighbour(-2), isNull);
+    expect(await model.turn(-1), isTrue);
+    expect(model.atFirstPage, isTrue);
+    expect(model.neighbour(-1), isNull);
+    model.reset();
+    expect(model.neighbour(1), isNull);
+  });
+
   test('only a changed draft counts as unsaved', () async {
     final model = NotebookViewModel(_Store());
     addTearDown(model.dispose);

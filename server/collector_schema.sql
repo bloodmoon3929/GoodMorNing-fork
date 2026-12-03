@@ -53,3 +53,20 @@ CREATE TABLE IF NOT EXISTS collector_visits (
     CHECK(visitor <> diary_owner)
 );
 CREATE INDEX IF NOT EXISTS collector_visits_diary_owner ON collector_visits(diary_owner);
+
+-- Guestbook notes belong to one diary: '' is the first diary, otherwise the
+-- 32-hex book id. Existing notes stay with the owner's first diary.
+ALTER TABLE collector_guestbook ADD COLUMN IF NOT EXISTS diary text NOT NULL DEFAULT '';
+ALTER TABLE collector_guestbook ADD COLUMN IF NOT EXISTS diary_title text;
+ALTER TABLE collector_guestbook DROP CONSTRAINT IF EXISTS collector_guestbook_diary_check;
+ALTER TABLE collector_guestbook ADD CONSTRAINT collector_guestbook_diary_check
+    CHECK (diary ~ '^([0-9a-f]{32})?$' AND (diary_title IS NULL OR length(diary_title) BETWEEN 1 AND 24));
+DO $$
+BEGIN
+    IF (SELECT array_length(conkey, 1) FROM pg_constraint
+        WHERE conrelid = 'collector_guestbook'::regclass AND contype = 'p') = 2 THEN
+        ALTER TABLE collector_guestbook DROP CONSTRAINT collector_guestbook_pkey;
+        ALTER TABLE collector_guestbook ADD PRIMARY KEY (diary_owner, diary, visitor);
+    END IF;
+END $$;
+INSERT INTO schema_migrations VALUES('20261204_guestbook_per_diary', now()) ON CONFLICT DO NOTHING;

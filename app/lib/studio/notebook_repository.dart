@@ -81,7 +81,9 @@ class NotebookRepository implements NotebookStore {
     }
     if (items.isEmpty && photos.isEmpty && !Api.demo) {
       return NotebookDocument(key, {
-        'items': [_sampleSticker(48, 40, 32)],
+        'items': [_sampleSticker(52, 44, 32)],
+        'diaryLayout': [samplePolaroid],
+        'diaryLayoutVersion': 2,
       });
     }
     return NotebookDocument(key, {
@@ -90,6 +92,18 @@ class NotebookRepository implements NotebookStore {
       'diaryLayoutVersion': 2,
     });
   }
+
+  /// The example snapshot taped onto a new collector's first page.
+  static const samplePolaroid = {
+    'id': 'sample-photozone',
+    'source': 'photozone',
+    'caption': '첫 굿즈 나들이',
+    'tape': 'mint',
+    'x': 8,
+    'y': 10,
+    'size': 40,
+    'rotation': -6,
+  };
 
   static Map<String, dynamic> _sampleSticker(int x, int y, int size) => {
     ...sticker({'id': '2026_11_24_08_16', 'name': '토끼인형'}),

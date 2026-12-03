@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:web/web.dart' as web;
 
 import '../api.dart';
 import '../studio_dialog.dart';
@@ -12,6 +11,7 @@ import 'book_motion.dart';
 import 'notebook_model.dart';
 import 'notebook_repository.dart';
 import 'notebook_view_model.dart';
+import 'sticker_memo.dart';
 import 'studio_shell.dart';
 
 final _dropTarget = GlobalKey(debugLabel: 'notebook-drop-target');
@@ -66,47 +66,6 @@ class NotebookScreen extends StatelessWidget {
         ).showSnackBar(SnackBar(content: Text(Api.errorMessage(error))));
       }
     }
-  }
-
-  /// Shows the link attached to a tapped sticker, or says there is none.
-  void _showLink(BuildContext context, Map<String, dynamic> item, bool photo) {
-    if (photo) return;
-    final goods = item['goods'];
-    final raw = item['url'] ?? (goods is Map ? goods['url'] : null);
-    final uri = raw is String ? Uri.tryParse(raw) : null;
-    final name =
-        (item['name'] ?? (goods is Map ? goods['title'] : null) ?? '스티커')
-            .toString();
-    if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http')) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('$name에는 연결된 링크가 없어요.')));
-      return;
-    }
-    showStudioDialog<void>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(name),
-        content: Text(
-          uri.host,
-          style: const TextStyle(color: Color(0xff6d7684)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('닫기'),
-          ),
-          FilledButton.icon(
-            onPressed: () {
-              web.window.open(uri.toString(), '_blank', 'noopener,noreferrer');
-              Navigator.pop(dialog);
-            },
-            icon: const Icon(Icons.open_in_new, size: 18),
-            label: const Text('링크 열기'),
-          ),
-        ],
-      ),
-    );
   }
 
   /// Sticks a sticker or tapes a polaroid on the page, entering edit mode
@@ -171,9 +130,16 @@ class NotebookScreen extends StatelessWidget {
       if (title != null && context.mounted) await model.renameCover(title);
     } catch (failure) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(Api.errorMessage(failure))));
+        final message = Api.errorMessage(failure);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              message.contains('페이지')
+                  ? '공유 서버가 아직 다이어리 이름 저장을 지원하지 않아요. 서버를 최신 버전으로 다시 시작해야 해요.'
+                  : message,
+            ),
+          ),
+        );
       }
     } finally {
       controller.dispose();
@@ -191,24 +157,40 @@ class NotebookScreen extends StatelessWidget {
           model.document != null &&
           model.pages.isNotEmpty &&
           model.document!.key == model.pages.last;
-      final page = editing
-          ? BookBoard(document: doc, model: model)
-          : BookMotion(
-              document: doc,
-              title: model.coverTitle,
-              open: open,
-              onOpen: onOpen,
-              appendsPage: atLastPage,
-              onItemTap: (item, photo) => _showLink(context, item, photo),
-              onTurn: model.turn,
-              canTurn: (direction) {
-                final index = model.pages.indexOf(model.document?.key ?? '');
-                return !model.busy &&
-                    index >= 0 &&
-                    index + direction >= 0 &&
-                    (direction > 0 || index + direction < model.pages.length);
-              },
-            );
+      final page = BookMotion(
+        document: doc,
+        previous: model.neighbour(-1),
+        next: model.neighbour(1),
+        before: model.neighbour(-2),
+        title: model.coverTitle,
+        open: open,
+        onOpen: onOpen,
+        onClose: model.busy ? null : onClose,
+        atFirstPage: model.atFirstPage || model.document == null,
+        appendsPage: atLastPage,
+        onItemLongPress: (item, photo, at) {
+          if (!photo) showStickerMemo(context, item, at);
+        },
+        onTurn: model.turn,
+        canTurn: (direction) {
+          final index = model.pages.indexOf(model.document?.key ?? '');
+          return !model.busy &&
+              index >= 0 &&
+              index + direction >= 0 &&
+              (direction > 0 || index + direction < model.pages.length);
+        },
+        editor: editing
+            ? KeyedSubtree(
+                key: _dropTarget,
+                child: BookBoard(document: doc, model: model),
+              )
+            : null,
+        overlay: editing
+            ? _EditTools(model: model, wide: wide)
+            : open && model.document != null
+            ? _EditTab(onEdit: model.busy ? null : model.edit)
+            : null,
+      );
       // Stickers can be dropped straight onto the page from the drawer.
       final book = drawerOpen
           ? DragTarget<Map<String, dynamic>>(
@@ -230,7 +212,6 @@ class NotebookScreen extends StatelessWidget {
                 );
               },
               builder: (_, hovering, _) => KeyedSubtree(
-                key: _dropTarget,
                 child: DecoratedBox(
                   position: DecorationPosition.foreground,
                   decoration: BoxDecoration(
@@ -260,7 +241,9 @@ class NotebookScreen extends StatelessWidget {
             : open
             ? '내 다이어리'
             : '다이어리 표지',
-        subtitle: open && !editing ? '오른쪽 모서리를 왼쪽으로 끌어 장을 넘겨요.' : null,
+        subtitle: open && !editing
+            ? '모서리를 끌거나 눌러 장을 넘겨요. 첫 장에서 왼쪽으로 넘기면 표지가 닫혀요.'
+            : null,
         wide: wide,
         board: book,
         before: drawerOpen && wide
@@ -293,23 +276,6 @@ class NotebookScreen extends StatelessWidget {
                 ),
               ),
             if (editing) ...[
-              Wrap(
-                spacing: 8,
-                runSpacing: 5,
-                children: [
-                  OutlinedButton(
-                    onPressed: model.busy ? null : () => _paper(context, model),
-                    child: const Text('속지'),
-                  ),
-                  if (model.selected != null && model.photoSelected)
-                    OutlinedButton(
-                      onPressed: model.busy
-                          ? null
-                          : () => _tape(context, model),
-                      child: const Text('테이프'),
-                    ),
-                ],
-              ),
               if (!wide && model.selected != null && model.photoSelected)
                 TextButton.icon(
                   onPressed: model.busy
@@ -322,21 +288,13 @@ class NotebookScreen extends StatelessWidget {
                           ),
                         ),
                   icon: const Icon(Icons.tune),
-                  label: const Text('메모'),
+                  label: const Text('폴라로이드 메모'),
+                )
+              else
+                const Text(
+                  '보물함에서 스티커나 폴라로이드를 눌러 붙이고, 끌어서 옮겨요.',
+                  style: TextStyle(color: Color(0xff59697a)),
                 ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: model.busy ? null : model.cancel,
-                    child: const Text('취소'),
-                  ),
-                  FilledButton(
-                    onPressed: model.busy ? null : model.publish,
-                    child: const Text('게시'),
-                  ),
-                ],
-              ),
             ] else if (open) ...[
               Text(
                 doc.pageLabel,
@@ -346,10 +304,6 @@ class NotebookScreen extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 5,
                 children: [
-                  TextButton(
-                    onPressed: model.busy ? null : onClose,
-                    child: const Text('표지 닫기'),
-                  ),
                   if (!wide)
                     OutlinedButton(
                       onPressed: model.busy
@@ -366,10 +320,6 @@ class NotebookScreen extends StatelessWidget {
                             ),
                       child: const Text('장 선택'),
                     ),
-                  FilledButton(
-                    onPressed: model.busy ? null : model.edit,
-                    child: const Text('편집'),
-                  ),
                 ],
               ),
             ] else ...[
@@ -401,7 +351,7 @@ class StudioBookLayout extends StatelessWidget {
     required this.title,
     required this.wide,
     required this.board,
-    required this.footer,
+    this.footer,
     this.subtitle,
     this.before,
     this.after,
@@ -410,8 +360,8 @@ class StudioBookLayout extends StatelessWidget {
   final String title;
   final String? subtitle;
   final bool wide;
-  final Widget board, footer;
-  final Widget? before, after;
+  final Widget board;
+  final Widget? footer, before, after;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -449,8 +399,10 @@ class StudioBookLayout extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              StudioPanel(child: footer),
+              if (footer != null) ...[
+                const SizedBox(height: 12),
+                StudioPanel(child: footer!),
+              ],
             ],
           ),
         ),
@@ -749,3 +701,110 @@ Future<void> _tape(BuildContext context, NotebookViewModel model) =>
         ],
       ),
     );
+
+/// A paper bookmark tab on the open page that starts editing it.
+class _EditTab extends StatelessWidget {
+  const _EditTab({required this.onEdit});
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topRight,
+    child: Padding(
+      padding: const EdgeInsets.only(right: 34),
+      child: Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: '이 장 편집',
+        onTap: onEdit,
+        child: GestureDetector(
+          onTap: onEdit,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
+              decoration: const BoxDecoration(
+                color: studioAccent,
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(8)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 4,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.edit_outlined, size: 17, color: Colors.white),
+                  SizedBox(height: 2),
+                  Text(
+                    '편집',
+                    style: TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Edit controls taped to the bottom of the page being edited.
+class _EditTools extends StatelessWidget {
+  const _EditTools({required this.model, required this.wide});
+  final NotebookViewModel model;
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = model.busy;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+        child: Material(
+          color: const Color(0xf7fffaf0),
+          elevation: 3,
+          shadowColor: const Color(0x55000000),
+          borderRadius: BorderRadius.circular(22),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 2,
+              children: [
+                TextButton.icon(
+                  onPressed: busy ? null : () => _paper(context, model),
+                  icon: const Icon(Icons.texture, size: 17),
+                  label: const Text('속지'),
+                ),
+                if (model.selected != null && model.photoSelected)
+                  TextButton.icon(
+                    onPressed: busy ? null : () => _tape(context, model),
+                    icon: const Icon(Icons.linear_scale, size: 17),
+                    label: const Text('테이프'),
+                  ),
+                TextButton(
+                  onPressed: busy ? null : model.cancel,
+                  child: const Text('취소'),
+                ),
+                FilledButton(
+                  onPressed: busy ? null : model.publish,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('게시'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
