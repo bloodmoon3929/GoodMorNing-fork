@@ -36,7 +36,7 @@
       localStorage.removeItem('goodmorning-visitor-token');
     }
     sessionStorage.removeItem('goodmorning-oauth');
-    location.replace(home.href);
+    location.replace(pending.returnTo === 'catalog' ? new URL('admin/products.html', home).href : home.href);
   } catch(error) {
     sessionStorage.removeItem('goodmorning-oauth');
     status.textContent=error.name==='TimeoutError'?'연결 시간이 길어지고 있어요. 앱에서 다시 로그인해 주세요.':error.message;

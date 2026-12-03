@@ -3,6 +3,7 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 
 from .config import product_url
 
@@ -44,16 +45,20 @@ def lookup(con, owner, code):
         return 'personal', {**personal['snapshot'], 'source': '내가 연결한 굿즈'}
 
     row = con.execute("""
-        SELECT v.id AS variant_id, o.id AS offer_id, o.title, o.url, m.name AS source,
+        SELECT v.id AS variant_id, o.id AS offer_id, p.name AS title,
+               coalesce(nullif(v.attrs->>'management_url',''),o.url,'') AS url,
+               coalesce(m.name,'굿모닝 상품 DB') AS source,
                o.affiliate, o.price
         FROM catalog_variants v
         JOIN catalog_products p ON p.id=v.product_id AND p.state='verified'
-        JOIN catalog_offers o ON o.variant_id=v.id
-        JOIN catalog_malls m ON m.id=o.mall_id
+        LEFT JOIN catalog_offers o ON o.variant_id=v.id
+        LEFT JOIN catalog_malls m ON m.id=o.mall_id
         WHERE v.barcode = ANY(%s)
         ORDER BY o.observed_at DESC, o.id LIMIT 1
     """, (aliases,)).fetchone()
     if row:
+        if not row['url']:
+            row['url'] = 'https://search.shopping.naver.com/search/all?query=' + quote(row['title'])
         return 'catalog', row
     seed = seed_products().get(code)
     if seed:
