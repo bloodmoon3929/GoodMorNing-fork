@@ -433,10 +433,19 @@ class _Rings extends CustomPainter {
   bool shouldRepaint(_Rings oldDelegate) => false;
 }
 
-/// Metal safe body: frame, feet and a dark interior behind the door.
+/// Metal safe body: frame, feet, a shelf with [interior] on it, and a thick
+/// [door] that swings toward the viewer by [swing] (0 closed, 1 open).
 class SafeBody extends StatelessWidget {
-  const SafeBody({super.key, required this.interior, required this.door});
+  const SafeBody({
+    super.key,
+    required this.interior,
+    required this.door,
+    this.swing = 0,
+  });
   final Widget interior, door;
+  final double swing;
+
+  static const _wall = 16.0;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -450,11 +459,9 @@ class SafeBody extends StatelessWidget {
             child: Container(
               width: 46,
               height: 14,
-              decoration: BoxDecoration(
-                color: const Color(0xff1c2529),
-                borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(6),
-                ),
+              decoration: const BoxDecoration(
+                color: Color(0xff1c2529),
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(6)),
               ),
             ),
           ),
@@ -478,52 +485,115 @@ class SafeBody extends StatelessWidget {
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xff1b252b), width: 3),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(9),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    DecoratedBox(
-                      decoration: const BoxDecoration(
-                        gradient: RadialGradient(
-                          radius: 1.1,
-                          colors: [Color(0xff34444c), Color(0xff172126)],
-                        ),
-                      ),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          const Align(
-                            alignment: Alignment(0, .55),
-                            child: SizedBox(
-                              height: 6,
-                              width: double.infinity,
-                              child: ColoredBox(color: Color(0xff0f171b)),
-                            ),
-                          ),
-                          interior,
-                        ],
+            padding: const EdgeInsets.all(_wall),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: LayoutBuilder(
+                builder: (context, size) {
+                  final shelf = size.maxHeight * .16;
+                  return DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: RadialGradient(
+                        radius: 1.1,
+                        colors: [Color(0xff3a4a52), Color(0xff141d22)],
                       ),
                     ),
-                    door,
-                  ],
-                ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: shelf - 8,
+                          height: 8,
+                          child: const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Color(0xff56656d), Color(0xff11191d)],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 10,
+                          bottom: shelf,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: interior,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           ),
+        ),
+      ),
+      Positioned.fill(
+        child: Padding(
+          padding: const EdgeInsets.all(_wall - 4),
+          child: _DoorSwing(swing: swing, child: door),
         ),
       ),
     ],
   );
 }
 
-/// Safe door face. Stickers ([board]) sit on the panel; the dial opens it.
+/// Swings [child] open around its left hinge and draws the door's free edge
+/// so the slab reads as thick steel rather than a flat card.
+class _DoorSwing extends StatelessWidget {
+  const _DoorSwing({required this.swing, required this.child});
+  final double swing;
+  final Widget child;
+
+  static const _thickness = 22.0;
+
+  @override
+  Widget build(BuildContext context) => Transform(
+    alignment: Alignment.centerLeft,
+    transform: Matrix4.identity()
+      ..setEntry(3, 2, .0012)
+      ..rotateY(math.pi * .42 * swing),
+    child: Stack(
+      clipBehavior: Clip.none,
+      fit: StackFit.expand,
+      children: [
+        if (swing > 0)
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: -_thickness,
+            width: _thickness,
+            child: Transform(
+              alignment: Alignment.centerLeft,
+              transform: Matrix4.rotationY(-math.pi / 2),
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xff8a979e),
+                      Color(0xff4c5a62),
+                      Color(0xff2c383f),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        child,
+      ],
+    ),
+  );
+}
+
+/// Safe door face: a bevelled steel slab tinted with [color]. Stickers
+/// ([board]) sit on the recessed panel; [dial] opens the safe.
 class SafeDoor extends StatelessWidget {
   const SafeDoor({
     super.key,
@@ -537,67 +607,122 @@ class SafeDoor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
+    // Outer bevel: light top-left, dark bottom-right edge of the slab.
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(12),
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [_shade(color, .08), color, _shade(color, -.12)],
+        colors: [_shade(color, .14), _shade(color, -.08), _shade(color, -.3)],
       ),
-    ),
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        // Recessed panel.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _shade(color, -.16), width: 2),
-              boxShadow: [
-                BoxShadow(
-                  color: _shade(color, .12),
-                  offset: const Offset(1.5, 1.5),
-                ),
-              ],
-            ),
-          ),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x88000000),
+          blurRadius: 10,
+          offset: Offset(3, 6),
         ),
-        const IgnorePointer(child: CustomPaint(painter: _Rivets())),
-        for (final y in const [-.62, .62])
-          Align(
-            alignment: Alignment(-1, y),
-            child: Container(
-              width: 9,
-              height: 44,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
-                gradient: const LinearGradient(
-                  colors: [
-                    Color(0xff6c7a82),
-                    Color(0xffdfe6ea),
-                    Color(0xff58656c),
+      ],
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(7),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_shade(color, .05), color, _shade(color, -.1)],
+          ),
+          border: Border.all(color: _shade(color, -.22), width: 1),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: _shade(color, -.16), width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: _shade(color, .12),
+                      offset: const Offset(1.5, 1.5),
+                    ),
                   ],
                 ),
               ),
             ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(26, 22, 22, 22),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: board),
-              if (dial != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: Center(child: dial),
+            const IgnorePointer(child: CustomPaint(painter: _Rivets())),
+            for (final y in const [-.66, .66])
+              Align(
+                alignment: Alignment(-1.02, y),
+                child: Container(
+                  width: 10,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    gradient: const LinearGradient(
+                      colors: [
+                        Color(0xff6c7a82),
+                        Color(0xffdfe6ea),
+                        Color(0xff58656c),
+                      ],
+                    ),
+                  ),
                 ),
-            ],
-          ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: board),
+                  if (dial != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6, right: 4),
+                      child: Center(child: dial),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
+    ),
+  );
+}
+
+/// The diary kept inside the safe, standing on the shelf.
+class SafeDiary extends StatelessWidget {
+  const SafeDiary({super.key, required this.onTap});
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: '나의 수집 다이어리 열기',
+    child: GestureDetector(
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+        child: LayoutBuilder(
+          builder: (context, size) {
+            final height = math.min(size.maxHeight * .92, 190.0);
+            return SizedBox(
+              height: height,
+              width: height * .7,
+              child: const FittedBox(
+                child: SizedBox(
+                  width: 280,
+                  height: 400,
+                  child: DiaryCover(hint: '꺼내 보기'),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     ),
   );
 }
@@ -651,11 +776,11 @@ class SafeDial extends StatelessWidget {
             children: [
               const Icon(
                 Icons.arrow_drop_down_rounded,
-                size: 20,
+                size: 14,
                 color: Color(0xff1f2a30),
               ),
               SizedBox.square(
-                dimension: 70,
+                dimension: 46,
                 child: Transform.rotate(
                   angle: turn * math.pi * 2,
                   child: const CustomPaint(painter: _DialFace()),
@@ -663,7 +788,7 @@ class SafeDial extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               SizedBox.square(
-                dimension: 44,
+                dimension: 28,
                 child: Transform.rotate(
                   angle: turn * math.pi / 2,
                   child: const CustomPaint(painter: _Handle()),

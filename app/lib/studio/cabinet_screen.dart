@@ -60,51 +60,44 @@ class _CabinetScreenState extends State<CabinetScreen> {
             child: SizedBox(
               width: math.min(size.maxWidth * .91, 810) * scale,
               height: size.maxHeight * .86,
-              child: SafeBody(
-                interior: Center(
-                  child: FilledButton.tonalIcon(
-                    onPressed: unlocked ? widget.onNotebook : null,
-                    icon: const Icon(Icons.auto_stories),
-                    label: const Text('나의 수집 다이어리'),
-                  ),
-                ),
-                door: TweenAnimationBuilder<double>(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 620),
-                  tween: Tween(end: unlocked && !model.editing ? 1 : 0),
-                  curve: Curves.easeInOut,
-                  builder: (context, value, _) {
-                    // The dial spins first, then the door swings open.
-                    final spin = (value / .35).clamp(0.0, 1.0);
-                    final swing = ((value - .35) / .65).clamp(0.0, 1.0);
-                    return IgnorePointer(
+              child: TweenAnimationBuilder<double>(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 700),
+                tween: Tween(end: unlocked && !model.editing ? 1 : 0),
+                curve: Curves.easeInOut,
+                builder: (context, value, _) {
+                  // The dial spins first, then the door swings open.
+                  final spin = (value / .35).clamp(0.0, 1.0);
+                  final swing = ((value - .35) / .65).clamp(0.0, 1.0);
+                  return SafeBody(
+                    swing: swing,
+                    interior: SafeDiary(
+                      onTap: unlocked && !model.editing
+                          ? widget.onNotebook
+                          : null,
+                    ),
+                    door: IgnorePointer(
                       ignoring: unlocked && !model.editing,
-                      child: Transform(
-                        alignment: Alignment.centerLeft,
-                        transform: Matrix4.identity()
-                          ..setEntry(3, 2, .001)
-                          ..rotateY(-math.pi * .45 * swing),
-                        child: SafeDoor(
-                          color: color,
-                          board: doc.items.isNotEmpty || model.editing
-                              ? BookBoard(
-                                  document: doc,
-                                  model: model,
-                                  cabinet: true,
-                                )
-                              : const SizedBox.shrink(),
-                          dial: model.editing
-                              ? null
-                              : SafeDial(
-                                  turn: spin,
-                                  onTap: () => setState(() => unlocked = true),
-                                ),
-                        ),
+                      child: SafeDoor(
+                        color: color,
+                        board: doc.items.isNotEmpty || model.editing
+                            ? BookBoard(
+                                document: doc,
+                                model: model,
+                                cabinet: true,
+                              )
+                            : const SizedBox.shrink(),
+                        dial: model.editing
+                            ? null
+                            : SafeDial(
+                                turn: spin,
+                                onTap: () => setState(() => unlocked = true),
+                              ),
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -115,11 +108,6 @@ class _CabinetScreenState extends State<CabinetScreen> {
           children: [
             if (model.busy) const LinearProgressIndicator(),
             if (model.error != null) Text(Api.errorMessage(model.error!)),
-            if (model.selected != null && model.editing)
-              OutlinedButton(
-                onPressed: () => _adjust(context, model),
-                child: const Text('크기'),
-              ),
             Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -179,43 +167,6 @@ class _CabinetScreenState extends State<CabinetScreen> {
       );
     },
   );
-
-  Future<void> _adjust(BuildContext context, NotebookViewModel model) =>
-      showStudioDialog<void>(
-        context: context,
-        builder: (dialog) => ListenableBuilder(
-          listenable: model,
-          builder: (_, _) {
-            final item = model.selected;
-            return AlertDialog(
-              title: const Text('스티커 크기'),
-              content: SizedBox(
-                width: 300,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Slider(
-                      value: (item?['size'] as num? ?? 23).toDouble().clamp(
-                        10,
-                        90,
-                      ),
-                      min: 10,
-                      max: 90,
-                      onChanged: (value) => model.patch({'size': value}),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialog),
-                  child: const Text('완료'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
 
   Future<void> _style(BuildContext context, Map<String, dynamic> style) async {
     final controller = TextEditingController(
