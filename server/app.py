@@ -24,7 +24,7 @@ from PIL import Image
 from .gpu import Segmenter
 from .depth import DepthEstimator
 from .stickers import generate, normalized_image
-from . import notebook, asset_trash, admin, social_auth, nearby, accounts, account_policy, collectors
+from . import notebook, asset_trash, admin, social_auth, nearby, accounts, account_policy, collectors, presentation
 from .admin_approval import REMOTE_PATHS
 from .db import Jsonb, connection, owner_scope, current_owner
 from .goods import api as goods_api
@@ -174,6 +174,12 @@ async def same_origin(request: Request, call_next):
     if request.url.path in REMOTE_PATHS:
         reply = await call_next(request)
         reply.headers['Cache-Control'] = 'no-store'
+        return reply
+    if request.method in ('GET', 'HEAD') and request.url.path in presentation.PUBLIC_PATHS:
+        with owner_scope(''):
+            reply = await call_next(request)
+        reply.headers['X-Content-Type-Options'] = 'nosniff'
+        reply.headers['X-Frame-Options'] = 'SAMEORIGIN'
         return reply
     external_frontend = origin in ALLOWED_ORIGINS and urlsplit(origin).netloc != request.headers.get('host')
     request.state.owner, request.state.member = social_auth.identify(request, app.state.access_key, external_frontend)
@@ -395,6 +401,7 @@ notebook.register(app, DATA, connection, accessible, normalized_image, now)
 goods_api.register(app, connection, uploaded_image)
 asset_trash.register(app, connection, accessible, asset_dict, now, SAMPLES)
 admin.register(app, ALLOWED_ORIGINS)
+presentation.register(app, connection)
 social_auth.register(app)
 
 app.mount('/scene', StaticFiles(directory=ROOT / 'server' / 'scene', html=True), name='scene')
