@@ -292,6 +292,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(widget.relink ? '맞아요 · 상품 변경' : '맞아요 · 이 상품으로 만들기'),
+            child: const Text('맞아요 · 이 상품으로 만들기'),
           ),
         ],
       ),
@@ -524,6 +525,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
               barcodeConfirmationId == null
                   ? (widget.relink ? '이 바코드 상품으로 변경' : '이 바코드 상품으로 만들기')
                   : '이 상품 확인하기',
+              barcodeConfirmationId == null ? '이 바코드 상품으로 만들기' : '이 상품 확인하기',
             ),
           ),
         const Divider(height: 24),

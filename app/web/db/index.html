@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>굿모닝 상품 DB</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.55 system-ui, "Malgun Gothic", sans-serif;
+      color: #243e49; background: #eef7fc;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 32px, 920px); margin: 32px auto 48px; }
+    a { color: #285e78; }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin: 12px 0; }
+    h1 { font-size: clamp(1.65rem, 4vw, 2.3rem); margin: 0; }
+    h2 { font-size: 1.1rem; margin: 0; }
+    p { margin: 8px 0 0; }
+    #status { min-height: 1.6em; margin-bottom: 16px; }
+    .panel { background: white; border: 1px solid #cddfe8; border-radius: 16px; margin-bottom: 16px; overflow: hidden; }
+    .heading { padding: 16px; background: #e2f0f7; }
+    .heading p, #empty { font-size: .9rem; }
+    #empty { padding: 0 16px 16px; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 10px 16px; border-bottom: 1px solid #e0ebf1; }
+    tr:last-child td { border-bottom: 0; }
+    th { font-size: .85rem; }
+    td:first-child { overflow-wrap: anywhere; }
+    td:last-child { font: .85rem ui-monospace, monospace; white-space: nowrap; }
+    button { font: inherit; color: white; background: #285168; border: 0; border-radius: 10px; padding: 8px 14px; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+    :focus-visible { outline: 2px solid #126694; outline-offset: 3px; }
+    @media (max-width: 480px) {
+      main { margin-top: 16px; }
+      th, td { padding: 9px 10px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <a href="../">← 굿모닝 앱</a>
+  <header>
+    <h1>굿모닝 상품 DB</h1>
+    <button id="refresh" type="button">새로고침</button>
+  </header>
+  <p id="status" role="status"></p>
+  <div id="results" hidden>
+    <section class="panel" aria-labelledby="verified-title">
+      <div class="heading">
+        <h2 id="verified-title">DB에 등록된 바코드</h2>
+        <p id="verified-count"></p>
+      </div>
+      <p id="empty" hidden>DB에 검증된 상품 바코드가 아직 없어요.</p>
+      <table id="verified-table" aria-labelledby="verified-title">
+        <thead><tr><th scope="col">상품명</th><th scope="col">바코드</th></tr></thead>
+        <tbody id="verified"></tbody>
+      </table>
+    </section>
+    <section class="panel" aria-labelledby="seed-title">
+      <div class="heading">
+        <h2 id="seed-title">앱 기본 상품 목록</h2>
+        <p id="seed-count"></p>
+      </div>
+      <table aria-labelledby="seed-title">
+        <thead><tr><th scope="col">상품명</th><th scope="col">바코드</th></tr></thead>
+        <tbody id="seed"></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const number = new Intl.NumberFormat('ko-KR');
+  const request = {credentials: 'omit', redirect: 'error', cache: 'no-store'};
+
+  async function apiOrigin() {
+    try {
+      const response = await fetch('../runtime-config.json', {...request, signal: AbortSignal.timeout(5000)});
+      if (response.ok) {
+        const {apiBase} = await response.json();
+        const url = new URL(apiBase);
+        if (url.protocol === 'https:' && !url.username && !url.password) return url.origin;
+      }
+    } catch {}
+    return location.origin;
+  }
+
+  function renderRows(target, rows) {
+    const fragment = document.createDocumentFragment();
+    for (const {title, barcode} of rows) {
+      const row = fragment.appendChild(document.createElement('tr'));
+      row.insertCell().textContent = title;
+      row.insertCell().textContent = barcode;
+    }
+    byId(target).replaceChildren(fragment);
+  }
+
+  async function loadCatalog() {
+    byId('refresh').disabled = true;
+    byId('results').hidden = true;
+    byId('status').textContent = '상품 DB에 연결하는 중이에요…';
+    try {
+      const base = await apiOrigin();
+      const response = await fetch(base + '/api/presentation/catalog',
+        {...request, signal: AbortSignal.timeout(8000)});
+      if (!response.ok) throw new Error('Catalog unavailable');
+      const {verified_total: total, verified, seed} = await response.json();
+      renderRows('verified', verified);
+      renderRows('seed', seed);
+      byId('verified-count').textContent = total > verified.length
+        ? `${number.format(total)}건 중 처음 ${verified.length}건`
+        : `${number.format(total)}건`;
+      byId('seed-count').textContent = `${number.format(seed.length)}건`;
+      byId('verified-table').hidden = verified.length === 0;
+      byId('empty').hidden = verified.length !== 0;
+      byId('status').textContent = '';
+      byId('results').hidden = false;
+    } catch {
+      byId('status').textContent = '상품 DB에 연결하지 못했어요. 잠시 후 새로고침해 주세요.';
+    } finally {
+      byId('refresh').disabled = false;
+    }
+  }
+  byId('refresh').addEventListener('click', loadCatalog);
+  loadCatalog();
+</script>
+</body>
+</html>
