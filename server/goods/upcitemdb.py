@@ -86,7 +86,7 @@ class Explorer:
             previous = self.cache.get(code)
             if previous and now - previous[0] < 600:
                 self.cache.move_to_end(code)
-                return previous[1]
+                return {**previous[1], 'cached': True}
             while self.attempts and now - self.attempts[0] >= 86400:
                 self.attempts.popleft()
             if (len(self.attempts) >= 100 or now < self.retry_after
@@ -101,6 +101,6 @@ class Explorer:
                 self.cache.move_to_end(code)
                 if len(self.cache) > 128:
                     self.cache.popitem(last=False)
-            return answer
+            return {**answer, 'cached': False}
         finally:
             self.lock.release()

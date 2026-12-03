@@ -48,17 +48,18 @@ def stored_barcode_candidate(con, owner, code):
     """, (owner, code)).fetchone()
     if row:
         return {'barcode': code, 'item': row['body']['items'][0],
-                'confirmation_search_id': row['id']}
+                'confirmation_search_id': row['id'], 'lookup_source': 'upcitemdb_cached'}
 
 
-def save_barcode_candidate(con, owner, code, title, url):
+def save_barcode_candidate(con, owner, code, title, url, lookup_source):
     ident = uuid.uuid4().hex
     pending = {'id': 'upcitemdb-'+code, 'barcode': code, 'title': title,
                'url': url, 'source': 'UPCitemdb'}
     con.execute(f"DELETE FROM goods_searches WHERE owner=%s AND created<{DAY}", (owner,))
     con.execute("INSERT INTO goods_searches VALUES(%s,%s,'completed',%s,now())",
                 (ident, owner, Jsonb({'provider': 'upcitemdb', 'barcode': code, 'items': [pending]})))
-    return {'barcode': code, 'item': pending, 'confirmation_search_id': ident}
+    return {'barcode': code, 'item': pending, 'confirmation_search_id': ident,
+            'lookup_source': lookup_source}
 
 
 def selection(con,owner,search_id,candidate_id,manual_url,manual_title,goods_barcode=''):
@@ -78,7 +79,8 @@ def selection(con,owner,search_id,candidate_id,manual_url,manual_title,goods_bar
         match = barcode.lookup(con, owner, code)
         if match is None:
             raise HTTPException(422,'이 바코드에 연결된 상품을 다시 확인해 주세요.')
-        return {**match, 'barcode':code, 'confirmed_by_user':True,
+        _, item = match
+        return {**item, 'barcode':code, 'confirmed_by_user':True,
                 'match_method':'manual','confirmed_at':int(time.time())}
     if not search_id and not candidate_id:return None
     row=con.execute(f"SELECT * FROM goods_searches WHERE id=%s AND owner=%s AND state='completed' AND created>={DAY}",(search_id,owner)).fetchone()
@@ -115,7 +117,8 @@ def register(app,connection,uploaded_image):
         with connection() as con:
             match = barcode.lookup(con, owner, code)
             if match is not None:
-                return {'barcode': code, 'item': match}
+                lookup_source, item = match
+                return {'barcode': code, 'item': item, 'lookup_source': lookup_source}
             existing = stored_barcode_candidate(con, owner, code)
         if existing is not None:
             return existing
@@ -126,9 +129,15 @@ def register(app,connection,uploaded_image):
             title, url = item.get('title'), item.get('url')
             if (isinstance(title, str) and title.strip() and isinstance(url, str)
                     and url.startswith('https://www.upcitemdb.com/upc/')):
+                cached = answer.get('cached')
+                lookup_source = 'upcitemdb'
+                if cached is True:
+                    lookup_source = 'upcitemdb_cached'
+                elif cached is False:
+                    lookup_source = 'upcitemdb_live'
                 with connection() as con:
                     return stored_barcode_candidate(con, owner, code) or save_barcode_candidate(
-                        con, owner, code, title.strip()[:300], url,
+                        con, owner, code, title.strip()[:300], url, lookup_source,
                     )
         return {'barcode': code, 'item': None,
                 'external_lookup': state if state in ('not_found', 'rate_limited') else 'unavailable'}

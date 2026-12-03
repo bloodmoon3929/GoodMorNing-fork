@@ -67,8 +67,8 @@ def test_upcitemdb_reuses_results_and_respects_provider_limits():
 
     explorer = upcitemdb.Explorer(transport=upstream, clock=lambda: now)
     first, second = '4002293401102', '6978312625515'
-    assert explorer.lookup(first)['state'] == 'not_found'
-    assert explorer.lookup('0'+first)['state'] == 'not_found'
+    assert explorer.lookup(first) == {'state': 'not_found', 'item': None, 'cached': False}
+    assert explorer.lookup('0'+first) == {'state': 'not_found', 'item': None, 'cached': True}
     assert explorer.lookup(second)['state'] == 'rate_limited'
     assert calls == [(first, '0'+first)]
     now = 10
