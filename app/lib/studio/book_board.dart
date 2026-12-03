@@ -1,6 +1,6 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 
@@ -11,8 +11,13 @@ import 'notebook_view_model.dart';
 import 'studio_art.dart';
 
 class NotebookImage extends StatefulWidget {
-  const NotebookImage({super.key, required this.ref});
+  const NotebookImage({
+    super.key,
+    required this.ref,
+    this.fit = BoxFit.contain,
+  });
   final Object? ref;
+  final BoxFit fit;
 
   @override
   State<NotebookImage> createState() => _NotebookImageState();
@@ -62,16 +67,12 @@ class _NotebookImageState extends State<NotebookImage> {
   @override
   Widget build(BuildContext context) {
     if (widget.ref is String && (widget.ref as String).startsWith('assets/')) {
-      return Image.asset(widget.ref as String, fit: BoxFit.contain);
+      return Image.asset(widget.ref as String, fit: widget.fit);
     }
     return FutureBuilder<Uint8List>(
       future: _bytes,
       builder: (context, snapshot) => snapshot.hasData
-          ? Image.memory(
-              snapshot.data!,
-              fit: BoxFit.contain,
-              gaplessPlayback: true,
-            )
+          ? Image.memory(snapshot.data!, fit: widget.fit, gaplessPlayback: true)
           : Icon(
               snapshot.hasError
                   ? Icons.broken_image_outlined
@@ -121,7 +122,7 @@ class BookBoard extends StatelessWidget {
     final content = CustomPaint(
       painter: cabinet
           ? null
-          : _PaperLines(paper['pattern'] as String? ?? 'lined'),
+          : _PaperLines(paper['pattern'] as String? ?? 'scrap'),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final w = constraints.maxWidth, h = constraints.maxHeight;
@@ -134,13 +135,17 @@ class BookBoard extends StatelessWidget {
             final reach = math.cos(angle).abs() + math.sin(angle).abs();
             final width = math
                 .min(
-                  math.min(w * size, h * (photo ? .7 : .62)),
+                  math.min(w * size, h * (photo ? .58 : .62)),
                   (math.min(w, h) - 12) / reach,
                 )
                 .clamp(1.0, double.infinity);
             final margin = (reach - 1) * width / 2 + 5;
             final right = math.max(margin, w - width - margin);
-            final bottom = math.max(margin, h - width - margin);
+            // Polaroids are taller than wide (thick bottom border).
+            final bottom = math.max(
+              margin,
+              h - width * (photo ? 1.3 : 1) - margin,
+            );
             final picked =
                 editing &&
                 model?.selection == i &&
@@ -191,114 +196,123 @@ class BookBoard extends StatelessWidget {
                       : null,
                   child: Transform.rotate(
                     angle: angle,
-                    child: Container(
-                      padding: EdgeInsets.all(photo ? 6 : 0),
-                      decoration: BoxDecoration(
-                        color: photo ? Colors.white : Colors.transparent,
-                        border: picked
-                            ? Border.all(
-                                color: const Color(0xff337668),
-                                width: 2,
-                              )
-                            : null,
-                        boxShadow: photo
-                            ? const [
-                                BoxShadow(
-                                  color: Color(0x44000000),
-                                  blurRadius: 4,
-                                  offset: Offset(2, 3),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AspectRatio(
-                            aspectRatio: photo ? 1.27 : 1,
-                            child: Stack(
-                              fit: StackFit.expand,
+                    child: photo
+                        ? Polaroid(
+                            item: item,
+                            image: ref,
+                            width: width,
+                            picked: picked,
+                          )
+                        : Container(
+                            padding: EdgeInsets.zero,
+                            decoration: BoxDecoration(
+                              color: photo ? Colors.white : Colors.transparent,
+                              border: picked
+                                  ? Border.all(
+                                      color: const Color(0xff337668),
+                                      width: 2,
+                                    )
+                                  : null,
+                              boxShadow: photo
+                                  ? const [
+                                      BoxShadow(
+                                        color: Color(0x44000000),
+                                        blurRadius: 4,
+                                        offset: Offset(2, 3),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (!photo)
-                                  Transform.translate(
-                                    offset: Offset(
-                                      3 - light.dx * 3,
-                                      4 - light.dy * 3,
-                                    ),
-                                    child: ColorFiltered(
-                                      colorFilter: const ColorFilter.mode(
-                                        Color(0x500f1719),
-                                        BlendMode.srcIn,
-                                      ),
-                                      child: NotebookImage(ref: ref),
-                                    ),
+                                AspectRatio(
+                                  aspectRatio: photo ? 1.27 : 1,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (!photo)
+                                        Transform.translate(
+                                          offset: Offset(
+                                            3 - light.dx * 3,
+                                            4 - light.dy * 3,
+                                          ),
+                                          child: ColorFiltered(
+                                            colorFilter: const ColorFilter.mode(
+                                              Color(0x500f1719),
+                                              BlendMode.srcIn,
+                                            ),
+                                            child: NotebookImage(ref: ref),
+                                          ),
+                                        ),
+                                      if (!photo && strength > 0)
+                                        ShaderMask(
+                                          blendMode: BlendMode.srcATop,
+                                          shaderCallback: (rect) =>
+                                              LinearGradient(
+                                                begin: Alignment(
+                                                  light.dx - 1.1,
+                                                  light.dy - .65,
+                                                ),
+                                                end: Alignment(
+                                                  light.dx + 1.1,
+                                                  light.dy + .7,
+                                                ),
+                                                colors: [
+                                                  Colors.transparent,
+                                                  const Color(
+                                                    0xffffedb9,
+                                                  ).withValues(alpha: strength),
+                                                  Colors.transparent,
+                                                ],
+                                                stops: const [.36, .50, .64],
+                                              ).createShader(rect),
+                                          child: NotebookImage(ref: ref),
+                                        )
+                                      else
+                                        NotebookImage(ref: ref),
+                                      if (photo && item['tape'] != 'none')
+                                        Align(
+                                          alignment: Alignment.topCenter,
+                                          child: Transform.rotate(
+                                            angle: -.15,
+                                            child: Container(
+                                              width: width * .40,
+                                              height: 11,
+                                              color: switch (item['tape']) {
+                                                'mint' || 'mint-check' =>
+                                                  const Color(0xbbadd4bc),
+                                                'rose' || 'peach' =>
+                                                  const Color(0xbbf2ac9b),
+                                                'lavender' => const Color(
+                                                  0xbbc6b0de,
+                                                ),
+                                                'sky-ticket' => const Color(
+                                                  0xbb9ecbe0,
+                                                ),
+                                                _ => const Color(0xbbdfc28f),
+                                              },
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
-                                if (!photo && strength > 0)
-                                  ShaderMask(
-                                    blendMode: BlendMode.srcATop,
-                                    shaderCallback: (rect) => LinearGradient(
-                                      begin: Alignment(
-                                        light.dx - 1.1,
-                                        light.dy - .65,
-                                      ),
-                                      end: Alignment(
-                                        light.dx + 1.1,
-                                        light.dy + .7,
-                                      ),
-                                      colors: [
-                                        Colors.transparent,
-                                        const Color(
-                                          0xffffedb9,
-                                        ).withValues(alpha: strength),
-                                        Colors.transparent,
-                                      ],
-                                      stops: const [.36, .50, .64],
-                                    ).createShader(rect),
-                                    child: NotebookImage(ref: ref),
-                                  )
-                                else
-                                  NotebookImage(ref: ref),
-                                if (photo && item['tape'] != 'none')
-                                  Align(
-                                    alignment: Alignment.topCenter,
-                                    child: Transform.rotate(
-                                      angle: -.15,
-                                      child: Container(
-                                        width: width * .40,
-                                        height: 11,
-                                        color: switch (item['tape']) {
-                                          'mint' || 'mint-check' => const Color(
-                                            0xbbadd4bc,
-                                          ),
-                                          'rose' ||
-                                          'peach' => const Color(0xbbf2ac9b),
-                                          'lavender' => const Color(0xbbc6b0de),
-                                          'sky-ticket' => const Color(
-                                            0xbb9ecbe0,
-                                          ),
-                                          _ => const Color(0xbbdfc28f),
-                                        },
-                                      ),
+                                ),
+                                if (photo &&
+                                    item['caption'] is String &&
+                                    item['caption'] != '')
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      item['caption'],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 10),
                                     ),
                                   ),
                               ],
                             ),
                           ),
-                          if (photo &&
-                              item['caption'] is String &&
-                              item['caption'] != '')
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                item['caption'],
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 10),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
               ),
@@ -500,6 +514,10 @@ class _PaperLines extends CustomPainter {
         canvas.drawLine(Offset(x, 0), Offset(x, size.height), rule);
       }
     }
+    if (pattern == 'scrap') {
+      _scrap(canvas, size);
+      return;
+    }
     if (pattern == 'dot') {
       for (double y = 24; y < size.height; y += 22) {
         for (double x = 24; x < size.width; x += 22) {
@@ -509,6 +527,225 @@ class _PaperLines extends CustomPainter {
     }
   }
 
+  /// Scrapbook paper: faint dot grid, paper grain and washi tape corners.
+  void _scrap(Canvas canvas, Size size) {
+    final dot = Paint()..color = const Color(0x267e684b);
+    for (double y = 22; y < size.height; y += 20) {
+      for (double x = 22; x < size.width; x += 20) {
+        canvas.drawCircle(Offset(x, y), .9, dot);
+      }
+    }
+    final grain = Paint()..color = const Color(0x0f5c4630);
+    var seed = 7;
+    for (var i = 0; i < (size.width * size.height / 900).clamp(0, 900); i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      final x = (seed % 10000) / 10000 * size.width;
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      final y = (seed % 10000) / 10000 * size.height;
+      canvas.drawCircle(Offset(x, y), .7, grain);
+    }
+    void washi(Offset center, double angle, Color color) {
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.rotate(angle);
+      final rect = Rect.fromCenter(center: Offset.zero, width: 92, height: 22);
+      canvas.drawRect(rect, Paint()..color = color.withValues(alpha: .55));
+      final stripe = Paint()
+        ..color = Colors.white.withValues(alpha: .35)
+        ..strokeWidth = 4;
+      canvas.clipRect(rect);
+      for (double x = -60; x < 60; x += 12) {
+        canvas.drawLine(Offset(x, -14), Offset(x + 14, 14), stripe);
+      }
+      canvas.restore();
+    }
+
+    washi(const Offset(34, 14), -.65, const Color(0xfff2ac9b));
+    washi(Offset(size.width - 30, 16), .7, const Color(0xff9ecbe0));
+    washi(
+      Offset(size.width - 34, size.height - 14),
+      -.6,
+      const Color(0xffadd4bc),
+    );
+  }
+
   @override
   bool shouldRepaint(_PaperLines oldDelegate) => oldDelegate.pattern != pattern;
+}
+
+/// Loads the handwriting face used for polaroid captions on first use. The
+/// web build ships it under `reference/fonts/`; captions fall back to the
+/// app font until (or if) it loads.
+class Handwriting {
+  static const family = 'NanumGgocNaeEum';
+  static final ready = ValueNotifier(false);
+  static Future<void>? _loading;
+
+  static void ensure() => _loading ??= _load();
+
+  static Future<void> _load() async {
+    try {
+      final response = await http
+          .get(Uri.base.resolve('reference/fonts/NanumGgocNaeEum.ttf'))
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) return;
+      final loader = FontLoader(family)
+        ..addFont(Future.value(ByteData.sublistView(response.bodyBytes)));
+      await loader.load();
+      ready.value = true;
+    } catch (_) {
+      /* Captions keep the app font. */
+    }
+  }
+}
+
+/// A polaroid snapshot taped over a memo note: square photo cropped to
+/// fill, a thick white bottom with the caption handwritten on it.
+class Polaroid extends StatelessWidget {
+  const Polaroid({
+    super.key,
+    required this.item,
+    required this.image,
+    required this.width,
+    this.picked = false,
+  });
+  final Map<String, dynamic> item;
+  final Object? image;
+  final double width;
+  final bool picked;
+
+  static const _notes = {
+    'mint': Color(0xffd9efe3),
+    'mint-check': Color(0xffd9efe3),
+    'rose': Color(0xfff6dbe0),
+    'peach': Color(0xfff9e1d2),
+    'lavender': Color(0xffe7def3),
+    'sky-ticket': Color(0xffdbeaf6),
+  };
+  static const _tapes = {
+    'mint': Color(0xbbadd4bc),
+    'mint-check': Color(0xbbadd4bc),
+    'rose': Color(0xbbf2ac9b),
+    'peach': Color(0xbbf2ac9b),
+    'lavender': Color(0xbbc6b0de),
+    'sky-ticket': Color(0xbb9ecbe0),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    Handwriting.ensure();
+    final tape = item['tape'] as String? ?? 'kraft';
+    final caption = item['caption'] is String ? item['caption'] as String : '';
+    final pad = width * .06;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // Memo note peeking out behind the snapshot.
+        Positioned(
+          left: -width * .1,
+          top: width * .3,
+          child: Transform.rotate(
+            angle: -.08,
+            child: Container(
+              width: width * .9,
+              height: width * 1.08,
+              decoration: BoxDecoration(
+                color: _notes[tape] ?? const Color(0xfff6e7a8),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x22000000),
+                    blurRadius: 3,
+                    offset: Offset(1, 2),
+                  ),
+                ],
+              ),
+              child: CustomPaint(painter: _MemoLines(width * .09)),
+            ),
+          ),
+        ),
+        Container(
+          width: width,
+          padding: EdgeInsets.fromLTRB(pad, pad, pad, 0),
+          decoration: BoxDecoration(
+            color: const Color(0xfffdfcf8),
+            border: picked
+                ? Border.all(color: const Color(0xff337668), width: 2)
+                : null,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x44000000),
+                blurRadius: 5,
+                offset: Offset(2, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AspectRatio(
+                aspectRatio: 1,
+                child: ClipRect(
+                  child: ColoredBox(
+                    color: const Color(0xffe9e4da),
+                    child: SizedBox.expand(
+                      child: NotebookImage(ref: image, fit: BoxFit.cover),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: width * .24,
+                child: Center(
+                  child: ValueListenableBuilder(
+                    valueListenable: Handwriting.ready,
+                    builder: (_, ready, _) => Text(
+                      caption,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: ready ? Handwriting.family : null,
+                        fontSize: width * (ready ? .1 : .075),
+                        color: const Color(0xff3b3a46),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (tape != 'none')
+          Positioned(
+            top: -width * .05,
+            left: width * .3,
+            child: Transform.rotate(
+              angle: -.15,
+              child: Container(
+                width: width * .4,
+                height: width * .1,
+                color: _tapes[tape] ?? const Color(0xbbdfc28f),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _MemoLines extends CustomPainter {
+  const _MemoLines(this.gap);
+  final double gap;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rule = Paint()
+      ..color = const Color(0x307e684b)
+      ..strokeWidth = .8;
+    for (double y = gap * 1.6; y < size.height - 4; y += gap) {
+      canvas.drawLine(Offset(6, y), Offset(size.width - 6, y), rule);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MemoLines oldDelegate) => oldDelegate.gap != gap;
 }

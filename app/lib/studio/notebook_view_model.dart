@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'notebook_model.dart';
@@ -18,6 +20,18 @@ class NotebookViewModel extends ChangeNotifier {
 
   NotebookDocument? get visible => draft ?? document;
   bool get editing => draft != null;
+
+  /// Whether the draft differs from what is saved. A draft of a page that is
+  /// not open yet counts as changed once something is on it.
+  bool get dirty {
+    final value = draft;
+    if (value == null) return false;
+    final saved = document;
+    if (saved == null || saved.key != value.key) {
+      return value.items.isNotEmpty || value.photos.isNotEmpty;
+    }
+    return jsonEncode(value.data) != jsonEncode(saved.data);
+  }
 
   void reset() {
     _operation++;

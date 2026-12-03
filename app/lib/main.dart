@@ -20,6 +20,7 @@ import 'studio/notebook_screen.dart';
 import 'studio/notebook_view_model.dart';
 import 'studio/sample_notebooks.dart';
 import 'studio/studio_shell.dart';
+import 'studio/treasure.dart';
 import 'package:web/web.dart' as web;
 
 const ink = studioInk,
@@ -114,6 +115,8 @@ class _StudioState extends State<Studio> {
   List<Map<String, dynamic>> assets = [], jobs = [];
   List<Map<String, dynamic>> get stickerAssets =>
       assets.where((asset) => asset['kind'] == 'sticker').toList();
+  List<Map<String, dynamic>> get polaroidAssets =>
+      assets.where((asset) => asset['kind'] == 'photo').toList();
   Map<String, dynamic>? health;
   String? error;
   String _session = '';
@@ -130,6 +133,9 @@ class _StudioState extends State<Studio> {
   final nearby = NearbyController.instance;
   String accountLabel = '로그인';
   String search = '';
+  bool libraryPolaroids = false;
+  String libraryCategory = treasureCategories.first;
+  TreasureSort librarySort = TreasureSort.newest;
   Timer? poll;
   final repository = NotebookRepository();
   late final notebook = NotebookViewModel(repository);
@@ -559,6 +565,9 @@ class _StudioState extends State<Studio> {
         model: notebook,
         repository: repository,
         assets: stickerAssets,
+        polaroids: polaroidAssets,
+        onPolaroidCreated: (asset) =>
+            setState(() => assets = [asset, ...assets]),
         wide: wide,
         open: bookOpen,
         onOpen: openBook,
@@ -769,10 +778,49 @@ class _StudioState extends State<Studio> {
     }
   }
 
+  Future<void> addPolaroid() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      final file = picked?.files.single;
+      final bytes = file?.bytes;
+      if (file == null || bytes == null) return;
+      final asset = await repository.uploadPolaroid(bytes, file.name);
+      if (mounted) {
+        setState(() {
+          assets = [asset, ...assets];
+          libraryPolaroids = true;
+        });
+        notify('폴라로이드를 내 보물함에 넣었어요.');
+      }
+    } catch (error) {
+      notify(Api.errorMessage(error));
+    }
+  }
+
   Widget library(bool wide) {
-    final filtered = stickerAssets
+    final kind = libraryPolaroids ? polaroidAssets : stickerAssets;
+    final searched = kind
         .where((a) => a['name'].toString().contains(search))
         .toList();
+    final counts = <String, int>{};
+    for (final asset in searched) {
+      final category = treasureCategory(asset);
+      counts[category] = (counts[category] ?? 0) + 1;
+    }
+    final category = libraryPolaroids || !counts.containsKey(libraryCategory)
+        ? treasureCategories.first
+        : libraryCategory;
+    final filtered = sortTreasures(
+      searched.where(
+        (a) =>
+            category == treasureCategories.first ||
+            treasureCategory(a) == category,
+      ),
+      librarySort,
+    );
     return ListView(
       padding: EdgeInsets.fromLTRB(wide ? 24 : 12, 16, wide ? 24 : 12, 24),
       children: [
@@ -806,12 +854,73 @@ class _StudioState extends State<Studio> {
             ),
             const SizedBox(width: 12),
             FilledButton.icon(
-              onPressed: createSticker,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('스티커 만들기'),
+              onPressed: libraryPolaroids ? addPolaroid : createSticker,
+              icon: Icon(
+                libraryPolaroids ? Icons.add_a_photo_outlined : Icons.add,
+                size: 18,
+              ),
+              label: Text(libraryPolaroids ? '폴라로이드 추가' : '스티커 만들기'),
             ),
           ],
         ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(
+                  value: false,
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                  label: Text('스티커 ${stickerAssets.length}'),
+                ),
+                ButtonSegment(
+                  value: true,
+                  icon: const Icon(Icons.photo_outlined, size: 18),
+                  label: Text('폴라로이드 ${polaroidAssets.length}'),
+                ),
+              ],
+              selected: {libraryPolaroids},
+              onSelectionChanged: (value) =>
+                  setState(() => libraryPolaroids = value.first),
+            ),
+            DropdownButton<TreasureSort>(
+              value: librarySort,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final sort in TreasureSort.values)
+                  DropdownMenuItem(value: sort, child: Text(sort.label)),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => librarySort = value);
+              },
+            ),
+          ],
+        ),
+        if (!libraryPolaroids && counts.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final option in treasureCategories)
+                if (option == treasureCategories.first ||
+                    counts.containsKey(option))
+                  ChoiceChip(
+                    label: Text(
+                      option == treasureCategories.first
+                          ? '$option ${searched.length}'
+                          : '$option ${counts[option]}',
+                    ),
+                    selected: category == option,
+                    onSelected: (_) => setState(() => libraryCategory = option),
+                  ),
+            ],
+          ),
+        ],
         if (jobs.isNotEmpty) ...[
           const SizedBox(height: 20),
           ...jobs
@@ -863,9 +972,15 @@ class _StudioState extends State<Studio> {
         ),
         const SizedBox(height: 12),
         if (filtered.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(40),
-            child: Center(child: Text('아직 모은 에셋이 없어요. 사진으로 스티커를 만들어 보세요.')),
+          Padding(
+            padding: const EdgeInsets.all(40),
+            child: Center(
+              child: Text(
+                libraryPolaroids
+                    ? '아직 폴라로이드가 없어요. 사진을 올려 다이어리에 붙여 보세요.'
+                    : '아직 모은 에셋이 없어요. 사진으로 스티커를 만들어 보세요.',
+              ),
+            ),
           ),
         GridView.builder(
           shrinkWrap: true,

@@ -27,17 +27,26 @@ class NotebookScreen extends StatelessWidget {
     required this.onOpen,
     required this.onClose,
     required this.onAssets,
+    this.polaroids = const [],
+    this.onPolaroidCreated,
   });
 
   final NotebookViewModel model;
   final NotebookRepository repository;
   final List<Map<String, dynamic>> assets;
+
+  /// Photo assets in the treasure box, placed as polaroids.
+  final List<Map<String, dynamic>> polaroids;
+
+  /// Told about a photo saved to the treasure box from the diary.
+  final ValueChanged<Map<String, dynamic>>? onPolaroidCreated;
   final bool wide, open;
   final Future<bool> Function() onOpen;
   final VoidCallback onClose, onAssets;
 
+  /// Picks a photo, saves it to the treasure box as a polaroid and tapes it
+  /// onto the page (entering edit mode when reading).
   Future<void> _addPhoto(BuildContext context) async {
-    final draft = model.draft;
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.image,
@@ -45,23 +54,10 @@ class NotebookScreen extends StatelessWidget {
       );
       final file = picked?.files.single;
       final bytes = file?.bytes;
-      if (file == null ||
-          bytes == null ||
-          !context.mounted ||
-          model.draft != draft) {
-        return;
-      }
-      final ref = await repository.uploadPhoto(bytes, file.name);
-      if (!context.mounted || model.draft != draft) return;
-      if (!model.add({
-        'file': ref,
-        'caption': '',
-        'tape': 'kraft',
-      }, photo: true)) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('이 장에 사진을 더 붙일 수 없어요.')));
-      }
+      if (file == null || bytes == null || !context.mounted) return;
+      final asset = await repository.uploadPolaroid(bytes, file.name);
+      onPolaroidCreated?.call(asset);
+      if (context.mounted) _addTreasure(context, asset);
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(
@@ -112,23 +108,34 @@ class NotebookScreen extends StatelessWidget {
     );
   }
 
-  /// Sticks [asset] on the page, entering edit mode first when reading.
-  /// [at] is the drop point as a fraction of the board (0..1).
-  void _addSticker(
+  /// Sticks a sticker or tapes a polaroid on the page, entering edit mode
+  /// first when reading. [at] is the drop point as a fraction of the board.
+  void _addTreasure(
     BuildContext context,
     Map<String, dynamic> asset, {
     Offset? at,
   }) {
     if (!model.editing) model.edit();
     if (!model.editing) return;
-    if (!model.add(NotebookRepository.sticker(asset))) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('이 장에 스티커를 더 붙일 수 없어요.')));
+    final photo = asset['kind'] == 'photo';
+    if (!model.add(
+      photo
+          ? NotebookRepository.polaroid(asset)
+          : NotebookRepository.sticker(asset),
+      photo: photo,
+    )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            photo ? '이 장에 사진을 더 붙일 수 없어요.' : '이 장에 스티커를 더 붙일 수 없어요.',
+          ),
+        ),
+      );
       return;
     }
     if (at != null) {
-      final size = (model.selected?['size'] as num? ?? 23).toDouble();
+      final size = (model.selected?['size'] as num? ?? (photo ? 35 : 23))
+          .toDouble();
       model.patch({
         'x': (at.dx * 100 - size / 2).clamp(0, 100 - size),
         'y': (at.dy * 100 - size / 2).clamp(0, 100 - size),
@@ -178,11 +185,11 @@ class NotebookScreen extends StatelessWidget {
               onAcceptWithDetails: (details) {
                 final target = _dropTarget.currentContext?.findRenderObject();
                 if (target is! RenderBox || !target.hasSize) {
-                  _addSticker(context, details.data);
+                  _addTreasure(context, details.data);
                   return;
                 }
                 final local = target.globalToLocal(details.offset);
-                _addSticker(
+                _addTreasure(
                   context,
                   details.data,
                   at: Offset(
@@ -207,9 +214,11 @@ class NotebookScreen extends StatelessWidget {
             )
           : page;
       final drawer = NotebookAssetDrawer(
-        assets: assets,
+        stickers: assets,
+        polaroids: polaroids,
+        onNewPolaroid: model.busy ? null : () => _addPhoto(context),
         onAssets: onAssets,
-        onAdd: (asset) => _addSticker(context, asset),
+        onAdd: (asset) => _addTreasure(context, asset),
         header: editing ? _PhotoMemo(model: model) : null,
       );
       final selection = _SelectionTools(model: model);
@@ -245,9 +254,11 @@ class NotebookScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: NotebookAssetDrawer(
-                    assets: assets,
+                    stickers: assets,
+                    polaroids: polaroids,
+                    onNewPolaroid: model.busy ? null : () => _addPhoto(context),
                     onAssets: onAssets,
-                    onAdd: (asset) => _addSticker(context, asset),
+                    onAdd: (asset) => _addTreasure(context, asset),
                     horizontal: true,
                   ),
                 ),
@@ -436,6 +447,49 @@ class _PagePicker extends StatelessWidget {
   const _PagePicker({required this.model});
   final NotebookViewModel model;
 
+  /// Leaves the current edit (saving or discarding changes after asking)
+  /// and then runs [action]. Returns early if the user cancels.
+  Future<void> _leaveEditThen(
+    BuildContext context,
+    Future<void> Function() action,
+  ) async {
+    if (ModalRoute.of(context) is RawDialogRoute) Navigator.pop(context);
+    if (model.editing) {
+      if (model.dirty) {
+        final choice = await showStudioDialog<String>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('저장하지 않은 변경이 있어요'),
+            content: const Text('이 장을 게시하고 이동할까요, 변경을 버리고 이동할까요?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('취소'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, 'discard'),
+                child: const Text('버리고 이동'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, 'publish'),
+                child: const Text('게시하고 이동'),
+              ),
+            ],
+          ),
+        );
+        if (choice == null) return;
+        if (choice == 'publish') {
+          if (!await model.publish()) return;
+        } else {
+          model.cancel();
+        }
+      } else {
+        model.cancel();
+      }
+    }
+    await action();
+  }
+
   @override
   Widget build(BuildContext context) => StudioPanel(
     child: SingleChildScrollView(
@@ -444,27 +498,26 @@ class _PagePicker extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final key in model.pages)
-            TextButton(
-              onPressed: model.busy || model.editing
-                  ? null
-                  : () {
-                      if (ModalRoute.of(context) is RawDialogRoute) {
-                        Navigator.pop(context);
-                      }
-                      model.open(key);
-                    },
-              child: Text(NotebookDocument(key, null).pageLabel),
-            ),
-          FilledButton.tonal(
-            onPressed: model.busy || model.editing
+            key == model.visible?.key
+                ? FilledButton.tonal(
+                    onPressed: null,
+                    child: Text(NotebookDocument(key, null).pageLabel),
+                  )
+                : TextButton(
+                    onPressed: model.busy
+                        ? null
+                        : () => _leaveEditThen(context, () async {
+                            await model.open(key);
+                          }),
+                    child: Text(NotebookDocument(key, null).pageLabel),
+                  ),
+          const SizedBox(height: 4),
+          OutlinedButton.icon(
+            onPressed: model.busy
                 ? null
-                : () {
-                    if (ModalRoute.of(context) is RawDialogRoute) {
-                      Navigator.pop(context);
-                    }
-                    model.newPage();
-                  },
-            child: const Text('새 장'),
+                : () => _leaveEditThen(context, model.newPage),
+            icon: const Icon(Icons.note_add_outlined, size: 18),
+            label: const Text('새 장'),
           ),
         ],
       ),
@@ -612,6 +665,7 @@ Future<void> _paper(BuildContext context, NotebookViewModel model) =>
                     spacing: 6,
                     children: [
                       for (final option in const {
+                        'scrap': '다꾸',
                         'lined': '줄노트',
                         'blank': '무지',
                         'grid': '모눈',
@@ -619,7 +673,7 @@ Future<void> _paper(BuildContext context, NotebookViewModel model) =>
                       }.entries)
                         ChoiceChip(
                           label: Text(option.value),
-                          selected: (style['pattern'] ?? 'lined') == option.key,
+                          selected: (style['pattern'] ?? 'scrap') == option.key,
                           onSelected: (_) =>
                               model.setPaperStyle('pattern', option.key),
                         ),
