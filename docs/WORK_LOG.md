@@ -423,3 +423,9 @@ Pages에서 공개 HTTPS API를 지정하는 구성과 브라우저별 시연 �
 
 운영 적용 시: 공유 API를 최신 코드로 재시작하고, 방명록 열 추가를 위해 DB 프로비저닝(스키마 적용)을 백업 후 실행해야 합니다.
 
+### 서버 관리 메뉴와 CI 시연 테스트 갱신
+
+서버는 YOLO 깊이·SAM 추론 때문에 계속 Windows PC에서 운영합니다. 흩어져 있던 start·stop·tunnel·publish_connection과 DB 백업·스키마 적용을 저장소 루트 `GoodMorning-Server.cmd`(내부 `scripts/control.ps1`) 한 메뉴로 묶었습니다. 상태(Docker·DB·API·터널·Pages가 가리키는 주소)와 켜기·끄기·API 재시작·업데이트(받기→백업·복원 검증·스키마→재시작)·백업·로그·Pages 주소 재연결·로그인 자동 켜기를 제공합니다. 이 PC에는 서버가 없어 상태 확인(모두 꺼짐 표시와 Pages 주소 불일치 감지)과 구문 검사만 실행했고, 켜기·업데이트는 서버 PC에서 확인이 필요합니다.
+
+다이어리 화면 제목을 다이어리 이름으로 바꾸고, 넓은 화면의 방명록 패널과 `새 장` 정확 일치로 `scripts/test_pages_demo.py`를 갱신했습니다. 로컬에서 CI와 같은 `/GoodMorNing/` 시연 빌드로 5단계 모두 통과했습니다.
+

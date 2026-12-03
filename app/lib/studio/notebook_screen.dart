@@ -236,11 +236,7 @@ class NotebookScreen extends StatelessWidget {
       final selection = _SelectionTools(model: model);
       final pagePicker = _PagePicker(model: model);
       return StudioBookLayout(
-        title: editing
-            ? '다이어리 편집'
-            : open
-            ? '내 다이어리'
-            : '다이어리 표지',
+        title: editing ? '${model.coverTitle} · 편집' : model.coverTitle,
         subtitle: open && !editing
             ? '모서리를 끌거나 눌러 장을 넘겨요. 첫 장에서 왼쪽으로 넘기면 표지가 닫혀요.'
             : null,
