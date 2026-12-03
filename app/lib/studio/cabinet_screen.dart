@@ -58,8 +58,8 @@ class _CabinetScreenState extends State<CabinetScreen> {
         board: LayoutBuilder(
           builder: (context, size) => Center(
             child: SizedBox(
-              width: math.min(size.maxWidth * .91, 810) * scale,
-              height: size.maxHeight * .86,
+              width: math.min(size.maxWidth * .8, 680) * scale,
+              height: size.maxHeight * .78,
               child: TweenAnimationBuilder<double>(
                 duration: MediaQuery.disableAnimationsOf(context)
                     ? Duration.zero
