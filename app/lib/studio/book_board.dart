@@ -89,6 +89,8 @@ class BookBoard extends StatelessWidget {
     this.light = Offset.zero,
     this.strength = 0,
     this.cabinet = false,
+    this.showHint = true,
+    this.onItemTap,
   });
 
   final NotebookDocument document;
@@ -96,6 +98,12 @@ class BookBoard extends StatelessWidget {
   final Offset light;
   final double strength;
   final bool cabinet;
+
+  /// Shows the "decorate this page" hint on an empty page.
+  final bool showHint;
+
+  /// Called when a placed item is tapped outside edit mode.
+  final void Function(Map<String, dynamic> item, bool photo)? onItemTap;
 
   @override
   Widget build(BuildContext context) {
@@ -157,7 +165,11 @@ class BookBoard extends StatelessWidget {
               child: _ObjectControls(
                 model: picked ? model : null,
                 child: GestureDetector(
-                  onTap: editing ? () => model!.select(i, photo: photo) : null,
+                  onTap: editing
+                      ? () => model!.select(i, photo: photo)
+                      : onItemTap == null
+                      ? null
+                      : () => onItemTap!(item, photo),
                   onPanStart: editing
                       ? (_) => model!.select(i, photo: photo)
                       : null,
@@ -311,6 +323,7 @@ class BookBoard extends StatelessWidget {
               if (photos.isEmpty &&
                   items.isEmpty &&
                   legacyPhoto == null &&
+                  showHint &&
                   !cabinet)
                 const Center(child: Text('스티커와 사진을 모아 이 장을 꾸며 보세요.')),
             ],

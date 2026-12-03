@@ -6,7 +6,7 @@ const studioBackground = Color(0xfff6f7fa);
 const studioLine = Color(0xffe6e9ee);
 const studioSelection = Color(0xfffff0e6);
 
-const _tabs = ['홈', '에셋함', '다이어리', '훔쳐보기'];
+const _tabs = ['홈', '내 보물함', '다이어리', '훔쳐보기'];
 const _icons = ['house', 'teddy_bear', 'memo', 'bookmark'];
 
 Widget studioEmoji(String name, {double size = 23}) => Image.asset(

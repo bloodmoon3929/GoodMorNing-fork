@@ -286,7 +286,7 @@ class _StudioState extends State<Studio> {
           assets = library;
         });
       }
-      if (completed) notify('새 볼록 스티커가 에셋함에 도착했어요!');
+      if (completed) notify('새 볼록 스티커가 내 보물함에 도착했어요!');
     } catch (e) {
       if (mounted) {
         setState(() => error = '서버 연결을 확인해 주세요. 만들던 작업은 서버에 남아 있어요.');
@@ -544,7 +544,7 @@ class _StudioState extends State<Studio> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(error ?? '에셋함을 열려면 서버에 연결해 주세요.'),
+                      Text(error ?? '내 보물함을 열려면 서버에 연결해 주세요.'),
                       const SizedBox(height: 12),
                       FilledButton(
                         onPressed: reconnect,
@@ -781,7 +781,7 @@ class _StudioState extends State<Studio> {
           child: Row(
             children: [
               const Text(
-                '에셋함',
+                '내 보물함',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const Spacer(),
