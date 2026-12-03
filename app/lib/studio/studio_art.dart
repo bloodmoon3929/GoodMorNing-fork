@@ -555,41 +555,58 @@ class _DoorSwing extends StatelessWidget {
   static const _thickness = 22.0;
 
   @override
-  Widget build(BuildContext context) => Transform(
-    alignment: Alignment.centerLeft,
-    transform: Matrix4.identity()
-      ..setEntry(3, 2, .0012)
-      ..rotateY(math.pi * .42 * swing),
-    child: Stack(
-      clipBehavior: Clip.none,
-      fit: StackFit.expand,
-      children: [
-        if (swing > 0)
-          Positioned(
-            top: 0,
-            bottom: 0,
-            right: -_thickness,
-            width: _thickness,
-            child: Transform(
-              alignment: Alignment.centerLeft,
-              transform: Matrix4.rotationY(-math.pi / 2),
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Color(0xff8a979e),
-                      Color(0xff4c5a62),
-                      Color(0xff2c383f),
-                    ],
+  Widget build(BuildContext context) {
+    // Swing a little past 90° so the open door folds flat against the hinge
+    // and the whole interior shows; a gentle perspective keeps it from
+    // ballooning toward the viewer.
+    final angle = math.pi * .53 * swing;
+    final back = angle > math.pi / 2;
+    return Transform(
+      alignment: Alignment.centerLeft,
+      transform: Matrix4.identity()
+        ..setEntry(3, 2, .0005)
+        ..rotateY(angle),
+      child: Stack(
+        clipBehavior: Clip.none,
+        fit: StackFit.expand,
+        children: [
+          if (swing > 0)
+            Positioned(
+              top: 0,
+              bottom: 0,
+              right: -_thickness,
+              width: _thickness,
+              child: Transform(
+                alignment: Alignment.centerLeft,
+                transform: Matrix4.rotationY(-math.pi / 2),
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Color(0xff8a979e),
+                        Color(0xff4c5a62),
+                        Color(0xff2c383f),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        child,
-      ],
-    ),
-  );
+          if (back)
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.all(Radius.circular(12)),
+                gradient: LinearGradient(
+                  colors: [Color(0xff4c5a62), Color(0xff6f7d85)],
+                ),
+              ),
+            )
+          else
+            child,
+        ],
+      ),
+    );
+  }
 }
 
 /// Safe door face: a bevelled steel slab tinted with [color]. Stickers
