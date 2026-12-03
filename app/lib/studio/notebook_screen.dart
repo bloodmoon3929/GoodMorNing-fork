@@ -447,6 +447,49 @@ class _PagePicker extends StatelessWidget {
   const _PagePicker({required this.model});
   final NotebookViewModel model;
 
+  /// Leaves the current edit (saving or discarding changes after asking)
+  /// and then runs [action]. Returns early if the user cancels.
+  Future<void> _leaveEditThen(
+    BuildContext context,
+    Future<void> Function() action,
+  ) async {
+    if (ModalRoute.of(context) is RawDialogRoute) Navigator.pop(context);
+    if (model.editing) {
+      if (model.dirty) {
+        final choice = await showStudioDialog<String>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('저장하지 않은 변경이 있어요'),
+            content: const Text('이 장을 게시하고 이동할까요, 변경을 버리고 이동할까요?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('취소'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, 'discard'),
+                child: const Text('버리고 이동'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, 'publish'),
+                child: const Text('게시하고 이동'),
+              ),
+            ],
+          ),
+        );
+        if (choice == null) return;
+        if (choice == 'publish') {
+          if (!await model.publish()) return;
+        } else {
+          model.cancel();
+        }
+      } else {
+        model.cancel();
+      }
+    }
+    await action();
+  }
+
   @override
   Widget build(BuildContext context) => StudioPanel(
     child: SingleChildScrollView(
@@ -455,27 +498,26 @@ class _PagePicker extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final key in model.pages)
-            TextButton(
-              onPressed: model.busy || model.editing
-                  ? null
-                  : () {
-                      if (ModalRoute.of(context) is RawDialogRoute) {
-                        Navigator.pop(context);
-                      }
-                      model.open(key);
-                    },
-              child: Text(NotebookDocument(key, null).pageLabel),
-            ),
-          FilledButton.tonal(
-            onPressed: model.busy || model.editing
+            key == model.visible?.key
+                ? FilledButton.tonal(
+                    onPressed: null,
+                    child: Text(NotebookDocument(key, null).pageLabel),
+                  )
+                : TextButton(
+                    onPressed: model.busy
+                        ? null
+                        : () => _leaveEditThen(context, () async {
+                            await model.open(key);
+                          }),
+                    child: Text(NotebookDocument(key, null).pageLabel),
+                  ),
+          const SizedBox(height: 4),
+          OutlinedButton.icon(
+            onPressed: model.busy
                 ? null
-                : () {
-                    if (ModalRoute.of(context) is RawDialogRoute) {
-                      Navigator.pop(context);
-                    }
-                    model.newPage();
-                  },
-            child: const Text('새 장'),
+                : () => _leaveEditThen(context, model.newPage),
+            icon: const Icon(Icons.note_add_outlined, size: 18),
+            label: const Text('새 장'),
           ),
         ],
       ),

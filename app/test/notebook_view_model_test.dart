@@ -59,4 +59,20 @@ void main() {
       expect(await model.turn(1), isFalse);
     },
   );
+
+  test('only a changed draft counts as unsaved', () async {
+    final model = NotebookViewModel(_Store());
+    addTearDown(model.dispose);
+    await model.open(firstNotebookPage);
+    model.edit();
+    expect(model.dirty, isFalse);
+    model.add({'name': '스티커'});
+    expect(model.dirty, isTrue);
+    model.cancel();
+    expect(model.dirty, isFalse);
+    await model.newPage();
+    expect(model.dirty, isFalse);
+    model.add({'name': '새 장 스티커'});
+    expect(model.dirty, isTrue);
+  });
 }
