@@ -564,3 +564,11 @@ Rust API는 아직 운영에 연결하지 않았습니다(포트 8790·별도 DB
 - PowerShell 스크립트 14개 구문 검사, `GoodMorning-Server.cmd status`(이 PC: 모두 꺼짐 표시, 오류 없음)
 
 **확인하지 않은 것:** 실제 운영 DB로 `switch-to-rust.ps1` 실행(이 PC에 Docker·운영 DB 없음), Linux용 Rust 이미지 빌드(Docker 없음), 실제 소셜 로그인, 실제 SAM 2.1·YOLO 워커, 실제 검색 컨테이너, Flutter 앱을 Rust API에 연결한 화면. 레이더 위치를 DB(`presence`)에 두는 변화는 `docs/PRIVACY.md`를 고친 뒤 운영에 적용해야 하는데, 이번 전환 스크립트를 실행하면 그 상태로 운영됩니다.
+
+## 2026-12-03 개인정보 처리방침 v4 (Rust 서버 기준)
+
+**문제:** 5단계 전환 후 레이더 위치가 서버 메모리가 아니라 DB(`presence`, UNLOGGED)에 저장되고, 지도·관리자 DB 조회 화면·DB 행 단위 권한(RLS)은 없어졌으며, 방명록은 다이어리별로 공개 다이어리를 보는 회원에게 보입니다. `docs/PRIVACY.md`가 이전 Python 서버 기준이었고, `pg_dump`가 UNLOGGED 표의 좌표까지 백업에 넣고 있었습니다.
+
+**변경:** `PRIVACY.md`의 위치 저장(약 100m 반올림, WAL·백업 제외, 1분 정리), 레이더 다이어리 공개, 다이어리별 방명록, 지도·관리자 조회 제거, DB 역할 권한 분리를 고쳤습니다. 약관·개인정보 버전을 `2026-12-03-v4`로 올렸습니다(`PolicyVersion`, 테스트, `api-contract.md`, `TERMS.md` 머리말). 기존 회원은 다음 접속 때 프로필 화면에서 다시 동의합니다. `v2_database.py backup`에 `--no-unlogged-table-data`를 넣었습니다. `UPDATE.md`에 Rust 빌드용 C++ 빌드 도구 설치를 넣었습니다.
+
+**검증:** Rust 단위 68개·통합 34개, `check_rust_style.py`, `check_secrets.py`. 실제 백업 파일에서 `presence` 데이터가 빠지는지는 서버 PC에서 확인해야 합니다(이 PC에 Docker 없음).

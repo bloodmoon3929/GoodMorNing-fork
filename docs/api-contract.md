@@ -8,7 +8,7 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 - **토큰:** `Authorization: Bearer <token>`. 쿠키는 쓰지 않습니다.
   - 방문자: `guest.<발급 초 10자리>.<32hex>.<HMAC-SHA256 hex>`. 서명 문자열은 `guest:<발급>:<id>`, 키는 `data/access.key`(앞뒤 공백 제거)입니다. 발급 시각 기준 −60초 이상 30일 미만만 유효합니다. 소유자 문자열은 `guest-<id>`입니다. 회원으로 승격되었거나 탈퇴한 방문자는 거부합니다.
   - 회원: `member.<url-safe 43자>`. DB에는 SHA-256만 저장합니다. 만료는 7일이고, 24시간 동안 쓰지 않아도 끝납니다(`last_seen`은 5분마다 갱신).
-- **프로필 미완료 회원:** `/api/*`와 `/files/*`에서 **428** `먼저 프로필 설정과 약관 확인을 마쳐 주세요.`를 돌려줍니다. 프로필 완료 조건은 `profile_ready`이면서 약관과 개인정보 버전이 모두 `2026-11-27-v3`인 것입니다.
+- **프로필 미완료 회원:** `/api/*`와 `/files/*`에서 **428** `먼저 프로필 설정과 약관 확인을 마쳐 주세요.`를 돌려줍니다. 프로필 완료 조건은 `profile_ready`이면서 약관과 개인정보 버전이 모두 `2026-12-03-v4`인 것입니다.
 - **토큰 없음 또는 잘못된 토큰:** 401 `접속 링크로 먼저 로그인해 주세요.`
 - **Origin 검사(CSRF):** GET/HEAD/OPTIONS가 아닌 요청에 `Origin`이 있으면, 허용 목록(`GOODMORNING_FRONTEND_ORIGINS`, 기본 `https://niraaah.github.io`)에 있거나 같은 호스트여야 합니다. 아니면 403 `다른 사이트에서 보낸 요청은 허용되지 않습니다.`
 - **CORS:** 허용 목록만 받습니다. 자격 증명은 보내지 않고, 메서드는 GET·POST·PUT·OPTIONS, 헤더는 Authorization·Content-Type, max-age는 600초입니다.

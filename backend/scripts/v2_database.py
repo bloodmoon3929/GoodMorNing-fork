@@ -92,7 +92,7 @@ def backup(database):
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     path = folder / f'{database}-{stamp}.dump'
     with path.open('wb') as output:
-        result = subprocess.run([docker(), 'exec', CONTAINER, 'pg_dump', '-U', ADMIN, '-d', database, '-Fc'],
+        result = subprocess.run([docker(), 'exec', CONTAINER, 'pg_dump', '-U', ADMIN, '-d', database, '-Fc', '--no-unlogged-table-data'],
                                 stdout=output, stderr=subprocess.PIPE)
     if result.returncode or path.stat().st_size == 0:
         raise RuntimeError('Database backup failed.')

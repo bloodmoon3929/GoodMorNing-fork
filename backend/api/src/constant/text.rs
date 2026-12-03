@@ -204,7 +204,7 @@ pub enum PolicyVersion {
 impl PolicyVersion {
     pub const fn getText(self) -> &'static str {
         match self {
-            PolicyVersion::Current => "2026-11-27-v3",
+            PolicyVersion::Current => "2026-12-03-v4",
         }
     }
 }

@@ -27,7 +27,7 @@ use goodmorning_api::service::studio_maintenance::seedSampleStickers;
 use goodmorning_api::state::AppState;
 
 const APP_ORIGIN: &str = "https://niraaah.github.io";
-const POLICY: &str = "2026-11-27-v3";
+const POLICY: &str = "2026-12-03-v4";
 const COLLECTORS_ONLY: &str = "수집가 교류는 프로필 설정을 마친 후 이용할 수 있어요.";
 const RADAR_ONLY: &str = "근처 알림은 소셜 로그인 후 켤 수 있어요.";
 const UNAVAILABLE: &str = "현재 볼 수 있는 공개 다이어리가 없어요.";

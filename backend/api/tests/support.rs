@@ -30,7 +30,7 @@ use goodmorning_api::service::studio_maintenance::seedSampleStickers;
 use goodmorning_api::state::AppState;
 
 pub const APP_ORIGIN: &str = "https://niraaah.github.io";
-pub const POLICY: &str = "2026-11-27-v3";
+pub const POLICY: &str = "2026-12-03-v4";
 pub const SEARCH_KEY: &str = "test-search-service-key";
 const BOUNDARY: &str = "goodmorning-stage4-boundary";
 

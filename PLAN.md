@@ -92,7 +92,7 @@
   - [ ] 실제 구글·카카오·네이버 로그인 확인 (서버 PC의 운영 키로)
   - [ ] 실제 SAM 2.1·YOLO 모델로 AI 워커 스티커 생성 확인
   - [ ] Flutter 앱을 Rust API에 연결해 전체 화면 확인
-  - [ ] 레이더 접속 상태를 DB에 두기 전에 `docs/PRIVACY.md` 개인정보 안내 갱신
+  - [x] 레이더 접속 상태를 DB에 두기 전에 `docs/PRIVACY.md` 개인정보 안내 갱신 (v4, 기존 회원 재동의)
   - [x] 필요 없는 Python API 파일과 `backend/db/legacy` 삭제 (AI 워커·상품 검색은 Python 유지)
 
 ## 운영

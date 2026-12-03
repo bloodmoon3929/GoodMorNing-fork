@@ -3,6 +3,7 @@
 ## 처음 한 번 (Python API → Rust API)
 
 ```powershell
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install Rustlang.Rustup
 & "$env:USERPROFILE\.cargo\bin\rustup.exe" default stable
 cd <GoodMorNing 저장소 폴더>
