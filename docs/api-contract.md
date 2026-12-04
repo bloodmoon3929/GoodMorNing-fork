@@ -170,4 +170,4 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 ## 자유 사용 측정 (`/api/study/sessions`)
 
 - `PUT` (로그인한 방문자·회원): 측정을 종료한 세션 하나를 저장합니다. 동의(`server_consent`)·형식을 확인하고 같은 세션의 같은 내용 재전송은 한 건으로 둡니다. 내용이 다르면 409입니다.
-- `GET` (로그인 불필요): 저장된 세션을 받은 순서대로 돌려줍니다. `?limit=`(1~50, 기본 50), `?after=`(이전 응답의 `next`). 응답은 `{"sessions": [{"session_id", "received_at", "session"}], "next": 커서 또는 null}`이고 잘못된 커서는 422입니다. 분석은 `backend/scripts/study_analysis.py`로 합니다.
+- `GET` (로그인 불필요): 저장된 세션을 받은 순서대로 돌려줍니다. `?limit=`(1~50, 기본 50), `?after=`(이전 응답의 `next`). 응답은 `{"sessions": [{"session_id", "received_at", "session"}], "next": 커서 또는 null}`이고 잘못된 커서는 422입니다. 분석은 루트의 `analysis/analyze.py`로 합니다 (`analysis/README.md`).
