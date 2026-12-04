@@ -130,8 +130,16 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         if (!mounted || token != generation) return;
         final response = await Api.get('/api/goods/searches/$searchId');
         if (!mounted || token != generation) return;
-        if (response['state'] == 'failed') throw Exception(response['message']);
+        if (response['state'] == 'failed') {
+          StudySession.instance.result(
+            'goods_search',
+            false,
+            reason: 'search_failed',
+          );
+          throw Exception(response['message']);
+        }
         if (response['state'] == 'completed') {
+          StudySession.instance.result('goods_search', true);
           setState(() {
             items = List<Map<String, dynamic>>.from(response['items'] ?? []);
             sources = List<Map<String, dynamic>>.from(

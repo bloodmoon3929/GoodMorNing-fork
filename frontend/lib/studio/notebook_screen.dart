@@ -256,6 +256,12 @@ class _NotebookScreenState extends State<NotebookScreen> {
     builder: (context, _) {
       final doc = model.visible ?? NotebookDocument(firstNotebookPage, null);
       final editing = model.editing;
+      final pageIndex = model.pages.indexOf(model.document?.key ?? '');
+      StudySession.instance.showPage(
+        widget.open && pageIndex >= 0 ? pageIndex + 1 : null,
+        pageCount: model.pages.length,
+        editing: editing,
+      );
       final drawerOpen = editing || (widget.open && model.document != null);
       final atLastPage =
           model.document != null &&

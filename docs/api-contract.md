@@ -166,3 +166,15 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 - [변경] 탈퇴 409는 그 회원의 대기·진행 중 스티커 작업과 진행 중 검색만 봅니다(Python은 서버 전체 작업을 봤음).
 - [변경] `GET /auth/avatar`의 404 본문은 `{"detail": "프로필 사진이 없어요."}`입니다. 검색 id·`confirmation_search_id`는 32자 hex(UUID)입니다.
 - [변경] `/api/assets`의 `metadata.goods`는 요청한 사람이 연결한 굿즈입니다(스티커를 공유한 다른 소유자의 연결은 보이지 않음).
+
+## 자유 사용 측정 (`/api/study/sessions`)
+
+- `PUT` (로그인한 방문자·회원): 측정을 종료한 세션 하나를 저장합니다. 동의(`server_consent`)·형식을 확인하고 같은 세션의 같은 내용 재전송은 한 건으로 둡니다. 내용이 다르면 409입니다.
+- 기록 형식(`schema_version` 1): 이벤트마다 `seq`, `ts`, `t_session_ms`, `screen`, `event`, 선택 `page`(다이어리 장 번호), `target`, `data`. 이벤트 종류는 `session_start`, `session_resumed`, `session_end`, `screen_view`, `action`, `pointer`, `scroll`, `page_view`, `api`, `result`, `error`입니다.
+  - `pointer.data.element`: 누른 곳의 `role`(`button`, `text_field`, `link`, `slider`, `toggle`, `image`, `tappable`)과 선택 `label`(앱 고정 문구, 80자 이하).
+  - `page_view.data`: `page`, `pages`, `editing`.
+  - `api.data`: `method`, `route`(소문자 경로, 식별자는 `:id`, 120자 이하), `status`(0은 네트워크 실패), `duration_ms`, `result`(`success`/`failure`), 선택 `reason`.
+  - `result`: `target`이 작업(`sticker_upload`, `sticker_job`, `goods_search`), `data.result`와 선택 `reason`.
+  - `error.data.error_type`: 오류 종류 이름만.
+  - 형식에 맞지 않는 값은 422입니다.
+- `GET` (로그인 불필요): 저장된 세션을 받은 순서대로 돌려줍니다. `?limit=`(1~50, 기본 50), `?after=`(이전 응답의 `next`). 응답은 `{"sessions": [{"session_id", "received_at", "session"}], "next": 커서 또는 null}`이고 잘못된 커서는 422입니다. 분석은 루트의 `analysis/analyze.py`로 합니다 (`analysis/README.md`).

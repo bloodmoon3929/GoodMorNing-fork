@@ -1,0 +1,9 @@
+﻿session_id,seq,t_session_ms,screen,page,gesture,kind,x_pct,y_pct,end_x_pct,end_y_pct,element,dead,rage,viewport_width,viewport_height
+1796394150202-730171097,10,4186,diary,,tap,mouse,57,81,,,(이름 없음) [button],False,False,1280,860
+1796394150202-730171097,17,6785,diary,1,tap,mouse,21,25,,,새 장 [button],False,False,1280,860
+1796394150202-730171097,21,13718,diary,2,tap,mouse,45,45,,,(빈 곳),True,False,1280,860
+1796394150202-730171097,22,20652,diary,2,tap,mouse,30,54,,,"왼쪽 모서리, 이전 장 [button]",False,False,1280,860
+1796394150202-730171097,25,21584,diary,1,tap,mouse,7,18,,,내 보물함 [button],False,False,1280,860
+1796394455072-376402363,10,3824,diary,,tap,mouse,50,69,,,(이름 없음) [button],False,False,390,844
+1796394455072-376402363,17,18397,diary,1,tap,touch,45,45,,,(빈 곳),True,False,390,844
+1796394455072-376402363,18,31349,diary,1,tap,mouse,10,96,,,내 보물함 [button],False,False,390,844

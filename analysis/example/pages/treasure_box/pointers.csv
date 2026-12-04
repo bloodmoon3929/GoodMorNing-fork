@@ -1,0 +1,5 @@
+﻿session_id,seq,t_session_ms,screen,page,gesture,kind,x_pct,y_pct,end_x_pct,end_y_pct,element,dead,rage,viewport_width,viewport_height
+1796394150202-730171097,27,22518,treasure_box,,tap,mouse,93,17,,,스티커 만들기 [button],False,False,1280,860
+1796394150202-730171097,38,55968,treasure_box,,tap,mouse,92,3,,,측정 종료 [button],True,False,1280,860
+1796394455072-376402363,20,32283,treasure_box,,tap,mouse,79,17,,,스티커 만들기 [button],False,False,390,844
+1796394455072-376402363,31,59820,treasure_box,,tap,mouse,50,96,,,홈 [button],False,False,390,844

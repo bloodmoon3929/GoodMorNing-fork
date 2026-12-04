@@ -33,6 +33,7 @@ const ink = studioInk,
     line = studioLine;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _recordErrorsInStudy();
   try {
     await Api.initialize();
   } catch (_) {
@@ -62,6 +63,21 @@ Future<void> main() async {
     return;
   }
   runApp(const GoodMorning());
+}
+
+/// Uncaught errors are counted in the study log by kind only.
+void _recordErrorsInStudy() {
+  final flutterErrors = FlutterError.onError;
+  FlutterError.onError = (details) {
+    StudySession.instance.error(details.exception, library: details.library);
+    flutterErrors?.call(details);
+  };
+  final dispatcher = WidgetsBinding.instance.platformDispatcher;
+  final platformErrors = dispatcher.onError;
+  dispatcher.onError = (error, stack) {
+    StudySession.instance.error(error);
+    return platformErrors?.call(error, stack) ?? false;
+  };
 }
 
 class GoodMorning extends StatelessWidget {
@@ -303,6 +319,21 @@ class _StudioState extends State<Studio> {
     polling = true;
     try {
       final fresh = List<Map<String, dynamic>>.from(await Api.get('/api/jobs'));
+      for (final job in fresh) {
+        final finished = ['completed', 'failed'].contains(job['state']);
+        final wasRunning = jobs.any(
+          (old) =>
+              old['id'] == job['id'] &&
+              ['queued', 'running'].contains(old['state']),
+        );
+        if (finished && wasRunning) {
+          StudySession.instance.result(
+            'sticker_job',
+            job['state'] == 'completed',
+            reason: job['state'] == 'failed' ? 'job_failed' : null,
+          );
+        }
+      }
       final completed = fresh.any(
         (j) =>
             j['state'] == 'completed' &&
@@ -562,8 +593,14 @@ class _StudioState extends State<Studio> {
           'message': Api.demo ? '사진을 저장하고 있어요…' : '누끼를 준비하고 있어요',
         });
       });
+      StudySession.instance.result('sticker_upload', true);
       pollJobs();
     } catch (e) {
+      StudySession.instance.result(
+        'sticker_upload',
+        false,
+        reason: 'upload_failed',
+      );
       if (!mounted) return;
       setState(() {
         jobs.removeWhere((j) => j['id'] == uploadId);

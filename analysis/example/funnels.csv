@@ -1,0 +1,13 @@
+﻿funnel,order,step,sessions,from_previous,from_start
+다이어리 꾸미기,1,화면 다이어리 (diary),2,50%,50%
+다이어리 꾸미기,2,기능 다이어리 열기 (diary_open),2,100%,50%
+다이어리 꾸미기,3,기능 다이어리 꾸미기 시작 (diary_edit),0,0%,0%
+다이어리 꾸미기,4,기능 다이어리에 스티커 붙이기 (diary_attach_sticker),0,-,0%
+다이어리 꾸미기,5,기능 다이어리 게시 (diary_save),0,-,0%
+스티커 만들기,1,화면 스티커 만들기 (sticker_create),2,50%,50%
+스티커 만들기,2,사진 올리기 (sticker_upload) 성공,0,0%,0%
+스티커 만들기,3,스티커 만들기(AI) (sticker_job) 성공,0,-,0%
+레이더 교류,1,화면 레이더 (radar),0,0%,0%
+레이더 교류,2,기능 레이더 켜기 (radar_start),0,-,0%
+레이더 교류,3,화면 공개 다이어리 (public_diary),0,-,0%
+레이더 교류,4,기능 방명록 남기기 (guestbook_save),0,-,0%

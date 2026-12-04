@@ -1,0 +1,6 @@
+﻿milestone,step,sessions,reach,median_s,min_s,max_s
+첫 다이어리 열기,기능 다이어리 열기 (diary_open),2,50%,4.1,3.9,4.3
+첫 꾸미기 시작,기능 다이어리 꾸미기 시작 (diary_edit),0,0%,0,,
+첫 다이어리 게시,기능 다이어리 게시 (diary_save),0,0%,0,,
+첫 스티커 완성,스티커 만들기(AI) (sticker_job) 성공,0,0%,0,,
+첫 레이더 켜기,기능 레이더 켜기 (radar_start),0,0%,0,,
