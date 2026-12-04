@@ -66,7 +66,19 @@ with tempfile.TemporaryDirectory() as temp:
         entry = page.get_by_role('textbox', name='방문 인사')
         entry.click()
         expect(entry).to_be_focused()
-        page.keyboard.insert_text('시연 방명록 인사')
+        note = '시연 방명록 인사'
+        # Flutter may focus the browser field before its text input is ready.
+        # Confirm the app received the text before clicking save.
+        remaining = page.get_by_text(f'{300 - len(note)} characters remaining', exact=True)
+        for attempt in range(3):
+            entry.press('Control+A')
+            entry.press_sequentially(note, delay=35)
+            try:
+                expect(remaining).to_be_visible(timeout=1800)
+                break
+            except AssertionError:
+                if attempt == 2:
+                    raise
         page.get_by_role('button', name='인사 남기기').click()
         expect(page.get_by_role('button', name='인사 수정')).to_be_visible()
         expect(page.get_by_role('button', name='친구 요청', exact=True)).to_have_count(0)
