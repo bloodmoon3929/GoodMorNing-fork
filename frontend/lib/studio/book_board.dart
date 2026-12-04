@@ -104,6 +104,22 @@ class _NotebookImageState extends State<NotebookImage> {
   }
 }
 
+/// Size shared by the page renderer and pointer-centred asset placement.
+Size notebookPlacementSize({
+  required Size page,
+  required double fraction,
+  required double rotationReach,
+  required bool photo,
+}) {
+  final width = math
+      .min(
+        math.min(page.width * fraction, page.height * (photo ? .58 : .62)),
+        (page.shortestSide - 12) / rotationReach,
+      )
+      .clamp(1.0, double.infinity);
+  return Size(width, width * (photo ? 1.3 : 1));
+}
+
 class BookBoard extends StatelessWidget {
   const BookBoard({
     super.key,
@@ -161,19 +177,16 @@ class BookBoard extends StatelessWidget {
             final angle =
                 (item['rotation'] as num? ?? 0).toDouble() * math.pi / 180;
             final reach = math.cos(angle).abs() + math.sin(angle).abs();
-            final width = math
-                .min(
-                  math.min(w * size, h * (photo ? .58 : .62)),
-                  (math.min(w, h) - 12) / reach,
-                )
-                .clamp(1.0, double.infinity);
+            final dimensions = notebookPlacementSize(
+              page: Size(w, h),
+              fraction: size,
+              rotationReach: reach,
+              photo: photo,
+            );
+            final width = dimensions.width;
             final margin = (reach - 1) * width / 2 + 5;
             final right = math.max(margin, w - width - margin);
-            // Polaroids are taller than wide (thick bottom border).
-            final bottom = math.max(
-              margin,
-              h - width * (photo ? 1.3 : 1) - margin,
-            );
+            final bottom = math.max(margin, h - dimensions.height - margin);
             final picked =
                 editing &&
                 model?.selection == i &&

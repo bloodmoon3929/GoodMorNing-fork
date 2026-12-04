@@ -16,6 +16,8 @@ class NotebookAssetDrawer extends StatefulWidget {
     required this.onAssets,
     this.onNewPolaroid,
     this.horizontal = false,
+    this.dragOnHold = false,
+    this.onDragActiveChanged,
     this.stickersOnly = false,
     this.header,
   });
@@ -30,7 +32,8 @@ class NotebookAssetDrawer extends StatefulWidget {
   final VoidCallback? onNewPolaroid;
 
   /// A single scrolling row for narrow screens instead of a grid.
-  final bool horizontal, stickersOnly;
+  final bool horizontal, stickersOnly, dragOnHold;
+  final ValueChanged<bool>? onDragActiveChanged;
 
   /// Optional controls for the selected item, shown above the treasures.
   final Widget? header;
@@ -115,6 +118,8 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
         : _AssetTile(
             asset: items[add == null ? i : i - 1],
             polaroid: polaroids,
+            dragOnHold: widget.dragOnHold,
+            onDragActiveChanged: widget.onDragActiveChanged,
             onAdd: widget.onAdd,
           );
     if (widget.horizontal) {
@@ -228,10 +233,13 @@ class _AssetTile extends StatelessWidget {
   const _AssetTile({
     required this.asset,
     required this.polaroid,
+    required this.dragOnHold,
+    required this.onDragActiveChanged,
     required this.onAdd,
   });
   final Map<String, dynamic> asset;
-  final bool polaroid;
+  final bool polaroid, dragOnHold;
+  final ValueChanged<bool>? onDragActiveChanged;
   final ValueChanged<Map<String, dynamic>> onAdd;
 
   @override
@@ -247,25 +255,42 @@ class _AssetTile extends StatelessWidget {
           )
         : image;
     final name = asset['name'] as String? ?? '';
+    final feedback = Transform.translate(
+      offset: const Offset(-36, -36),
+      child: SizedBox.square(
+        dimension: 72,
+        child: Opacity(opacity: .85, child: thumbnail),
+      ),
+    );
+    final placeholder = Opacity(opacity: .35, child: _face(thumbnail, name));
+    final tile = Tooltip(
+      message: polaroid ? '폴라로이드 붙이기' : '$name 붙이기',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => onAdd(asset),
+        child: _face(thumbnail, name),
+      ),
+    );
+    if (dragOnHold) {
+      return LongPressDraggable<Map<String, dynamic>>(
+        data: asset,
+        delay: const Duration(milliseconds: 360),
+        maxSimultaneousDrags: 1,
+        onDragStarted: () => onDragActiveChanged?.call(true),
+        onDragEnd: (_) => onDragActiveChanged?.call(false),
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        feedback: feedback,
+        childWhenDragging: placeholder,
+        child: tile,
+      );
+    }
     return Draggable<Map<String, dynamic>>(
       data: asset,
+      maxSimultaneousDrags: 1,
       dragAnchorStrategy: pointerDragAnchorStrategy,
-      feedback: Transform.translate(
-        offset: const Offset(-36, -36),
-        child: SizedBox.square(
-          dimension: 72,
-          child: Opacity(opacity: .85, child: thumbnail),
-        ),
-      ),
-      childWhenDragging: Opacity(opacity: .35, child: _face(thumbnail, name)),
-      child: Tooltip(
-        message: polaroid ? '폴라로이드 붙이기' : '$name 붙이기',
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => onAdd(asset),
-          child: _face(thumbnail, name),
-        ),
-      ),
+      feedback: feedback,
+      childWhenDragging: placeholder,
+      child: tile,
     );
   }
 
