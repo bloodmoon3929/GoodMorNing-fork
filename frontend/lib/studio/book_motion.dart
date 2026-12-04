@@ -4,7 +4,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart';
 import 'package:web/web.dart' as web;
 
 import 'book_board.dart';
@@ -57,6 +57,7 @@ class BookMotion extends StatefulWidget {
     this.editor,
     this.overlay,
     this.openingPermission,
+    this.decorateCurrentPage,
   });
 
   /// The current page, shown on the right of a spread.
@@ -88,6 +89,9 @@ class BookMotion extends StatefulWidget {
 
   /// Laid over the current page (edit tab, edit tools).
   final Widget? overlay;
+
+  /// Wraps the stationary current page without changing its dimensions.
+  final Widget Function(Widget page)? decorateCurrentPage;
 
   @override
   State<BookMotion> createState() => _BookMotionState();
@@ -511,30 +515,37 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
       case _Motion.none:
         base = closed ? _closedCover() : current;
     }
-    return GestureDetector(
+    return RawGestureDetector(
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
-      dragStartBehavior: DragStartBehavior.down,
-      onHorizontalDragStart: closed || _editing ? null : (_) => _drag = 0,
-      onHorizontalDragUpdate: closed || _editing
-          ? null
-          : (event) {
-              if (_working) return;
-              if (_motion == _Motion.none) {
-                final direction = event.delta.dx < 0 ? 1 : -1;
-                if (!_can(direction)) return;
-                _beginDrag(direction);
-              }
-              _moveDrag(event.delta.dx, pageW, single: true);
-            },
-      onHorizontalDragEnd: closed || _editing
-          ? null
-          : (event) {
-              if (_motion != _Motion.none) {
-                _finishDrag(event.primaryVelocity ?? 0, single: true);
-              }
-            },
-      onHorizontalDragCancel: closed || _editing ? null : _cancel,
+      gestures: {
+        if (!closed && !_editing)
+          _PageSwipeRecognizer:
+              GestureRecognizerFactoryWithHandlers<_PageSwipeRecognizer>(
+                _PageSwipeRecognizer.new,
+                (recognizer) => recognizer
+                  ..dragStartBehavior = DragStartBehavior.down
+                  ..onlyAcceptDragOnThreshold = true
+                  ..onStart = (_) {
+                    _drag = 0;
+                  }
+                  ..onUpdate = (event) {
+                    if (_working || event.delta.dx == 0) return;
+                    if (_motion == _Motion.none) {
+                      final direction = event.delta.dx < 0 ? 1 : -1;
+                      if (!_can(direction)) return;
+                      _beginDrag(direction);
+                    }
+                    _moveDrag(event.delta.dx, pageW, single: true);
+                  }
+                  ..onEnd = (event) {
+                    if (_motion != _Motion.none) {
+                      _finishDrag(event.primaryVelocity ?? 0, single: true);
+                    }
+                  }
+                  ..onCancel = _cancel,
+              ),
+      },
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -670,7 +681,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
         }
         return KeyEventResult.ignored;
       },
-      child: page,
+      child: widget.decorateCurrentPage?.call(page) ?? page,
     ),
   );
 
@@ -750,15 +761,20 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           dragStartBehavior: DragStartBehavior.down,
-          onHorizontalDragStart: (_) => _beginDrag(direction, opening: opening),
-          onHorizontalDragUpdate: (event) =>
-              _moveDrag(event.delta.dx, pageW, single: single),
-          onHorizontalDragEnd: (event) => _finishDrag(
-            event.primaryVelocity ?? 0,
-            single: single,
-            opening: opening,
-          ),
-          onHorizontalDragCancel: _cancel,
+          onHorizontalDragStart: single && !opening
+              ? null
+              : (_) => _beginDrag(direction, opening: opening),
+          onHorizontalDragUpdate: single && !opening
+              ? null
+              : (event) => _moveDrag(event.delta.dx, pageW, single: single),
+          onHorizontalDragEnd: single && !opening
+              ? null
+              : (event) => _finishDrag(
+                  event.primaryVelocity ?? 0,
+                  single: single,
+                  opening: opening,
+                ),
+          onHorizontalDragCancel: single && !opening ? null : _cancel,
           child: Align(
             alignment: direction > 0
                 ? Alignment.bottomRight
@@ -785,4 +801,46 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
       ),
     ),
   );
+}
+
+/// Let the outer vertical scroll win near-diagonal touches on a single page.
+class _PageSwipeRecognizer extends HorizontalDragGestureRecognizer {
+  Offset _travel = Offset.zero;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      !_trackingPointer && super.isPointerAllowed(event);
+
+  bool _trackingPointer = false;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _trackingPointer = true;
+    _travel = Offset.zero;
+    super.addAllowedPointer(event);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerMoveEvent) _travel += event.delta;
+    if (event is PointerPanZoomUpdateEvent) _travel = event.pan;
+    super.handleEvent(event);
+  }
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) =>
+      _travel.dx.abs() > _travel.dy.abs() * 1.25 &&
+      super.hasSufficientGlobalDistanceToAccept(
+        pointerDeviceKind,
+        deviceTouchSlop,
+      );
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _trackingPointer = false;
+    super.didStopTrackingLastPointer(pointer);
+  }
 }

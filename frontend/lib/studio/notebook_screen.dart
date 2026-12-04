@@ -17,8 +17,6 @@ import 'studio_shell.dart';
 import 'studio_art.dart';
 import 'study_session.dart';
 
-final _dropTarget = GlobalKey(debugLabel: 'notebook-drop-target');
-
 class NotebookScreen extends StatefulWidget {
   const NotebookScreen({
     super.key,
@@ -62,6 +60,16 @@ class _NotebookScreenState extends State<NotebookScreen> {
   final _bookKey = GlobalKey();
   Future<bool>? _openingPermission;
   bool _loadingCover = false;
+  bool _mobileDrawerOpen = false;
+  bool _mobileDragging = false;
+
+  void _toggleMobileDrawer() {
+    if (!_mobileDrawerOpen) StudySession.instance.action('drawer_open');
+    setState(() {
+      _mobileDrawerOpen = !_mobileDrawerOpen;
+      _mobileDragging = false;
+    });
+  }
 
   Future<void> _openCover() async {
     if (_loadingCover || model.busy) return;
@@ -80,6 +88,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
 
   void _closeCover() {
     _openingPermission = null;
+    if (_mobileDrawerOpen) _toggleMobileDrawer();
     widget.onClose();
   }
 
@@ -121,7 +130,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
   void _addTreasure(
     BuildContext context,
     Map<String, dynamic> asset, {
-    Offset? at,
+    ({Offset point, Size page})? drop,
   }) {
     if (!model.editing) model.edit();
     if (!model.editing) return;
@@ -141,15 +150,55 @@ class _NotebookScreenState extends State<NotebookScreen> {
       );
       return;
     }
-    if (at != null) {
-      final size = (model.selected?['size'] as num? ?? (photo ? 35 : 23))
-          .toDouble();
+    if (drop != null) {
+      final selected = model.selected!;
+      final ratio = (selected['size'] as num).toDouble() / 100;
+      final angle = (selected['rotation'] as num).toDouble() * math.pi / 180;
+      final dimensions = notebookPlacementSize(
+        page: drop.page,
+        fraction: ratio,
+        rotationReach: math.cos(angle).abs() + math.sin(angle).abs(),
+        photo: photo,
+      );
       model.patch({
-        'x': (at.dx * 100 - size / 2).clamp(0, 100 - size),
-        'y': (at.dy * 100 - size / 2).clamp(0, 100 - size),
+        'x': (100 * (drop.point.dx - dimensions.width / 2) / drop.page.width)
+            .clamp(0, 100),
+        'y': (100 * (drop.point.dy - dimensions.height / 2) / drop.page.height)
+            .clamp(0, 100),
       });
     }
+    if (_mobileDrawerOpen) _toggleMobileDrawer();
   }
+
+  Widget _droppablePage(Widget page) => Builder(
+    builder: (context) => DragTarget<Map<String, dynamic>>(
+      onWillAcceptWithDetails: (_) => !model.busy,
+      onAcceptWithDetails: (details) {
+        final target = context.findRenderObject();
+        if (target is! RenderBox || !target.hasSize || target.size.isEmpty) {
+          return;
+        }
+        _addTreasure(
+          context,
+          details.data,
+          drop: (
+            point: target.globalToLocal(details.offset),
+            page: target.size,
+          ),
+        );
+      },
+      builder: (_, hovering, _) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: hovering.isEmpty
+              ? null
+              : Border.all(color: const Color(0xff337668), width: 3),
+        ),
+        child: page,
+      ),
+    ),
+  );
 
   Future<void> _renameCover(BuildContext context) async {
     final bookId = repository.bookId;
@@ -237,63 +286,30 @@ class _NotebookScreenState extends State<NotebookScreen> {
               index + direction >= 0 &&
               (direction > 0 || index + direction < model.pages.length);
         },
-        editor: editing
-            ? KeyedSubtree(
-                key: _dropTarget,
-                child: BookBoard(document: doc, model: model),
-              )
-            : null,
+        editor: editing ? BookBoard(document: doc, model: model) : null,
+        decorateCurrentPage: drawerOpen ? _droppablePage : null,
         overlay: editing
             ? _EditTools(model: model, wide: widget.wide)
             : widget.open && model.document != null
             ? _EditTab(onEdit: model.busy ? null : model.edit)
             : null,
       );
-      // Stickers can be dropped straight onto the page from the drawer.
-      final book = drawerOpen
-          ? DragTarget<Map<String, dynamic>>(
-              onWillAcceptWithDetails: (_) => !model.busy,
-              onAcceptWithDetails: (details) {
-                final target = _dropTarget.currentContext?.findRenderObject();
-                if (target is! RenderBox || !target.hasSize) {
-                  _addTreasure(context, details.data);
-                  return;
-                }
-                final local = target.globalToLocal(details.offset);
-                _addTreasure(
-                  context,
-                  details.data,
-                  at: Offset(
-                    local.dx / target.size.width,
-                    local.dy / target.size.height,
-                  ),
-                );
-              },
-              builder: (_, hovering, _) => KeyedSubtree(
-                child: DecoratedBox(
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    border: hovering.isEmpty
-                        ? null
-                        : Border.all(color: const Color(0xff337668), width: 3),
-                  ),
-                  child: page,
-                ),
-              ),
-            )
-          : page;
       final drawer = NotebookAssetDrawer(
         stickers: widget.assets,
         polaroids: widget.polaroids,
         onNewPolaroid: model.busy ? null : () => _addPhoto(context),
         onAssets: widget.onAssets,
         onAdd: (asset) => _addTreasure(context, asset),
-        header: editing ? _PhotoMemo(model: model) : null,
+        header: editing && widget.wide ? _PhotoMemo(model: model) : null,
+        horizontal: !widget.wide,
+        dragOnHold: !widget.wide,
+        onDragActiveChanged: (active) {
+          if (_mobileDrawerOpen) setState(() => _mobileDragging = active);
+        },
       );
       final selection = _SelectionTools(model: model);
       final pagePicker = _PagePicker(model: model, notebookContext: context);
-      return StudioBookLayout(
+      final layout = StudioBookLayout(
         title: !widget.open
             ? '내 다이어리'
             : editing
@@ -319,7 +335,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
               )
             : null,
         board: widget.open
-            ? book
+            ? page
             : DiaryShelf(
                 key: ValueKey(widget.wide),
                 viewportFraction: widget.wide ? .39 : .64,
@@ -344,6 +360,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
             ? SizedBox(width: 236, child: drawer)
             : null,
         footerLabel: !widget.wide && drawerOpen ? '보물함' : null,
+        onFooterPressed: !widget.wide ? _toggleMobileDrawer : null,
         footer: !widget.open && !model.busy && model.error == null
             ? null
             : Column(
@@ -359,20 +376,6 @@ class _NotebookScreenState extends State<NotebookScreen> {
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
                         ),
-                      ),
-                    ),
-                  if (!widget.wide && drawerOpen)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: NotebookAssetDrawer(
-                        stickers: widget.assets,
-                        polaroids: widget.polaroids,
-                        onNewPolaroid: model.busy
-                            ? null
-                            : () => _addPhoto(context),
-                        onAssets: widget.onAssets,
-                        onAdd: (asset) => _addTreasure(context, asset),
-                        horizontal: true,
                       ),
                     ),
                   if (editing) ...[
@@ -397,7 +400,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
                       )
                     else
                       const Text(
-                        '보물함에서 스티커나 폴라로이드를 눌러 붙이고, 끌어서 옮겨요.',
+                        '붙인 스티커나 폴라로이드는 끌어서 옮길 수 있어요.',
                         style: TextStyle(color: Color(0xff59697a)),
                       ),
                   ] else if (widget.open) ...[
@@ -431,7 +434,72 @@ class _NotebookScreenState extends State<NotebookScreen> {
                 ],
               ),
       );
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          layout,
+          if (!widget.wide && drawerOpen && _mobileDrawerOpen)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 6,
+              child: IgnorePointer(
+                ignoring: _mobileDragging,
+                child: Opacity(
+                  opacity: _mobileDragging ? 0 : 1,
+                  child: _MobileTreasureTray(
+                    drawer: drawer,
+                    onClose: _toggleMobileDrawer,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
     },
+  );
+}
+
+class _MobileTreasureTray extends StatelessWidget {
+  const _MobileTreasureTray({required this.drawer, required this.onClose});
+
+  final Widget drawer;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.opaque,
+    child: Material(
+      color: const Color(0xfffdfaf3),
+      borderRadius: BorderRadius.circular(14),
+      elevation: 5,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 10, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '눌러 붙이거나 길게 눌러 책으로 끌어요.',
+                    style: TextStyle(fontSize: 12, color: studioInk),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '보물함 닫기',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close, size: 19),
+                ),
+              ],
+            ),
+            drawer,
+          ],
+        ),
+      ),
+    ),
   );
 }
 
@@ -443,6 +511,7 @@ class StudioBookLayout extends StatefulWidget {
     required this.board,
     this.footer,
     this.footerLabel,
+    this.onFooterPressed,
     this.headerAction,
     this.subtitle,
     this.before,
@@ -451,6 +520,7 @@ class StudioBookLayout extends StatefulWidget {
 
   final String title;
   final String? subtitle, footerLabel;
+  final VoidCallback? onFooterPressed;
   final bool wide;
   final Widget board;
   final Widget? footer, before, after, headerAction;
@@ -500,6 +570,10 @@ class _StudioBookLayoutState extends State<StudioBookLayout> {
                         if (widget.footerLabel case final label?)
                           TextButton.icon(
                             onPressed: () {
+                              if (widget.onFooterPressed case final action?) {
+                                action();
+                                return;
+                              }
                               StudySession.instance.action('drawer_open');
                               final target = _footer.currentContext;
                               if (target != null) {
