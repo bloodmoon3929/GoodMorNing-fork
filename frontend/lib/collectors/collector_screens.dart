@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
-import '../studio/book_board.dart';
+import '../studio/book_motion.dart';
 import '../studio/notebook_model.dart';
 import '../studio/notebook_screen.dart';
 import '../studio/studio_art.dart';
@@ -70,34 +70,57 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
     super.dispose();
   }
 
+  int _readingIndex = 0;
+
+  NotebookDocument _readPage(Map<String, dynamic> page) {
+    if (Api.demo && page['document'] is Map) {
+      final key = page['page'] as String;
+      return NotebookDocument(
+        key.endsWith(':page:1') ? firstNotebookPage : key,
+        Map<String, dynamic>.from(page['document']),
+      );
+    }
+    final rows = List<Map>.from(page['rows'] ?? []);
+    final key = page['page'] as String? ?? firstNotebookPage;
+    return NotebookDocument(key.endsWith(':page:1') ? firstNotebookPage : key, {
+      'paperStyle': page['paper_style'],
+      'items': [
+        for (final row in rows.where((row) => row['kind'] == 'sticker'))
+          {
+            ...row,
+            'preview': {'public_image': row['image_path']},
+          },
+      ],
+      'diaryLayout': [
+        for (final row in rows.where((row) => row['kind'] == 'photo'))
+          {
+            ...row,
+            'file': {'public_image': row['image_path']},
+            'tape': 'none',
+          },
+      ],
+    });
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) {
       final data = _model.diary;
-      final rows = List<Map>.from(data?['rows'] ?? []);
+      final pages = (data?['pages'] as List?) ?? [data ?? const {}];
+      NotebookDocument? pageAt(int offset) {
+        final index = _readingIndex + offset;
+        if (index < 0 || index >= pages.length) return null;
+        return _readPage(Map<String, dynamic>.from(pages[index]));
+      }
+
       final state = data?['state'];
       final ownDiary = data?['self'] == true;
       final guestbookCard = ownDiary && widget.card.browseReaderId == null
           ? null
           : widget.card;
-      final document = NotebookDocument('public', {
-        'items': [
-          for (final row in rows.where((row) => row['kind'] == 'sticker'))
-            {
-              ...row,
-              'preview': {'public_image': row['image_path']},
-            },
-        ],
-        'diaryLayout': [
-          for (final row in rows.where((row) => row['kind'] == 'photo'))
-            {
-              ...row,
-              'file': {'public_image': row['image_path']},
-              'tape': 'none',
-            },
-        ],
-      });
+      final document = pageAt(0) ?? NotebookDocument(firstNotebookPage, null);
+      final title = data?['title'] as String? ?? '${data?['name']}의 다이어리';
       return Scaffold(
         appBar: AppBar(title: const Text('공개 다이어리')),
         body: Center(
@@ -117,11 +140,22 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                         )
                       : const CircularProgressIndicator()
                 : StudioBookLayout(
-                    title: data['title'] as String? ?? '${data['name']}의 다이어리',
-                    board: BookBoard(
+                    title: title,
+                    board: BookMotion(
+                      title: title,
                       document: document,
-                      strength: .3,
-                      light: const Offset(-.25, -.35),
+                      previous: pageAt(-1),
+                      next: pageAt(1),
+                      before: pageAt(-2),
+                      atFirstPage: _readingIndex == 0,
+                      open: true,
+                      onOpen: () async => false,
+                      canTurn: (direction) => pageAt(direction) != null,
+                      onTurn: (direction) async {
+                        if (pageAt(direction) == null) return false;
+                        setState(() => _readingIndex += direction);
+                        return true;
+                      },
                       onItemLongPress: (item, photo, at) {
                         if (!photo) showStickerMemo(context, item, at);
                       },
@@ -145,6 +179,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                       children: [
                         if (_model.error != null)
                           Text(Api.errorMessage(_model.error!)),
+                        if (pages.length > 1) Text(document.pageLabel),
                         Wrap(
                           spacing: 8,
                           runSpacing: 6,

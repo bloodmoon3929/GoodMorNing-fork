@@ -73,6 +73,16 @@
       </table>
     </section>
   </div>
+  <section class="panel" aria-labelledby="mock-title" id="mock-panel" hidden>
+    <div class="heading">
+      <h2 id="mock-title">더미 GS1</h2>
+      <p>시연용 상품과 등록 업체입니다.</p>
+    </div>
+    <table aria-labelledby="mock-title">
+      <thead><tr><th scope="col">상품명 · 등록 업체</th><th scope="col">바코드</th></tr></thead>
+      <tbody id="mock"></tbody>
+    </table>
+  </section>
 </main>
 <script>
   const byId = id => document.getElementById(id);
@@ -91,7 +101,7 @@
     return location.origin;
   }
 
-  let verifiedRows = [], seedRows = [];
+  let verifiedRows = [], seedRows = [], mockRows = [];
   function matches(row) {
     return `${row.title} ${row.barcode}`.toLowerCase().includes(byId('query').value.trim().toLowerCase());
   }
@@ -146,12 +156,23 @@
       byId('refresh').disabled = false;
     }
   }
+  async function loadMockRegistry() {
+    try {
+      const response = await fetch('../assets/assets/samples/demo_gs1.json', {...request, signal: AbortSignal.timeout(5000)});
+      if (!response.ok) return;
+      mockRows = (await response.json()).map(row => ({title: `${row.title} · ${row.company}`, barcode: row.code}));
+      renderRows('mock', mockRows);
+      byId('mock-panel').hidden = false;
+    } catch {}
+  }
   byId('query').addEventListener('input', () => {
     renderRows('verified', verifiedRows);
     renderRows('seed', seedRows);
+    renderRows('mock', mockRows);
   });
   byId('refresh').addEventListener('click', loadCatalog);
   loadCatalog();
+  loadMockRegistry();
 </script>
 </body>
 </html>

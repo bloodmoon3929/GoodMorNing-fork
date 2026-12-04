@@ -7,3 +7,7 @@ Illustrative product photos for the demo album, resized from the official listin
 chiikawa-bear.jpg: https://chiikawamarket.jp/products/4582662905672
 pikachu-heart.jpg: https://www.pokemoncenter-online.com/4521329430997.html
 Sources are shown alongside the demo catalog entries.
+
+gallery/gal_*.webp: CC0/public-domain photos from the etturideul virtual gallery.
+Each photo's creator, source URL and license are recorded in gallery/SOURCES.json.
+demo_gs1.json contains synthetic registry records for demonstration.

@@ -10,6 +10,7 @@ class GuestbookPage extends StatefulWidget {
     this.card,
     this.embedded = false,
     this.readOnly = false,
+    this.localNotes,
   });
 
   /// Drawn as a panel beside a diary instead of its own screen.
@@ -17,6 +18,7 @@ class GuestbookPage extends StatefulWidget {
 
   /// An omitted card opens the signed-in collector's own guestbook.
   final CollectorCard? card;
+  final Map<String, dynamic> Function(String?)? localNotes;
 
   @override
   State<GuestbookPage> createState() => _GuestbookPageState();
@@ -51,7 +53,10 @@ class _GuestbookPageState extends State<GuestbookPage> {
       failure = null;
     });
     try {
-      final data = value == null
+      final local = widget.localNotes;
+      final data = local != null
+          ? local(value)
+          : value == null
           ? await Api.get(path)
           : await Api.post(path, {'note': value});
       if (!mounted) return;

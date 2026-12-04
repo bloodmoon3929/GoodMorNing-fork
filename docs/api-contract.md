@@ -121,9 +121,9 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 | `GET /api/nearby/collectors` | 근처에서 공개 중인 수집가 최대 60명 `[{id:public_id, name, title?}]` |
 | `GET/POST /api/collectors/publication {page}` | `{page}`. 장이 없으면 404 `편집 화면에서 장을 먼저 게시해 주세요.` 내용이 없으면 422 `공개할 사진이나 스티커가 있는 장을 선택해 주세요.` |
 | `GET /api/collectors/browse` | 훔쳐보기 공개 목록 최대 100권. 각 항목은 `{id:public_id, reader_id, name, title, own}`. 내 공개 항목을 먼저 표시합니다. |
-| `POST /api/collectors/browse {page}` | 해당 다이어리에서 보여 줄 장을 저장하고 공개 목록을 반환합니다. 장 선택과 오류 규칙은 레이더 공개와 같으며 스냅숏은 별도로 저장합니다. |
+| `POST /api/collectors/browse {book}` | 선택한 다이어리의 모든 저장된 장을 순서대로 스냅숏으로 공개합니다. 첫 다이어리 식별자는 빈 문자열입니다. 기존 클라이언트의 `{page}`는 그 장만 공개합니다. |
 | `POST /api/collectors/browse/{diary_id}/withdraw` | 소유자의 훔쳐보기 공개를 해제하고 공개 목록을 반환합니다. |
-| `GET /api/collectors/diaries/{id}` | `{id, name, title?, self, friendship, state, revision, rows:[{kind, x, y, size, rotation, caption, goods_title, slot, image_path}]}`. 방문 기록을 남김. 기본 경로는 본인·친구·현재 1km 이내에 공개합니다. 훔쳐보기 목록의 `reader_id`를 사용하면 공개 중인 장을 프로필 설정을 마친 회원이 위치 공유 없이 방문할 수 있습니다. 볼 권한이 없으면 404 `현재 볼 수 있는 공개 다이어리가 없어요.` |
+| `GET /api/collectors/diaries/{id}` | `{id, name, title?, self, friendship, state, revision, rows:[{kind, x, y, size, rotation, caption, goods_title, slot, image_path}]}`. 방문 기록을 남김. 기본 경로는 본인·친구·현재 1km 이내에 공개합니다. 훔쳐보기 목록의 `reader_id`를 사용하면 공개 중인 다이어리를 프로필 설정을 마친 회원이 위치 공유 없이 방문할 수 있습니다. 다이어리 전체 공유는 `pages`에 장별 용지 설정·항목을 제공합니다. 볼 권한이 없으면 404 `현재 볼 수 있는 공개 다이어리가 없어요.` |
 | `GET /api/collectors/diaries/{id}/image/{slot}?revision=` | 이미지 바이트 |
 | `GET/POST /api/collectors/diaries/{id}/guestbook {note≤300}` | `{entries:[{name, note, own, diary_title}], own_note}`. 내 다이어리에 쓰면 422 |
 | `GET /api/collectors/guestbook` | 내 모든 다이어리의 방명록 |

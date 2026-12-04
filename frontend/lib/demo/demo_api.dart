@@ -102,14 +102,23 @@ class DemoApi {
   static String _now() => DateTime.now().toUtc().toIso8601String();
 
   Future<List<DemoData>> _loadCatalog() async {
-    final json = await rootBundle.loadString('assets/samples/barcodes.json');
-    final albumCodes = {for (final sample in demoAlbum) sample['code']};
-    return [
-      for (final sample in demoAlbum) <String, dynamic>{...sample},
-      for (final row in jsonDecode(json) as List)
-        if (!albumCodes.contains(row['code']))
-          <String, dynamic>{...row as DemoData, 'id': row['code']},
-    ];
+    final publicProducts = await rootBundle.loadString(
+      'assets/samples/barcodes.json',
+    );
+    final mockRegistry = await rootBundle.loadString(
+      'assets/samples/demo_gs1.json',
+    );
+    final byCode = <String, DemoData>{
+      for (final row in jsonDecode(publicProducts) as List)
+        row['code']: <String, dynamic>{...row as DemoData, 'id': row['code']},
+      for (final photo in demoAlbum)
+        photo['code']!: <String, dynamic>{...photo},
+    };
+    for (final row in List<DemoData>.from(jsonDecode(mockRegistry))) {
+      final code = row['code'] as String;
+      byCode[code] = {...?byCode[code], ...row, 'id': code};
+    }
+    return byCode.values.toList();
   }
 
   Future<List<DemoData>> catalog() async => List.unmodifiable(await _catalog);
@@ -171,6 +180,40 @@ class DemoApi {
   static bool _pageMatches(String key, String book) => book.isEmpty
       ? key == 'story:chiikawa' || key.startsWith('page:')
       : key.startsWith('book:$book:page:');
+
+  static List<DemoData> _browseList(DemoData state) => [
+    for (final entry in _table(state, 'browse').entries)
+      {
+        'id': entry.key,
+        'reader_id': 'browse-${entry.key}',
+        'name': '시연 수집가',
+        'title': entry.value['title'],
+        'own': true,
+      },
+  ];
+
+  static DemoData _shareBook(DemoData state, String book) {
+    final title = _books(state)[book];
+    if (title == null) throw StateError('다이어리를 찾지 못했어요.');
+    final stored = _table(state, 'pages');
+    final first = book.isEmpty ? 'story:chiikawa' : 'book:$book:page:1';
+    final keys = stored.keys.where((key) => _pageMatches(key, book)).toList()
+      ..sort((a, b) {
+        final left = int.tryParse(a.split(':').last) ?? 1;
+        final right = int.tryParse(b.split(':').last) ?? 1;
+        return left.compareTo(right);
+      });
+    if (!keys.contains(first)) keys.insert(0, first);
+    return {
+      'title': title,
+      'name': '시연 수집가',
+      'self': true,
+      'pages': [
+        for (final key in keys)
+          {'page': key, 'document': stored[key] ?? <String, dynamic>{}},
+      ],
+    };
+  }
 
   Future<dynamic> get(String path) async {
     final uri = Uri.parse(path);
@@ -235,6 +278,14 @@ class DemoApi {
             if (_pageMatches(key, uri.queryParameters['book'] ?? '')) key,
         ],
         ['api', 'notebook', 'pages', final key] => _table(state, 'pages')[key],
+        ['api', 'collectors', 'browse'] => _browseList(state),
+        ['api', 'collectors', 'diaries', final id]
+            when id.startsWith('browse-') =>
+          _table(state, 'browse')[id.substring(7)] ??
+              (throw StateError('공개 다이어리가 없어요.')),
+        ['api', 'collectors', 'diaries', final id, 'guestbook']
+            when id.startsWith('browse-') =>
+          _guestbook(state, id),
         ['api', 'collectors', 'publication'] => {'page': state['publication']},
         ['api', 'collectors', 'visits'] => [
           for (final entry in _table(state, 'visits').entries.toList().reversed)
@@ -380,10 +431,19 @@ class DemoApi {
             guestbook[id] = note;
           }
           return _guestbook(state, id);
+        case ['api', 'collectors', 'browse']:
+          final book = body['book'] as String;
+          final demoId = book.isEmpty ? 'local-first' : book;
+          _table(state, 'browse')[demoId] = _shareBook(state, book);
+          return _browseList(state);
+        case ['api', 'collectors', 'browse', final id, 'withdraw']:
+          _table(state, 'browse').remove(id);
+          return _browseList(state);
         case ['api', 'collectors', 'publication']:
           state['publication'] = body['page'];
         case ['api', 'collectors', 'friends', final id, 'request']:
           _table(state, 'friends')[id] = 'accepted';
+          return {'id': id, 'state': 'accepted'};
         case ['api', 'collectors', 'friends', final id, 'respond']:
           if (body['accept'] == true) {
             _table(state, 'friends')[id] = 'accepted';

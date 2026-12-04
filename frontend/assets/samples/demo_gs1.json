@@ -1,0 +1,18 @@
+[
+  {
+    "code": "2000000000015",
+    "title": "토끼인형",
+    "company": "굿모닝 시연 공방",
+    "source": "더미 GS1",
+    "registry_status": "fixture",
+    "product_image_asset": "assets/samples/rabbit.png"
+  },
+  {
+    "code": "2000000000022",
+    "title": "시연용 수집 피규어",
+    "company": "굿모닝 시연 공방",
+    "source": "더미 GS1",
+    "registry_status": "fixture",
+    "product_image_asset": "assets/samples/dimoo.png"
+  }
+]

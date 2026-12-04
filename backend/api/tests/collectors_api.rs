@@ -592,3 +592,33 @@ async fn browseSharingIsIndependentOfRadarAndEnforcesItsAudience() {
     assert_eq!(server.get(&guestbook, &viewer).await.status, StatusCode::NOT_FOUND);
     server.stop().await;
 }
+
+#[tokio::test]
+async fn browsingSharesEverySavedPageAndKeepsARevisionScopedSnapshot() {
+    let server = startServer!();
+    let owner = server.createMember("주인").await;
+    let visitor = server.createMember("독자").await;
+    let browse = "/api/collectors/browse";
+    server.savePage(&owner, "story:chiikawa", samplePage()).await;
+    server.savePage(&owner, "page:2", json!({"items": [], "diaryLayout": [], "paperStyle": {"color": "mint"}})).await;
+    server.savePage(&owner, "page:3", samplePage()).await;
+    let published = server.post(browse, &owner, json!({"book": ""})).await;
+    assert_eq!(published.status, StatusCode::OK, "{}", published.detail());
+    let card = published.json()[0].clone();
+    let reader = format!("/api/collectors/diaries/{}", card["reader_id"].as_str().unwrap());
+    let book = server.get(&reader, &visitor).await.json();
+    assert_eq!(book["pages"].as_array().unwrap().len(), 3);
+    assert_eq!(book["pages"][1]["rows"], json!([]));
+    assert_eq!(book["pages"][1]["paper_style"]["color"], "mint");
+    assert_eq!(book["pages"][2]["page"], "page:3");
+    assert_eq!(book["pages"][2]["rows"][0]["slot"], 2);
+    let oldImage = book["pages"][2]["rows"][0]["image_path"].as_str().unwrap();
+    assert_eq!(server.get(oldImage, &visitor).await.status, StatusCode::OK);
+
+    server.savePage(&owner, "page:3", json!({"items": [], "diaryLayout": []})).await;
+    assert_eq!(server.get(&reader, &visitor).await.json()["pages"], book["pages"]);
+    assert_eq!(server.post(browse, &owner, json!({"book": ""})).await.status, StatusCode::OK);
+    assert_eq!(server.get(&reader, &visitor).await.json()["pages"][2]["rows"], json!([]));
+    assert_eq!(server.get(oldImage, &visitor).await.status, StatusCode::NOT_FOUND);
+    server.stop().await;
+}

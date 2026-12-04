@@ -23,6 +23,11 @@ impl<'pool> PageRepository<'pool> {
         Ok(rows.into_iter().map(|(pageNumber,)| pageNumber).collect())
     }
 
+    pub async fn listPageBodies(&self, diaryId: Uuid) -> Result<Vec<(i32, Value)>, sqlx::Error> {
+        sqlx::query_as("SELECT page_no, body FROM diary_pages WHERE diary_id = $1 ORDER BY page_no")
+            .bind(diaryId).fetch_all(self.databasePool).await
+    }
+
     pub async fn readPageBody(&self, diaryId: Uuid, pageNumber: i32) -> Result<Option<Value>, sqlx::Error> {
         let row: Option<(Value,)> = sqlx::query_as(
             "SELECT body FROM diary_pages WHERE diary_id = $1 AND page_no = $2",

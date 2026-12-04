@@ -24,9 +24,12 @@ flutter:
     - assets/brand/
     - assets/emoji/
     - assets/samples/
+    - assets/samples/gallery/
     - assets/safe/
     - assets/fonts/LICENSE-Pretendard.txt
     - assets/fonts/LICENSE-Nanum.txt
+  shaders:
+    - shaders/sticker_surface.frag
   fonts:
     - family: Pretendard
       fonts:

@@ -34,8 +34,20 @@ pub fn presentPublicDiary(openedDiary: &OpenedDiary, viewerId: Uuid) -> Value {
     diary.insert(SocialField::Friendship.getText().to_owned(), json!(openFriendship.map(|friendship| friendship.getFriendshipId().to_string())));
     diary.insert(ResponseField::State.getText().to_owned(), Value::from(state.getText()));
     diary.insert(SocialField::Revision.getText().to_owned(), Value::from(share.getRevision().to_string()));
-    diary.insert(SocialField::Rows.getText().to_owned(), Value::Array(rows));
+    insertDiaryPages(&mut diary, share.getSnapshot(), rows);
     Value::Object(diary)
+}
+
+fn insertDiaryPages(diary: &mut Map<String, Value>, snapshot: &crate::model::DiarySnapshot, rows: Vec<Value>) {
+    let pages: Vec<Value> = snapshot.getPages().iter().map(|page| {
+        let (start, end) = page.getBounds();
+        json!({"page": page.getPage(), "paper_style": page.getPaperStyle(), "rows": rows.get(start..end)})
+    }).collect();
+    let first = pages.first().map(|page| page["rows"].clone()).unwrap_or(Value::Array(rows));
+    if !pages.is_empty() {
+        diary.insert("pages".to_owned(), Value::Array(pages));
+    }
+    diary.insert(SocialField::Rows.getText().to_owned(), first);
 }
 
 /// Each row with its slot and `/api/collectors/diaries/{id}/image/{slot}?revision=…`.

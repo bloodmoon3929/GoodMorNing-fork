@@ -9,6 +9,13 @@ const demoAlbum = [
     'product_image_asset': 'assets/samples/rabbit.png',
   },
   {
+    'id': '2000000000022',
+    'code': '2000000000022',
+    'title': '시연용 수집 피규어',
+    'source': '더미 GS1',
+    'photo': 'assets/samples/dimoo.png',
+  },
+  {
     'id': '4535123852138',
     'code': '4535123852138',
     'title': '루캅 미니어처 컬렉션 은혼',

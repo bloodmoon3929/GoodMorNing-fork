@@ -142,6 +142,10 @@ def generate(image_path, output, segmenter, options, progress, estimator=None):
     thumb = Image.fromarray(preview_texture)
     thumb.thumbnail((420, 420), Image.Resampling.LANCZOS)
     thumb.save(output / 'sticker.png')
+    # Keep screen-space normal components aligned with the sticker thumbnail.
+    normals = Recorder.normals(maps['height'])
+    normal_map = Image.fromarray(np.clip((normals + 1) * 127.5, 0, 255).round().astype('uint8'), 'RGB')
+    normal_map.resize(thumb.size, Image.Resampling.BILINEAR).save(output / 'normal.png')
     record.sticker(maps)
     record.compose()
     lap('sticker')

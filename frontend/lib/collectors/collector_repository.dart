@@ -29,9 +29,9 @@ class CollectorRepository {
       _browseCards(await Api.get('/api/collectors/browse'));
 
   Future<List<({CollectorCard card, bool own})>> publishBrowse(
-    String page,
+    String book,
   ) async =>
-      _browseCards(await Api.post('/api/collectors/browse', {'page': page}));
+      _browseCards(await Api.post('/api/collectors/browse', {'book': book}));
 
   Future<List<({CollectorCard card, bool own})>> withdrawBrowse(
     CollectorCard card,
@@ -58,9 +58,10 @@ class CollectorRepository {
         await Api.get('/api/collectors/diaries/${card.readerId}'),
       );
 
-  Future<void> requestFriend(CollectorCard card) async {
-    await Api.post('/api/collectors/friends/${card.id}/request');
-  }
+  Future<Map<String, dynamic>> requestFriend(CollectorCard card) async =>
+      Map<String, dynamic>.from(
+        await Api.post('/api/collectors/friends/${card.id}/request'),
+      );
 
   Future<List<Map<String, dynamic>>> friends() async =>
       List<Map<String, dynamic>>.from(await Api.get('/api/collectors/friends'));
