@@ -1,3 +1,4 @@
+import 'studio/study_session.dart';
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
@@ -169,6 +170,7 @@ class _AssetTrashDialogState extends State<AssetTrashDialog> {
   }
 
   Future<void> restore(String id) async {
+    StudySession.instance.action('trash_restore');
     setState(() => restoring.add(id));
     try {
       await Api.post('/api/trash/$id/restore');
@@ -190,6 +192,7 @@ class _AssetTrashDialogState extends State<AssetTrashDialog> {
   }
 
   Future<void> purge(Map<String, dynamic> asset) async {
+    StudySession.instance.action('trash_delete_permanently');
     if (!await confirmAssetDeletion(context, asset, permanent: true)) return;
     if (mounted) {
       setState(() => rows.removeWhere((row) => row['id'] == asset['id']));

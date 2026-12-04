@@ -52,6 +52,7 @@ class _DemoDataPageState extends State<DemoDataPage> {
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute<void>(
+                        settings: const RouteSettings(name: 'diary_visits'),
                         builder: (_) => DiaryVisitsPage(),
                       ),
                     ),
@@ -61,6 +62,7 @@ class _DemoDataPageState extends State<DemoDataPage> {
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute<void>(
+                        settings: const RouteSettings(name: 'own_guestbook'),
                         builder: (_) => const GuestbookPage(),
                       ),
                     ),

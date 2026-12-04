@@ -12,7 +12,8 @@ import 'collectors/collector_repository.dart';
 import 'collectors/collector_records.dart';
 import 'collectors/collector_screens.dart';
 
-import 'studio/sample_notebooks.dart';
+import 'collectors/etri_demo.dart';
+import 'studio/study_session.dart';
 
 typedef RadarPosition = ({double latitude, double longitude, double accuracy});
 
@@ -21,12 +22,6 @@ const etriDemoPosition = (
   longitude: 127.366009,
   accuracy: 100.0,
 );
-const etriDemoCollector = CollectorCard(
-  'etri-demo',
-  'ETRI 더미 수집가',
-  'ETRI 더미 다이어리',
-);
-
 RadarPosition _positionFix(web.GeolocationPosition value) => (
   latitude: value.coords.latitude,
   longitude: value.coords.longitude,
@@ -546,6 +541,7 @@ class NearbyPage extends StatefulWidget {
 class _NearbyPageState extends State<NearbyPage> {
   final controller = NearbyController.instance;
   bool? member;
+  String _nickname = '시연 방문자';
   bool agreed = false;
   RadarPosition? manual;
   String? manualName;
@@ -577,6 +573,7 @@ class _NearbyPageState extends State<NearbyPage> {
         setState(() {
           member =
               account['kind'] == 'member' && account['profile_ready'] == true;
+          _nickname = EtriDemo.nicknameOf(account);
           photo = bytes;
           error = null;
         });
@@ -588,7 +585,7 @@ class _NearbyPageState extends State<NearbyPage> {
 
   void select(RadarGroup group) {
     if (group.synthetic) {
-      openEtriDemoNotebook(context);
+      _etri.openDiary(context);
       return;
     }
     setState(() => selected = group.key);
@@ -675,6 +672,7 @@ class _NearbyPageState extends State<NearbyPage> {
       ),
     );
     if (result == null || !mounted) return;
+    StudySession.instance.action('radar_manual_position');
     setState(() {
       manual = result.position;
       manualName = result.name;
@@ -684,11 +682,13 @@ class _NearbyPageState extends State<NearbyPage> {
 
   final _pendingRequests = <String>{};
   final _friendResults = <String, String>{};
-  String _etriNote = '';
+  EtriDemo get _etri => EtriDemo(_nickname);
 
   Future<void> _addRadarFriend(CollectorCard card) async {
     if (card.id == etriDemoCollector.id) {
-      setState(() => _friendResults[card.id] = '더미 친구 추가됨');
+      StudySession.instance.action('friend_request');
+      _etri.setFriend(true);
+      setState(() => _friendResults[card.id] = '친구 추가됨');
       return;
     }
     if (_pendingRequests.contains(card.id)) return;
@@ -719,63 +719,55 @@ class _NearbyPageState extends State<NearbyPage> {
     }
   }
 
-  Map<String, dynamic> _etriGuestbook(String? value) {
-    if (value != null) _etriNote = value;
-    return {
-      'own_note': _etriNote,
-      'entries': [
-        if (_etriNote.isNotEmpty)
-          {'name': '시연 방문자', 'note': _etriNote, 'own': true},
-      ],
-    };
-  }
-
-  Widget _radarCollector(CollectorCard card) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      CollectorCover(
-        card: card,
-        onOpen: () => card.id == etriDemoCollector.id
-            ? openEtriDemoNotebook(context)
-            : openCollectorDiary(context, card),
-      ),
-      Padding(
-        padding: const EdgeInsets.only(left: 8, bottom: 8),
-        child: Wrap(
-          spacing: 10,
-          children: [
-            TextButton.icon(
-              onPressed:
-                  _pendingRequests.contains(card.id) ||
-                      _friendResults.containsKey(card.id)
-                  ? null
-                  : () => _addRadarFriend(card),
-              icon: const Icon(Icons.person_add_alt_outlined, size: 18),
-              label: Text(
-                _friendResults[card.id] ??
-                    (card.id == etriDemoCollector.id ? '더미 친구 추가' : '친구 추가'),
+  Widget _radarCollector(CollectorCard card) {
+    final demo = card.id == etriDemoCollector.id;
+    final friendState = demo && _etri.isFriend
+        ? '친구 추가됨'
+        : _friendResults[card.id];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CollectorCover(
+          card: card,
+          onOpen: () => demo
+              ? _etri.openDiary(context)
+              : openCollectorDiary(context, card),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 8, bottom: 8),
+          child: Wrap(
+            spacing: 10,
+            children: [
+              TextButton.icon(
+                onPressed:
+                    _pendingRequests.contains(card.id) || friendState != null
+                    ? null
+                    : () => _addRadarFriend(card),
+                icon: const Icon(Icons.person_add_alt_outlined, size: 18),
+                label: Text(friendState ?? '친구 추가'),
               ),
-            ),
-            TextButton.icon(
-              onPressed: () => Navigator.push<void>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => GuestbookPage(
-                    card: card,
-                    localNotes: card.id == etriDemoCollector.id
-                        ? _etriGuestbook
-                        : null,
+              TextButton.icon(
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    settings: const RouteSettings(name: 'guestbook'),
+                    builder: (_) => GuestbookPage(
+                      card: card,
+                      localNotes: card.id == etriDemoCollector.id
+                          ? _etri.guestbook
+                          : null,
+                    ),
                   ),
                 ),
+                icon: const Icon(Icons.sticky_note_2_outlined, size: 18),
+                label: const Text('방명록'),
               ),
-              icon: const Icon(Icons.sticky_note_2_outlined, size: 18),
-              label: const Text('방명록'),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 
   void listGroups() {
     showModalBottomSheet<void>(
@@ -983,7 +975,10 @@ class _NearbyPageState extends State<NearbyPage> {
                     label: Text(manualName ?? '임시 위치 설정'),
                   ),
                 TextButton.icon(
-                  onPressed: controller.previewEtri,
+                  onPressed: () {
+                    StudySession.instance.action('radar_preview_etri');
+                    controller.previewEtri();
+                  },
                   icon: const Icon(Icons.science_outlined),
                   label: const Text('ETRI 더미 레이더 보기'),
                 ),
@@ -1181,6 +1176,7 @@ class _NearbyPageState extends State<NearbyPage> {
                   child: FilledButton.icon(
                     onPressed: active || controller.starting
                         ? () {
+                            StudySession.instance.action('radar_stop');
                             controller.stop();
                             setState(() {
                               agreed = false;
@@ -1192,6 +1188,7 @@ class _NearbyPageState extends State<NearbyPage> {
                         : member == true && (Api.demo || agreed)
                         ? () {
                             setState(() => agreed = false);
+                            StudySession.instance.action('radar_start');
                             controller.start(
                               diaryPage: widget.diaryPage,
                               manual: manual,

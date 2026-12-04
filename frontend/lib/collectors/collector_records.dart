@@ -1,8 +1,11 @@
+import '../studio/study_session.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import 'etri_demo.dart';
 import 'collector_repository.dart';
 import 'collector_screens.dart';
+import 'collector_profile.dart';
 
 class GuestbookPage extends StatefulWidget {
   const GuestbookPage({
@@ -47,6 +50,11 @@ class _GuestbookPageState extends State<GuestbookPage> {
   }
 
   Future<void> load({String? value}) async {
+    if (value != null) {
+      StudySession.instance.action(
+        value.isEmpty ? 'guestbook_delete' : 'guestbook_save',
+      );
+    }
     if (working) return;
     setState(() {
       working = true;
@@ -107,14 +115,14 @@ class _GuestbookPageState extends State<GuestbookPage> {
           Wrap(
             spacing: 8,
             children: [
-              FilledButton(
-                onPressed: working
-                    ? null
-                    : () {
-                        final value = note.text.trim();
-                        if (value.isNotEmpty) load(value: value);
-                      },
-                child: Text(hasOwnNote ? '인사 수정' : '인사 남기기'),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: note,
+                builder: (_, draft, _) => FilledButton(
+                  onPressed: working || draft.text.trim().isEmpty
+                      ? null
+                      : () => load(value: draft.text.trim()),
+                  child: Text(hasOwnNote ? '인사 수정' : '인사 남기기'),
+                ),
               ),
               if (hasOwnNote)
                 TextButton(
@@ -239,11 +247,21 @@ class _PostIt extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Text(
-              entry['own'] == true ? '${entry['name']} · 내 인사' : entry['name'],
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: Color(0xff514132),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xff514132),
+                minimumSize: const Size(0, 40),
+                padding: EdgeInsets.zero,
+              ),
+              onPressed: () => openCollectorProfile(
+                context,
+                name: entry['name'] as String,
+                publicId: entry['author_id'] as String?,
+              ),
+              child: Text(
+                entry['own'] == true
+                    ? '${entry['name']} · 내 인사'
+                    : entry['name'],
               ),
             ),
             if (entry['diary_title'] case final String title
@@ -261,7 +279,21 @@ class _PostIt extends StatelessWidget {
 
 class DiaryVisitsPage extends StatelessWidget {
   DiaryVisitsPage({super.key});
-  final _visits = Api.get('/api/collectors/visits');
+  final _visits = _load();
+
+  static Future<List<Map<String, dynamic>>> _load() async {
+    final etri = await EtriDemo.forAccount();
+    final rows = List<Map<String, dynamic>>.from(
+      await Api.get('/api/collectors/visits') as List,
+    );
+    if (etri.visit case final visit?) rows.add(visit);
+    rows.sort(
+      (a, b) => DateTime.parse(
+        b['visited_at'],
+      ).compareTo(DateTime.parse(a['visited_at'])),
+    );
+    return rows;
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -276,7 +308,7 @@ class DiaryVisitsPage extends StatelessWidget {
               return Text(Api.errorMessage(snapshot.error!));
             }
             if (!snapshot.hasData) return const CircularProgressIndicator();
-            final rows = List<Map<String, dynamic>>.from(snapshot.data as List);
+            final rows = snapshot.data!;
             if (rows.isEmpty) return const Text('아직 방문한 다이어리가 없어요.');
             return ListView(
               padding: const EdgeInsets.all(16),
@@ -284,11 +316,14 @@ class DiaryVisitsPage extends StatelessWidget {
                 for (final row in rows)
                   ListTile(
                     leading: const Icon(Icons.auto_stories_outlined),
-                    title: Text(row['name']),
+                    title: Text(row['title'] ?? row['name']),
                     subtitle: Text(
-                      MaterialLocalizations.of(context).formatShortDate(
-                        DateTime.parse(row['visited_at']).toLocal(),
-                      ),
+                      [
+                        if (row['title'] != null) row['name'] as String,
+                        MaterialLocalizations.of(context).formatShortDate(
+                          DateTime.parse(row['visited_at']).toLocal(),
+                        ),
+                      ].join(' · '),
                     ),
                     trailing: row['available'] == true
                         ? const Icon(Icons.chevron_right)

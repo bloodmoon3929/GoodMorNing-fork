@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'notebook_model.dart';
 
 class NotebookViewModel extends ChangeNotifier {
-  NotebookViewModel(this.store);
+  NotebookViewModel(this.store, {this.onAction});
+
+  final void Function(String)? onAction;
 
   final NotebookStore store;
   List<String> pages = [firstNotebookPage];
@@ -35,6 +37,7 @@ class NotebookViewModel extends ChangeNotifier {
   int _coverRevision = 0;
 
   Future<void> renameCover(String title) async {
+    onAction?.call('diary_rename');
     final revision = ++_coverRevision;
     await store.write(NotebookDocument(diaryCoverPage, {'title': title}));
     if (_disposed || revision != _coverRevision) return;
@@ -152,16 +155,19 @@ class NotebookViewModel extends ChangeNotifier {
     if (index < 0) return false;
     final next = index + direction;
     if (direction == 1 && next == pages.length) return newPage();
+    onAction?.call(direction > 0 ? 'page_next' : 'page_previous');
     return next >= 0 && next < pages.length && await open(pages[next]);
   }
 
   Future<bool> newPage() async {
     if (busy || editing) return false;
+    onAction?.call('diary_page_add');
     return _write(store.append);
   }
 
   void edit() {
     if (busy || document == null) return;
+    onAction?.call(document!.key == cabinetPage ? 'safe_edit' : 'diary_edit');
     draft = document!.copy();
     error = null;
     notifyListeners();
@@ -169,6 +175,7 @@ class NotebookViewModel extends ChangeNotifier {
 
   void cancel() {
     if (busy) return;
+    if (draft != null) onAction?.call('edit_cancel');
     draft = null;
     selection = null;
     error = null;
@@ -178,6 +185,7 @@ class NotebookViewModel extends ChangeNotifier {
   Future<bool> publish() async {
     final value = draft;
     if (busy || value == null) return false;
+    onAction?.call(value.key == cabinetPage ? 'safe_save' : 'diary_save');
     return _write(() async {
       await store.write(value);
       return value;
@@ -214,12 +222,14 @@ class NotebookViewModel extends ChangeNotifier {
 
   void setCabinetStyle(String field, String value) {
     if (busy || draft?.key != cabinetPage) return;
+    onAction?.call('safe_style');
     draft!.data['cabinetStyle'] = {...draft!.cabinetStyle, field: value};
     notifyListeners();
   }
 
   void setPaperStyle(String field, String value) {
     if (busy || draft == null) return;
+    onAction?.call('diary_paper_style');
     final style = draft!.data['paperStyle'] as Map? ?? {};
     draft!.data['paperStyle'] = {...style, field: value};
     notifyListeners();
@@ -232,6 +242,8 @@ class NotebookViewModel extends ChangeNotifier {
     if (busy || draft == null) return false;
     final rows = _rows(photo);
     if (rows.length >= (photo ? 100 : 60)) return false;
+    final board = draft!.key == cabinetPage ? 'safe' : 'diary';
+    onAction?.call('${board}_attach_${photo ? 'polaroid' : 'sticker'}');
     final offset = (rows.length % 5) * 8;
     rows.add({
       'id': DateTime.now().microsecondsSinceEpoch.toString(),
@@ -267,6 +279,7 @@ class NotebookViewModel extends ChangeNotifier {
 
   void remove() {
     if (busy || selected == null) return;
+    onAction?.call('placement_remove');
     final rows = _rows(photoSelected)..removeAt(selection!);
     draft!.data[photoSelected ? 'diaryLayout' : 'items'] = rows;
     selection = null;

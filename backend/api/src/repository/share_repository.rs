@@ -61,6 +61,16 @@ impl<'pool> ShareRepository<'pool> {
         Ok(rows.into_iter().filter_map(convertBrowseShare).collect())
     }
 
+    pub async fn listProfileBooks(&self, ownerId: Uuid) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT s.diary_id, COALESCE(s.browse_snapshot ->> 'title', d.title)
+             FROM diary_shares s JOIN diaries d ON d.id = s.diary_id
+             WHERE d.owner_id = $1 AND s.on_browse AND s.browse_snapshot IS NOT NULL
+             ORDER BY s.browse_updated_at DESC, s.diary_id",
+        )
+        .bind(ownerId).fetch_all(self.databasePool).await
+    }
+
     pub async fn publishBrowse(&self, diaryId: Uuid, snapshot: &DiarySnapshot) -> Result<(), sqlx::Error> {
         sqlx::query(
             "INSERT INTO diary_shares(diary_id, on_browse, browse_snapshot, browse_revision, browse_updated_at)

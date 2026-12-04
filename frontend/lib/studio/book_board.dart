@@ -10,6 +10,7 @@ import 'notebook_repository.dart';
 import 'notebook_view_model.dart';
 import 'studio_art.dart';
 import 'sticker_surface.dart';
+import 'study_session.dart';
 
 class NotebookImage extends StatefulWidget {
   const NotebookImage({
@@ -103,6 +104,22 @@ class _NotebookImageState extends State<NotebookImage> {
   }
 }
 
+/// Size shared by the page renderer and pointer-centred asset placement.
+Size notebookPlacementSize({
+  required Size page,
+  required double fraction,
+  required double rotationReach,
+  required bool photo,
+}) {
+  final width = math
+      .min(
+        math.min(page.width * fraction, page.height * (photo ? .58 : .62)),
+        (page.shortestSide - 12) / rotationReach,
+      )
+      .clamp(1.0, double.infinity);
+  return Size(width, width * (photo ? 1.3 : 1));
+}
+
 class BookBoard extends StatelessWidget {
   const BookBoard({
     super.key,
@@ -160,19 +177,16 @@ class BookBoard extends StatelessWidget {
             final angle =
                 (item['rotation'] as num? ?? 0).toDouble() * math.pi / 180;
             final reach = math.cos(angle).abs() + math.sin(angle).abs();
-            final width = math
-                .min(
-                  math.min(w * size, h * (photo ? .58 : .62)),
-                  (math.min(w, h) - 12) / reach,
-                )
-                .clamp(1.0, double.infinity);
+            final dimensions = notebookPlacementSize(
+              page: Size(w, h),
+              fraction: size,
+              rotationReach: reach,
+              photo: photo,
+            );
+            final width = dimensions.width;
             final margin = (reach - 1) * width / 2 + 5;
             final right = math.max(margin, w - width - margin);
-            // Polaroids are taller than wide (thick bottom border).
-            final bottom = math.max(
-              margin,
-              h - width * (photo ? 1.3 : 1) - margin,
-            );
+            final bottom = math.max(margin, h - dimensions.height - margin);
             final picked =
                 editing &&
                 model?.selection == i &&
@@ -206,7 +220,10 @@ class BookBoard extends StatelessWidget {
                           details.globalPosition,
                         ),
                   onPanStart: editing
-                      ? (_) => model!.select(i, photo: photo)
+                      ? (_) {
+                          StudySession.instance.action('placement_move');
+                          model!.select(i, photo: photo);
+                        }
                       : null,
                   onPanUpdate: editing
                       ? (event) {
@@ -244,10 +261,14 @@ class BookBoard extends StatelessWidget {
                             ),
                             child: AspectRatio(
                               aspectRatio: 1,
-                              child: GlossySticker(
-                                image: ref,
-                                light: light,
-                                strength: strength,
+                              child: Semantics(
+                                image: true,
+                                label: item['name'] as String? ?? '스티커',
+                                child: GlossySticker(
+                                  image: ref,
+                                  light: light,
+                                  strength: strength,
+                                ),
                               ),
                             ),
                           ),
@@ -327,6 +348,7 @@ class _ObjectControlsState extends State<_ObjectControls> {
     final box = context.findRenderObject() as RenderBox?;
     final item = _item;
     if (box == null || !box.hasSize || item == null) return;
+    StudySession.instance.action('placement_rotate_resize');
     _center = box.localToGlobal(box.size.center(Offset.zero));
     final delta = details.globalPosition - _center!;
     _startPointer = delta.direction;

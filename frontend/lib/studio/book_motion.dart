@@ -4,14 +4,33 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:web/web.dart' as web;
 
 import 'book_board.dart';
+import 'study_session.dart';
 import 'notebook_model.dart';
 import 'studio_art.dart';
 
 /// What the turning sheet is doing.
 enum _Motion { none, opening, closing, forward, backward }
+
+/// Call from the gesture that opens the cover so Safari can prompt.
+Future<bool> requestBookOrientation() async {
+  if (!web.window.matchMedia('(any-pointer: coarse)').matches) return false;
+  final candidate = globalContext['DeviceOrientationEvent'];
+  if (candidate == null) return false;
+  final ctor = candidate as JSObject;
+  if (ctor['requestPermission'] == null) return true;
+  try {
+    final result = await ctor
+        .callMethod<JSPromise<JSString>>('requestPermission'.toJS)
+        .toDart;
+    return result.toDart == 'granted';
+  } catch (_) {
+    return false;
+  }
+}
 
 /// A diary that reads like a real book. On wide screens it opens as a
 /// two-page spread: the previous page on the left, the current page on the
@@ -37,6 +56,8 @@ class BookMotion extends StatefulWidget {
     this.onItemLongPress,
     this.editor,
     this.overlay,
+    this.openingPermission,
+    this.decorateCurrentPage,
   });
 
   /// The current page, shown on the right of a spread.
@@ -47,6 +68,7 @@ class BookMotion extends StatefulWidget {
   final NotebookDocument? previous, next, before;
   final String title;
   final bool open;
+  final Future<bool>? openingPermission;
   final Future<bool> Function() onOpen;
   final Future<bool> Function(int) onTurn;
   final bool Function(int) canTurn;
@@ -68,6 +90,9 @@ class BookMotion extends StatefulWidget {
   /// Laid over the current page (edit tab, edit tools).
   final Widget? overlay;
 
+  /// Wraps the stationary current page without changing its dimensions.
+  final Widget Function(Widget page)? decorateCurrentPage;
+
   @override
   State<BookMotion> createState() => _BookMotionState();
 }
@@ -88,28 +113,13 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
   _Motion _motion = _Motion.none;
   int _dragDirection = 0;
   double _drag = 0;
+  bool _playedArrival = false;
   Offset _angle = Offset.zero;
   Offset? _pointerLight;
 
   Future<void> _startOrientation() async {
-    if (_listener != null ||
-        !web.window.matchMedia('(any-pointer: coarse)').matches) {
-      return;
-    }
-    final candidate = globalContext['DeviceOrientationEvent'];
-    if (candidate == null) return;
-    final ctor = candidate as JSObject;
-    final request = ctor['requestPermission'];
-    if (request != null) {
-      try {
-        final result = await ctor
-            .callMethod<JSPromise<JSString>>('requestPermission'.toJS)
-            .toDart;
-        if (result.toDart != 'granted') return;
-      } catch (_) {
-        return;
-      }
-    }
+    if (_listener != null) return;
+    if (!await (widget.openingPermission ?? requestBookOrientation())) return;
     if (!mounted || _listener != null) return;
     _listener = ((web.DeviceOrientationEvent event) {
       final beta = event.beta, gamma = event.gamma;
@@ -165,7 +175,10 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     _startOrientation();
     try {
       await _play(_Motion.opening, from: from);
-      if (mounted) await widget.onOpen();
+      if (mounted) {
+        StudySession.instance.action('diary_open');
+        await widget.onOpen();
+      }
     } on TickerCanceled {
       return;
     } finally {
@@ -182,7 +195,10 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     try {
       if (direction < 0 && widget.atFirstPage) {
         await _play(_Motion.closing, from: from);
-        if (mounted) widget.onClose!();
+        if (mounted) {
+          StudySession.instance.action('diary_close');
+          widget.onClose!();
+        }
         return;
       }
       await _play(
@@ -209,6 +225,29 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     } on TickerCanceled {
       return;
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_playedArrival || widget.openingPermission == null || !widget.open) {
+      return;
+    }
+    _playedArrival = true;
+    _startOrientation();
+    if (_reduced) return;
+    _motion = _Motion.opening;
+    _working = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        await _turn.forward().orCancel;
+      } on TickerCanceled {
+        return;
+      } finally {
+        _settle();
+      }
+    });
   }
 
   @override
@@ -242,18 +281,19 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
       _motion == _Motion.forward ||
       (_motion == _Motion.none && _can(1));
 
-  Widget _edgePosition({required bool left, required double pageW}) =>
-      Positioned(
-        key: ValueKey(left),
-        left: left ? 0 : null,
-        right: left ? null : 0,
-        top: 0,
-        bottom: 0,
-        width: _openingEdge
-            ? math.min(46, pageW * .22)
-            : math.min(70, pageW * .24),
-        child: _edge(left ? -1 : 1, pageW, opening: _openingEdge),
-      );
+  Widget _edgePosition({
+    required bool left,
+    required double pageW,
+    bool single = false,
+  }) => Positioned(
+    key: ValueKey(left),
+    left: left ? 0 : null,
+    right: left ? null : 0,
+    top: 0,
+    bottom: 0,
+    width: _openingEdge ? math.min(46, pageW * .22) : math.min(70, pageW * .24),
+    child: _edge(left ? -1 : 1, pageW, opening: _openingEdge, single: single),
+  );
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -261,14 +301,22 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     builder: (context, _) => LayoutBuilder(
       builder: (context, size) {
         final spread = size.maxWidth >= 560;
-        var pageW = spread ? size.maxWidth / 2 : size.maxWidth;
-        pageW = math.min(pageW, size.maxHeight * (spread ? .8 : 1));
-        final pageH = math.min(size.maxHeight, pageW / (spread ? .64 : .6));
+        final ratio = spread ? .64 : .6;
+        final pageW = math.min(
+          spread ? size.maxWidth / 2 : size.maxWidth,
+          size.maxHeight * ratio,
+        );
+        final pageH = pageW / ratio;
         return Center(
-          child: SizedBox(
-            width: spread ? pageW * 2 : pageW,
-            height: pageH,
-            child: _book(spread, pageW, pageH),
+          child: Semantics(
+            label: '다이어리 본문',
+            container: true,
+            explicitChildNodes: true,
+            child: SizedBox(
+              width: spread ? pageW * 2 : pageW,
+              height: pageH,
+              child: _book(spread, pageW, pageH),
+            ),
           ),
         );
       },
@@ -448,7 +496,13 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     switch (_motion) {
       case _Motion.opening:
         base = current;
-        sheet = _flap(_coverFront(), t);
+        sheet = _leaf(
+          pageW,
+          hingeLeft: true,
+          t: t,
+          front: _coverFront(),
+          back: DiaryCoverLining(title: widget.title),
+        );
       case _Motion.closing:
         base = current;
         sheet = _flap(_coverFront(), 1 - t);
@@ -461,20 +515,53 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
       case _Motion.none:
         base = closed ? _closedCover() : current;
     }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        _motion != _Motion.none
-            ? IgnorePointer(child: base)
-            : closed
-            ? base
-            : _reading(base, pageW, pageH),
-        if (sheet != null) IgnorePointer(child: sheet),
-        if (_leftEdge) _edgePosition(left: true, pageW: pageW),
-        if (_rightEdge) _edgePosition(left: false, pageW: pageW),
-        if (widget.overlay != null && !closed && _motion == _Motion.none)
-          widget.overlay!,
-      ],
+    return RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      gestures: {
+        if (!closed && !_editing)
+          _PageSwipeRecognizer:
+              GestureRecognizerFactoryWithHandlers<_PageSwipeRecognizer>(
+                _PageSwipeRecognizer.new,
+                (recognizer) => recognizer
+                  ..dragStartBehavior = DragStartBehavior.down
+                  ..onlyAcceptDragOnThreshold = true
+                  ..onStart = (_) {
+                    _drag = 0;
+                  }
+                  ..onUpdate = (event) {
+                    if (_working || event.delta.dx == 0) return;
+                    if (_motion == _Motion.none) {
+                      final direction = event.delta.dx < 0 ? 1 : -1;
+                      if (!_can(direction)) return;
+                      _beginDrag(direction);
+                    }
+                    _moveDrag(event.delta.dx, pageW, single: true);
+                  }
+                  ..onEnd = (event) {
+                    if (_motion != _Motion.none) {
+                      _finishDrag(event.primaryVelocity ?? 0, single: true);
+                    }
+                  }
+                  ..onCancel = _cancel,
+              ),
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _motion != _Motion.none
+              ? IgnorePointer(child: base)
+              : closed
+              ? base
+              : _reading(base, pageW, pageH),
+          if (sheet != null) IgnorePointer(child: sheet),
+          if (_leftEdge) _edgePosition(left: true, pageW: pageW, single: true),
+          if (_rightEdge)
+            _edgePosition(left: false, pageW: pageW, single: true),
+          if (widget.overlay != null && !closed && _motion == _Motion.none)
+            widget.overlay!,
+        ],
+      ),
     );
   }
 
@@ -594,99 +681,166 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
         }
         return KeyEventResult.ignored;
       },
-      child: page,
+      child: widget.decorateCurrentPage?.call(page) ?? page,
     ),
   );
 
-  Widget _edge(int direction, double pageW, {bool opening = false}) =>
-      Semantics(
-        excludeSemantics: true,
-        label: opening
-            ? '오른쪽 모서리, 다이어리 펼치기'
-            : direction < 0
-            ? widget.atFirstPage
-                  ? '왼쪽 모서리, 표지 닫기'
-                  : '왼쪽 모서리, 이전 장'
-            : widget.appendsPage
-            ? '오른쪽 모서리, 새 장 추가'
-            : '오른쪽 모서리, 다음 장',
-        hint: '모서리를 끌어 넘기기',
-        button: true,
-        onTap: opening ? _open : () => _next(direction),
-        child: MouseRegion(
-          cursor: SystemMouseCursors.grab,
-          child: Focus(
-            onKeyEvent: (_, event) {
-              if (!opening ||
-                  event is! KeyDownEvent ||
-                  (event.logicalKey != LogicalKeyboardKey.enter &&
-                      event.logicalKey != LogicalKeyboardKey.space)) {
-                return KeyEventResult.ignored;
-              }
-              _open();
-              return KeyEventResult.handled;
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragStart: (_) {
-                if (_working) return;
-                _dragDirection = direction;
-                _drag = 0;
-                setState(
-                  () => _motion = opening
-                      ? _Motion.opening
-                      : direction > 0
-                      ? _Motion.forward
-                      : widget.atFirstPage
-                      ? _Motion.closing
-                      : _Motion.backward,
-                );
-              },
-              onHorizontalDragUpdate: (event) {
-                if (_working || _dragDirection != direction) return;
-                _drag -= event.delta.dx * direction;
-                _turn.value = (_drag / (pageW * 1.6)).clamp(0, .92);
-              },
-              onHorizontalDragEnd: (event) {
-                if (_working || _dragDirection != direction) return;
-                final forwardFling =
-                    _drag > 0 &&
-                    -(event.primaryVelocity ?? 0) * direction > 650;
-                if (_turn.value >= .22 || forwardFling) {
-                  if (opening) {
-                    _open(from: _turn.value);
-                  } else {
-                    _next(direction, from: _turn.value);
-                  }
-                } else {
-                  _cancel();
-                }
-              },
-              onHorizontalDragCancel: _cancel,
-              child: Align(
-                alignment: direction > 0
-                    ? Alignment.bottomRight
-                    : Alignment.bottomLeft,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: !opening && direction > 0 && widget.appendsPage
-                      ? const Tooltip(
-                          message: '넘기면 새 장이 추가돼요',
-                          child: Icon(
-                            Icons.note_add_outlined,
-                            size: 20,
-                            color: Color(0xff8b7358),
-                          ),
-                        )
-                      : Icon(
-                          direction > 0 ? Icons.turn_left : Icons.turn_right,
-                          size: 16,
-                          color: const Color(0xff8b7358),
-                        ),
+  void _beginDrag(int direction, {bool opening = false}) {
+    if (_working) return;
+    _dragDirection = direction;
+    _drag = 0;
+    setState(
+      () => _motion = opening
+          ? _Motion.opening
+          : direction > 0
+          ? _Motion.forward
+          : widget.atFirstPage
+          ? _Motion.closing
+          : _Motion.backward,
+    );
+  }
+
+  void _moveDrag(double dx, double pageW, {required bool single}) {
+    if (_working) return;
+    _drag -= dx * _dragDirection;
+    final distance = single ? (pageW * .75).clamp(130.0, 240.0) : pageW * 1.6;
+    _turn.value = (_drag / distance).clamp(0, .92);
+  }
+
+  void _finishDrag(
+    double velocity, {
+    required bool single,
+    bool opening = false,
+  }) {
+    if (_working) return;
+    final forwardFling =
+        _drag > 12 && -velocity * _dragDirection > (single ? 360 : 650);
+    if (_turn.value < .22 && !forwardFling) {
+      _cancel();
+      return;
+    }
+    if (opening) {
+      _open(from: _turn.value);
+    } else {
+      _next(_dragDirection, from: _turn.value);
+    }
+  }
+
+  Widget _edge(
+    int direction,
+    double pageW, {
+    required bool opening,
+    required bool single,
+  }) => Semantics(
+    excludeSemantics: true,
+    label: opening
+        ? '오른쪽 모서리, 다이어리 펼치기'
+        : direction < 0
+        ? widget.atFirstPage
+              ? '왼쪽 모서리, 표지 닫기'
+              : '왼쪽 모서리, 이전 장'
+        : widget.appendsPage
+        ? '오른쪽 모서리, 새 장 추가'
+        : '오른쪽 모서리, 다음 장',
+    hint: '모서리를 끌어 넘기기',
+    button: true,
+    onTap: opening ? _open : () => _next(direction),
+    child: MouseRegion(
+      cursor: SystemMouseCursors.grab,
+      child: Focus(
+        onKeyEvent: (_, event) {
+          if (!opening ||
+              event is! KeyDownEvent ||
+              (event.logicalKey != LogicalKeyboardKey.enter &&
+                  event.logicalKey != LogicalKeyboardKey.space)) {
+            return KeyEventResult.ignored;
+          }
+          _open();
+          return KeyEventResult.handled;
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: single && !opening
+              ? null
+              : (_) => _beginDrag(direction, opening: opening),
+          onHorizontalDragUpdate: single && !opening
+              ? null
+              : (event) => _moveDrag(event.delta.dx, pageW, single: single),
+          onHorizontalDragEnd: single && !opening
+              ? null
+              : (event) => _finishDrag(
+                  event.primaryVelocity ?? 0,
+                  single: single,
+                  opening: opening,
                 ),
-              ),
+          onHorizontalDragCancel: single && !opening ? null : _cancel,
+          child: Align(
+            alignment: direction > 0
+                ? Alignment.bottomRight
+                : Alignment.bottomLeft,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: !opening && direction > 0 && widget.appendsPage
+                  ? const Tooltip(
+                      message: '넘기면 새 장이 추가돼요',
+                      child: Icon(
+                        Icons.note_add_outlined,
+                        size: 20,
+                        color: Color(0xff8b7358),
+                      ),
+                    )
+                  : Icon(
+                      direction > 0 ? Icons.turn_left : Icons.turn_right,
+                      size: 16,
+                      color: const Color(0xff8b7358),
+                    ),
             ),
           ),
         ),
+      ),
+    ),
+  );
+}
+
+/// Let the outer vertical scroll win near-diagonal touches on a single page.
+class _PageSwipeRecognizer extends HorizontalDragGestureRecognizer {
+  Offset _travel = Offset.zero;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      !_trackingPointer && super.isPointerAllowed(event);
+
+  bool _trackingPointer = false;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _trackingPointer = true;
+    _travel = Offset.zero;
+    super.addAllowedPointer(event);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerMoveEvent) _travel += event.delta;
+    if (event is PointerPanZoomUpdateEvent) _travel = event.pan;
+    super.handleEvent(event);
+  }
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) =>
+      _travel.dx.abs() > _travel.dy.abs() * 1.25 &&
+      super.hasSufficientGlobalDistanceToAccept(
+        pointerDeviceKind,
+        deviceTouchSlop,
       );
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _trackingPointer = false;
+    super.didStopTrackingLastPointer(pointer);
+  }
 }

@@ -1,3 +1,4 @@
+import 'studio/study_session.dart';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
@@ -95,6 +96,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
   }
 
   Future<void> search() async {
+    StudySession.instance.action('goods_photo_search');
     if (busy || readingText) return;
     final token = ++generation;
     setState(() {
@@ -156,6 +158,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
   }
 
   Future<void> findBarcode({bool scan = false}) async {
+    StudySession.instance.action(scan ? 'barcode_scan' : 'barcode_search');
     if (barcodeBusy || readingText) return;
     setState(() {
       barcodeBusy = true;
@@ -270,6 +273,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
   }
 
   Future<void> useBarcodeProduct(Map<String, dynamic> item, String code) async {
+    StudySession.instance.action('barcode_select_product');
     final confirmationId = barcodeConfirmationId;
     final samplePhoto = _albumProductPhoto(item, code);
     if (confirmationId == null && samplePhoto == null) {
@@ -355,6 +359,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
   }
 
   Future<void> readPackageText() async {
+    StudySession.instance.action('goods_read_text');
     if (readingText || barcodeBusy || busy) return;
     setState(() {
       readingText = true;

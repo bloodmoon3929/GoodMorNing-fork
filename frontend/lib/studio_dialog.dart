@@ -7,6 +7,7 @@ int _openDialogs = 0;
 Future<T?> showStudioDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  String screen = 'dialog',
 }) async {
   if (web.document.getElementById('goodmorning-dialog-pointer-style') == null) {
     final style = web.HTMLStyleElement()
@@ -21,6 +22,7 @@ Future<T?> showStudioDialog<T>({
     return await showDialog<T>(
       context: context,
       useRootNavigator: true,
+      routeSettings: RouteSettings(name: screen),
       builder: builder,
     );
   } finally {

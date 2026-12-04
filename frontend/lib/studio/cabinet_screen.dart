@@ -1,3 +1,4 @@
+import 'study_session.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -24,6 +25,7 @@ class CabinetScreen extends StatefulWidget {
     required this.onOpenBook,
     required this.onNewBook,
     required this.onAssets,
+    required this.onNewPolaroid,
   });
   final NotebookViewModel model;
 
@@ -32,7 +34,7 @@ class CabinetScreen extends StatefulWidget {
   final bool wide, connected;
   final List<Map<String, dynamic>> assets, polaroids;
   final ValueChanged<String> onOpenBook;
-  final VoidCallback onNewBook, onAssets;
+  final VoidCallback onNewBook, onAssets, onNewPolaroid;
 
   @override
   State<CabinetScreen> createState() => _CabinetScreenState();
@@ -40,6 +42,7 @@ class CabinetScreen extends StatefulWidget {
 
 class _CabinetScreenState extends State<CabinetScreen> {
   bool unlocked = false;
+  final _door = GlobalKey();
 
   static Color doorColor(Object? name) => switch (name) {
     'rose' => const Color(0xffe3b4bc),
@@ -48,7 +51,7 @@ class _CabinetScreenState extends State<CabinetScreen> {
     _ => const Color(0xffa7d0ae),
   };
 
-  void _add(Map<String, dynamic> asset) {
+  void _add(Map<String, dynamic> asset, {Offset? position}) {
     final model = widget.model;
     if (model.busy || !widget.connected || model.document == null) return;
     if (!model.editing) {
@@ -56,12 +59,16 @@ class _CabinetScreenState extends State<CabinetScreen> {
       model.edit();
     }
     final photo = asset['kind'] == 'photo';
-    if (!model.add(
-      photo
-          ? NotebookRepository.polaroid(asset)
-          : NotebookRepository.sticker(asset),
-      photo: photo,
-    )) {
+    final placement = photo
+        ? NotebookRepository.polaroid(asset)
+        : NotebookRepository.sticker(asset);
+    final bounds = _door.currentContext?.findRenderObject();
+    if (position != null && bounds is RenderBox && bounds.hasSize) {
+      final point = bounds.globalToLocal(position);
+      placement['x'] = (100 * point.dx / bounds.size.width).clamp(0, 100);
+      placement['y'] = (100 * point.dy / bounds.size.height).clamp(0, 100);
+    }
+    if (!model.add(placement, photo: photo)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(photo ? '금고에 사진을 더 붙일 수 없어요.' : '금고에 스티커를 더 붙일 수 없어요.'),
@@ -92,11 +99,13 @@ class _CabinetScreenState extends State<CabinetScreen> {
         onAssets: widget.onAssets,
         horizontal: !widget.wide,
         onAdd: _add,
+        onNewPolaroid: widget.onNewPolaroid,
       );
       return StudioBookLayout(
         after: widget.wide && editing
             ? SizedBox(width: 236, child: drawer)
             : null,
+        footerLabel: !widget.wide && editing ? '금고 보물함' : null,
         title: name.isEmpty ? '내 금고' : name,
         subtitle: editing
             ? '보물함에서 스티커나 폴라로이드를 골라 금고 문에 붙이고 끌어서 옮겨요.'
@@ -114,12 +123,20 @@ class _CabinetScreenState extends State<CabinetScreen> {
                 books: widget.books,
                 onUnlock: editing
                     ? null
-                    : () => setState(() => unlocked = true),
-                onLock: editing ? null : () => setState(() => unlocked = false),
+                    : () {
+                        StudySession.instance.action('safe_unlock');
+                        setState(() => unlocked = true);
+                      },
+                onLock: editing
+                    ? null
+                    : () {
+                        StudySession.instance.action('safe_close');
+                        setState(() => unlocked = false);
+                      },
                 onOpenBook: widget.onOpenBook,
                 onNewBook: widget.connected ? widget.onNewBook : null,
                 door: doc.items.isNotEmpty || doc.photos.isNotEmpty || editing
-                    ? SafeDoorBoard(document: doc, model: model)
+                    ? _doorBoard(doc, model)
                     : null,
               ),
             ),
@@ -127,10 +144,10 @@ class _CabinetScreenState extends State<CabinetScreen> {
               Positioned(
                 top: 0,
                 right: 0,
-                child: IconButton.filledTonal(
-                  tooltip: '금고 꾸미기',
+                child: FilledButton.tonalIcon(
                   onPressed: model.busy ? null : _decorate,
-                  icon: const Icon(Icons.auto_fix_high_outlined),
+                  icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
+                  label: const Text('금고 꾸미기'),
                 ),
               ),
           ],
@@ -170,6 +187,29 @@ class _CabinetScreenState extends State<CabinetScreen> {
       );
     },
   );
+
+  Widget _doorBoard(NotebookDocument document, NotebookViewModel model) {
+    final board = SafeDoorBoard(key: _door, document: document, model: model);
+    if (!model.editing) return board;
+    return DragTarget<Map<String, dynamic>>(
+      onWillAcceptWithDetails: (_) => !model.busy,
+      onAcceptWithDetails: (details) =>
+          _add(details.data, position: details.offset),
+      builder: (_, candidates, _) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: candidates.isEmpty
+                ? Colors.white54
+                : Theme.of(context).colorScheme.primary,
+            width: candidates.isEmpty ? 1 : 2,
+          ),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: board,
+      ),
+    );
+  }
 
   Future<void> _style(BuildContext context, Map<String, dynamic> style) async {
     final controller = TextEditingController(

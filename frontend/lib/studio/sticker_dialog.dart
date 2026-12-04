@@ -1,3 +1,4 @@
+import 'study_session.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -152,6 +153,7 @@ class _StickerDialogState extends State<StickerDialog> {
   });
 
   Future<void> openSampleAlbum() async {
+    StudySession.instance.action('sample_album_open');
     final sample = await pickDemoPhoto(context, onDevicePhotos: pick);
     if (sample != null && mounted) await pickSample(sample);
   }
@@ -176,6 +178,7 @@ class _StickerDialogState extends State<StickerDialog> {
   }
 
   Future<void> showPreview() async {
+    StudySession.instance.action('sticker_crop_preview');
     if (busy || photo == null) return;
     if (!wholeImage && (box == null || box!.width < .02 || box!.height < .02)) {
       setState(() => error = '굿즈를 감싸는 영역을 조금 더 크게 그려 주세요.');
@@ -313,11 +316,14 @@ class _StickerDialogState extends State<StickerDialog> {
         )
       else
         TextButton(
-          onPressed: () => setState(() {
-            preview = null;
-            wholeImage = false;
-            error = null;
-          }),
+          onPressed: () {
+            StudySession.instance.action('sticker_crop_retry');
+            setState(() {
+              preview = null;
+              wholeImage = false;
+              error = null;
+            });
+          },
           child: const Text('영역 다시 선택'),
         ),
       FilledButton(

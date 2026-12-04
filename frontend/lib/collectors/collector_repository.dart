@@ -1,3 +1,4 @@
+import '../studio/study_session.dart';
 import '../api.dart';
 
 class CollectorCard {
@@ -58,15 +59,25 @@ class CollectorRepository {
         await Api.get('/api/collectors/diaries/${card.readerId}'),
       );
 
-  Future<Map<String, dynamic>> requestFriend(CollectorCard card) async =>
+  Future<Map<String, dynamic>> requestFriend(CollectorCard card) async {
+    StudySession.instance.action('friend_request');
+    return Map<String, dynamic>.from(
+      await Api.post('/api/collectors/friends/${card.readerId}/request'),
+    );
+  }
+
+  Future<Map<String, dynamic>> profile(String publicId) async =>
       Map<String, dynamic>.from(
-        await Api.post('/api/collectors/friends/${card.id}/request'),
+        await Api.get('/api/collectors/profiles/$publicId'),
       );
 
   Future<List<Map<String, dynamic>>> friends() async =>
       List<Map<String, dynamic>>.from(await Api.get('/api/collectors/friends'));
 
   Future<void> respond(String thread, bool accept) async {
+    StudySession.instance.action(
+      accept ? 'friend_accept' : 'friend_remove_or_decline',
+    );
     await Api.post('/api/collectors/friends/$thread/respond', {
       'accept': accept,
     });

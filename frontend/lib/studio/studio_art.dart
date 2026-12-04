@@ -17,10 +17,11 @@ class DiaryCover extends StatelessWidget {
     this.title = '나의 수집 다이어리',
     this.hint,
     this.onTitleTap,
+    this.onOpen,
   });
   final String title;
   final String? hint;
-  final VoidCallback? onTitleTap;
+  final VoidCallback? onTitleTap, onOpen;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -96,6 +97,29 @@ class DiaryCover extends StatelessWidget {
             top: h * .24,
             child: _Label(title: title, hint: hint, onTitleTap: onTitleTap),
           ),
+          if (onOpen != null)
+            Positioned(
+              left: spine + 12,
+              right: w * .11 + 20,
+              bottom: 24,
+              child: Center(
+                child: Semantics(
+                  button: true,
+                  label: '$title 펼치기',
+                  excludeSemantics: true,
+                  onTap: onOpen,
+                  child: TextButton(
+                    onPressed: onOpen,
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xffffedcc),
+                      backgroundColor: const Color(0xff265249),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                    child: const Text('펼치기'),
+                  ),
+                ),
+              ),
+            ),
         ],
       );
     },

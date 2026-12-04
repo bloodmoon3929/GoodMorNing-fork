@@ -12,7 +12,7 @@ use crate::repository::{CollectorRepository, DiaryRepository, FileStore, PageRep
 use crate::service::collector_presenter::{
     presentCard, presentGuestbook, presentPublicDiary, presentPublication, presentVisit,
 };
-use crate::service::diary_access::{browseReaderId, openPublicDiary};
+use crate::service::diary_access::{browseReaderId, openPublicDiary, parseIdentifier};
 use crate::service::radar_service::RadarService;
 use crate::service::snapshot_rules::{SnapshotCandidate, readSnapshotCandidates};
 use crate::state::AppState;
@@ -49,6 +49,18 @@ impl<'state> CollectorService<'state> {
         Ok(())
     }
 
+    pub async fn readCollectorProfile(&self, publicId: &str) -> ApiResult<Value> {
+        let profile = self.collectors().findByPublicId(parseIdentifier(publicId)?).await?
+            .ok_or(ApiError::reportMissing(ErrorMessage::CollectorNotFound))?;
+        let books = self.shares().listProfileBooks(profile.getUserId()).await?;
+        let mut data = presentCard(&profile, None);
+        let diaries: Vec<Value> = books.into_iter().map(|(id, title)| {
+            json!({"reader_id": browseReaderId(id), "title": title})
+        }).collect();
+        data.insert("diaries".to_owned(), Value::Array(diaries));
+        Ok(Value::Object(data))
+    }
+
     pub async fn listBrowse(&self) -> ApiResult<Value> {
         let rows = self.shares().listBrowseShares(self.getUserId(), 100).await?;
         let mut cards = Vec::with_capacity(rows.len());
@@ -83,13 +95,20 @@ impl<'state> CollectorService<'state> {
         let firstPage = PageAddress::makeDiaryPage(reference, 1).formatPageKey();
         let mut snapshot = DiarySnapshot::new(firstPage.clone(), diary.getDiaryTitle().to_owned(), Vec::new());
         if !pages.first().is_some_and(|(number, _)| *number == 1) {
-            snapshot.addPage(firstPage, Value::Null, Vec::new());
+            snapshot.addPage(firstPage, Value::Null, self.starterRows(reference).await?);
         }
         for (number, body) in pages {
             let page = PageAddress::makeDiaryPage(reference, number).formatPageKey();
             snapshot.addPage(page, publicPaperStyle(&body), self.buildSnapshotRows(&body).await?);
         }
         Ok(snapshot)
+    }
+
+    async fn starterRows(&self, reference: BookReference) -> ApiResult<Vec<SnapshotRow>> {
+        if reference == BookReference::FirstDiary {
+            return self.buildSnapshotRows(&starterPageBody()).await;
+        }
+        Ok(Vec::new())
     }
 
     pub async fn withdrawBrowse(&self, diaryId: Uuid) -> ApiResult<Value> {
@@ -102,7 +121,8 @@ impl<'state> CollectorService<'state> {
         let pageMissing = ApiError::reportMissing(ErrorMessage::PublicationPageMissing);
         let diary = self.findOwnDiary(bookReference).await?.ok_or(pageMissing)?;
         let pageBody = PageRepository::new(self.appState.getDatabasePool()).readPageBody(diary.getDiaryId(), pageNumber).await?;
-        let pageBody = pageBody.ok_or(ApiError::reportMissing(ErrorMessage::PublicationPageMissing))?;
+        let pageBody = pageBody.or_else(|| (bookReference == BookReference::FirstDiary && pageNumber == 1).then(starterPageBody))
+            .ok_or(ApiError::reportMissing(ErrorMessage::PublicationPageMissing))?;
         let rows = self.buildSnapshotRows(&pageBody).await?;
         if rows.is_empty() {
             return Err(ApiError::rejectInput(ErrorMessage::PublicationEmpty));
@@ -126,6 +146,7 @@ impl<'state> CollectorService<'state> {
                 let caption = candidate.getCaption().to_owned();
                 let mut row = SnapshotRow::new(candidate.getKind().getText().to_owned(), media, candidate.getPlacement().clone(), caption);
                 row.attachGoodsTitle(goodsTitle);
+                row.attachTape(candidate.getTape());
                 rows.push(row);
             }
         }
@@ -253,6 +274,13 @@ impl<'state> CollectorService<'state> {
     fn collectors(&self) -> CollectorRepository<'state> {
         CollectorRepository::new(self.appState.getDatabasePool())
     }
+}
+
+fn starterPageBody() -> Value {
+    json!({
+        "items": [{"preview": {"__gmAsset": "2026_11_24_08_16"}, "caption": "토끼인형", "x": 52, "y": 44, "size": 32, "rotation": -8}],
+        "diaryLayout": [{"source": "photozone", "caption": "첫 굿즈 나들이", "tape": "mint", "x": 8, "y": 10, "size": 40, "rotation": -6}]
+    })
 }
 
 fn publicPaperStyle(body: &Value) -> Value {
