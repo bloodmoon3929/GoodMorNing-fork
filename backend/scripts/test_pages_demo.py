@@ -441,6 +441,35 @@ with tempfile.TemporaryDirectory() as temp:
         print('Mobile diagonal scroll, tap-to-place and long-press drag at a specific point passed.', flush=True)
         assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
         open_url('')
+
+        def mobile_header_anchors(study_label):
+            radar = page.get_by_role('button', name='시연 레이더', exact=True)
+            account = page.get_by_role('button', name='시연 저장소', exact=True)
+            study = page.get_by_role('button', name=study_label, exact=True)
+            for control in (radar, account, study):
+                expect(control).to_be_in_viewport()
+            radar_box = radar.bounding_box()
+            account_box = account.bounding_box()
+            study_box = study.bounding_box()
+            width = page.evaluate('innerWidth')
+            assert 0 <= width - (account_box['x'] + account_box['width']) <= 12, account_box
+            assert abs(account_box['x'] - (radar_box['x'] + radar_box['width'])) <= 4, (radar_box, account_box)
+            assert study_box['x'] + study_box['width'] <= radar_box['x'] + 1, (study_box, radar_box)
+            assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+            return radar_box['x'], account_box['x']
+
+        for mobile_width in (280, 320, 360, 390):
+            page.set_viewport_size({'width': mobile_width, 'height': 844})
+            idle = mobile_header_anchors('측정 시작')
+            page.get_by_role('button', name='측정 시작', exact=True).tap()
+            page.get_by_role('button', name='측정 시작', exact=True).last.tap()
+            active = mobile_header_anchors('측정 종료')
+            assert all(abs(a - b) <= 1 for a, b in zip(idle, active)), (idle, active)
+            page.get_by_role('button', name='측정 종료', exact=True).tap()
+            stopped = mobile_header_anchors('측정 시작')
+            assert all(abs(a - b) <= 1 for a, b in zip(idle, stopped)), (idle, stopped)
+        print('Mobile radar and account stayed adjacent at the right edge in every study state.', flush=True)
+
         page.get_by_role('button', name='측정 시작', exact=True).tap()
         page.get_by_role('button', name='측정 시작', exact=True).last.tap()
         expect(page.get_by_role('button', name='측정 종료')).to_be_visible()

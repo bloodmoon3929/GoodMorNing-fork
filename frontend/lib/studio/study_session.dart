@@ -371,7 +371,9 @@ class _StudyNavigation extends NavigatorObserver {
 }
 
 class StudyControl extends StatelessWidget {
-  const StudyControl({super.key});
+  const StudyControl({super.key, this.compact = false});
+
+  final bool compact;
 
   Future<void> _confirmStart(BuildContext context, StudySession study) async {
     await showStudioDialog<void>(
@@ -457,49 +459,64 @@ class StudyControl extends StatelessWidget {
     }
   }
 
+  void _toggle(BuildContext context, StudySession study) {
+    if (!study.active) {
+      _confirmStart(context, study);
+      return;
+    }
+    study.stop();
+    if (!Api.demo) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('측정을 종료했어요. 측정 기록에서 서버 저장 상태를 볼 수 있어요.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final study = StudySession.instance;
     return ListenableBuilder(
       listenable: study,
-      builder: (context, _) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (study.storageFailed)
-            const Tooltip(
-              message: '측정 기록을 저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.',
-              child: Icon(Icons.warning_amber, color: Colors.deepOrange),
-            ),
-          if (!study.active)
-            IconButton(
-              tooltip: '측정 기록',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _showRecords(context, study),
-              icon: const Icon(Icons.download_outlined, size: 19),
-            ),
-          TextButton(
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 44),
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-            ),
-            onPressed: study.active
-                ? () {
-                    study.stop();
-                    if (!Api.demo) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            '측정을 종료했어요. 측정 기록에서 서버 저장 상태를 볼 수 있어요.',
-                          ),
-                        ),
-                      );
-                    }
-                  }
-                : () => _confirmStart(context, study),
-            child: Text(study.active ? '측정 종료' : '측정 시작'),
-          ),
-        ],
-      ),
+      builder: (context, _) {
+        final label = study.active ? '측정 종료' : '측정 시작';
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (study.storageFailed)
+              const Tooltip(
+                message: '측정 기록을 저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.',
+                child: Icon(Icons.warning_amber, color: Colors.deepOrange),
+              ),
+            if (!study.active)
+              IconButton(
+                tooltip: '측정 기록',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _showRecords(context, study),
+                icon: const Icon(Icons.download_outlined, size: 19),
+              ),
+            if (compact)
+              IconButton(
+                tooltip: label,
+                onPressed: () => _toggle(context, study),
+                icon: Icon(
+                  study.active
+                      ? Icons.stop_circle_outlined
+                      : Icons.play_circle_outline,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              )
+            else
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                onPressed: () => _toggle(context, study),
+                child: Text(label),
+              ),
+          ],
+        );
+      },
     );
   }
 }
