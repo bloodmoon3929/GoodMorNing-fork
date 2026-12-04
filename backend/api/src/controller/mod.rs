@@ -101,6 +101,7 @@ fn buildStudioRoutes() -> Router<AppState> {
         .route("/api/assets/{assetId}/trash", post(asset_controller::trashAsset))
         .route("/api/trash", get(asset_controller::listTrash))
         .route("/api/trash/{assetId}/restore", post(asset_controller::restoreAsset))
+        .route("/api/trash/{assetId}/purge", post(asset_controller::purgeAsset))
         .route("/files/{assetId}/{fileName}", get(asset_controller::serveAssetFile))
         .route("/api/jobs", get(sticker_controller::listJobs))
         .route("/api/diaries", get(notebook_controller::listPrototypeDiaries))
@@ -123,6 +124,8 @@ fn buildUploadRoutes() -> Router<AppState> {
 /// public id for `request`, a thread id for `respond`.
 fn buildCollectorRoutes() -> Router<AppState> {
     Router::new()
+        .route("/api/collectors/browse", get(collector_controller::listBrowse).post(collector_controller::publishBrowse))
+        .route("/api/collectors/browse/{diary_id}/withdraw", post(collector_controller::withdrawBrowse))
         .route("/api/collectors/publication", get(collector_controller::readPublication).post(collector_controller::publishPage))
         .route("/api/collectors/diaries/{publicId}", get(collector_controller::openDiary))
         .route("/api/collectors/diaries/{publicId}/image/{slot}", get(collector_controller::serveDiaryImage))

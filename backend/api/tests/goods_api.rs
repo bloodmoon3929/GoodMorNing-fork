@@ -240,7 +240,7 @@ async fn catalogManagersSaveRetireAndThePresentationListsVerifiedProducts() {
     assert_eq!((listed["items"].as_array().unwrap().len(), listed["more"].as_bool()), (1, Some(false)));
     let presentation = server.send("GET", "/api/presentation/catalog", None, None).await.json();
     assert_eq!((presentation["verified_total"].as_i64(), presentation["verified"][0]["title"].as_str()), (Some(1), Some("반달이 키링")));
-    assert_eq!(presentation["seed"].as_array().unwrap().len(), 21);
+    assert_eq!(presentation["seed"].as_array().unwrap().len(), 23);
 
     let wrongName = server.send("POST", "/api/admin/catalog/retire", Some(&manager.token), Some(json!({"variant_id": variantId, "version": 2, "confirm_name": "다른 이름"}))).await;
     assert_eq!(wrongName.detail(), "삭제할 상품명을 정확히 입력해 주세요.");

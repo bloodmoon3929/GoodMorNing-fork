@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'book_board.dart';
+
 /// Interactive lighting preview for the sticker's transparent thumbnail.
 class StickerPreview extends StatefulWidget {
-  const StickerPreview({super.key, required this.child});
+  const StickerPreview({super.key, required this.image});
 
-  final Widget child;
+  final Object image;
 
   @override
   State<StickerPreview> createState() => _StickerPreviewState();
@@ -42,21 +44,10 @@ class _StickerPreviewState extends State<StickerPreview> {
                 ..setEntry(3, 2, .001)
                 ..rotateX(-_tilt.dy * .34)
                 ..rotateY(_tilt.dx * .42),
-              child: ShaderMask(
-                blendMode: BlendMode.srcATop,
-                shaderCallback: (rect) => LinearGradient(
-                  begin: Alignment(_tilt.dx - 1, _tilt.dy - .7),
-                  end: Alignment(_tilt.dx + 1, _tilt.dy + .7),
-                  colors: [
-                    Colors.transparent,
-                    const Color(
-                      0xffffe7b1,
-                    ).withValues(alpha: .46 * _tilt.distance.clamp(0, 1)),
-                    Colors.transparent,
-                  ],
-                  stops: const [.36, .50, .64],
-                ).createShader(rect),
-                child: widget.child,
+              child: GlossySticker(
+                image: widget.image,
+                light: _tilt,
+                strength: .2 + .8 * _tilt.distance.clamp(0, 1),
               ),
             ),
           ),

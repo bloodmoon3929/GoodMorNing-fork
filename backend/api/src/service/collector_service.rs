@@ -12,7 +12,7 @@ use crate::repository::{CollectorRepository, DiaryRepository, FileStore, PageRep
 use crate::service::collector_presenter::{
     presentCard, presentGuestbook, presentPublicDiary, presentPublication, presentVisit,
 };
-use crate::service::diary_access::openPublicDiary;
+use crate::service::diary_access::{browseReaderId, openPublicDiary};
 use crate::service::radar_service::RadarService;
 use crate::service::snapshot_rules::{SnapshotCandidate, readSnapshotCandidates};
 use crate::state::AppState;
@@ -44,6 +44,36 @@ impl<'state> CollectorService<'state> {
     }
 
     async fn publishDiaryPage(&self, pageKey: &str) -> ApiResult<()> {
+        let (diaryId, pageNumber, snapshot) = self.snapshotPage(pageKey).await?;
+        self.shares().publishDiary(self.getUserId(), (diaryId, pageNumber), &snapshot).await?;
+        Ok(())
+    }
+
+    pub async fn listBrowse(&self) -> ApiResult<Value> {
+        let rows = self.shares().listBrowseShares(self.getUserId(), 100).await?;
+        let mut cards = Vec::with_capacity(rows.len());
+        for (owner, share) in rows {
+            let own = owner.getUserId() == self.getUserId();
+            let mut card = presentCard(&owner, Some(share.getSnapshot().getTitle()));
+            card.insert("reader_id".to_owned(), json!(browseReaderId(share.getDiaryId())));
+            card.insert("own".to_owned(), json!(own));
+            cards.push(Value::Object(card));
+        }
+        Ok(Value::Array(cards))
+    }
+
+    pub async fn publishBrowse(&self, pageKey: &str) -> ApiResult<Value> {
+        let (diaryId, _, snapshot) = self.snapshotPage(pageKey).await?;
+        self.shares().publishBrowse(diaryId, &snapshot).await?;
+        self.listBrowse().await
+    }
+
+    pub async fn withdrawBrowse(&self, diaryId: Uuid) -> ApiResult<Value> {
+        self.shares().withdrawBrowse(diaryId, self.getUserId()).await?;
+        self.listBrowse().await
+    }
+
+    async fn snapshotPage(&self, pageKey: &str) -> ApiResult<(Uuid, i32, DiarySnapshot)> {
         let (bookReference, pageNumber) = parseDiaryPageKey(pageKey)?;
         let pageMissing = ApiError::reportMissing(ErrorMessage::PublicationPageMissing);
         let diary = self.findOwnDiary(bookReference).await?.ok_or(pageMissing)?;
@@ -54,8 +84,7 @@ impl<'state> CollectorService<'state> {
             return Err(ApiError::rejectInput(ErrorMessage::PublicationEmpty));
         }
         let snapshot = DiarySnapshot::new(pageKey.to_owned(), diary.getDiaryTitle().to_owned(), rows);
-        self.shares().publishDiary(self.getUserId(), (diary.getDiaryId(), pageNumber), &snapshot).await?;
-        Ok(())
+        Ok((diary.getDiaryId(), pageNumber, snapshot))
     }
 
     async fn findOwnDiary(&self, bookReference: BookReference) -> ApiResult<Option<Diary>> {
@@ -138,8 +167,7 @@ impl<'state> CollectorService<'state> {
     /// `{entries, own_note}` of one published diary.
     pub async fn readDiaryGuestbook(&self, publicIdText: &str) -> ApiResult<Value> {
         let openedDiary = openPublicDiary(self.appState, self.member, publicIdText).await?;
-        let diaryId = openedDiary.getShare().getDiaryId();
-        self.presentDiaryGuestbook(diaryId, openedDiary.getOwner().getUserId()).await
+        self.presentDiaryGuestbook(openedDiary.getGuestbookScope(), openedDiary.getOwner().getUserId()).await
     }
 
     /// Leaves, replaces or (with an empty note) removes the caller's note.
@@ -149,19 +177,19 @@ impl<'state> CollectorService<'state> {
         if ownerId == self.getUserId() {
             return Err(ApiError::rejectInput(ErrorMessage::OwnGuestbookNote));
         }
-        let diaryId = openedDiary.getShare().getDiaryId();
+        let scope = openedDiary.getGuestbookScope();
         if note.is_empty() {
-            self.collectors().deleteNote(diaryId, self.getUserId()).await?;
-            return self.presentDiaryGuestbook(diaryId, ownerId).await;
+            self.collectors().deleteNote(scope, self.getUserId()).await?;
+            return self.presentDiaryGuestbook(scope, ownerId).await;
         }
-        self.collectors().saveNote(diaryId, self.getUserId(), note).await?;
-        self.presentDiaryGuestbook(diaryId, ownerId).await
+        self.collectors().saveNote(scope, self.getUserId(), note).await?;
+        self.presentDiaryGuestbook(scope, ownerId).await
     }
 
-    async fn presentDiaryGuestbook(&self, diaryId: Uuid, ownerId: Uuid) -> ApiResult<Value> {
+    async fn presentDiaryGuestbook(&self, scope: (Uuid, bool), ownerId: Uuid) -> ApiResult<Value> {
         let entryLimit = SocialLimit::GuestbookEntries.getValue();
-        let entries = self.collectors().listGuestbook((Some(diaryId), ownerId), self.getUserId(), entryLimit).await?;
-        let ownNote = self.collectors().readOwnNote(diaryId, self.getUserId()).await?.unwrap_or_default();
+        let entries = self.collectors().listGuestbook((Some(scope), ownerId), self.getUserId(), entryLimit).await?;
+        let ownNote = self.collectors().readOwnNote(scope, self.getUserId()).await?.unwrap_or_default();
         Ok(presentGuestbook(&entries, &ownNote))
     }
 

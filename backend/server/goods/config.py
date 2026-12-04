@@ -9,7 +9,7 @@ MODEL_REVISION = 'f9972ac22e696a105c482202646979e33e4b5a1e'
 USER_AGENT = 'GoodMorNing-Collector/1.0 (+https://github.com/niraaah/GoodMorNing)'
 PRODUCT_HOSTS = ('naver.com', 'coupang.com', 'coupa.ng', 'pokemonstore.co.kr', 'daewonshop.com',
                  'apppokemon.com', 'amiami.com', 'goodsmile.com', 'suruga-ya.jp', 'pokemoncenter-online.com',
-                 'gashapon.jp', 'koreannet.or.kr')
+                 'gashapon.jp', 'koreannet.or.kr', 'chiikawamarket.jp', 'bandainamco-am.co.jp')
 
 def egress_proxy():
     # Runtime isolation must fail closed, not silently use a direct host connection.

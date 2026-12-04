@@ -12,9 +12,15 @@ const _brass = [Color(0xfff3dca0), Color(0xffc9a45c), Color(0xff8e6d32)];
 
 /// Closed diary: leather hardcover over a visible block of pages.
 class DiaryCover extends StatelessWidget {
-  const DiaryCover({super.key, this.title = '나의 수집 다이어리', this.hint});
+  const DiaryCover({
+    super.key,
+    this.title = '나의 수집 다이어리',
+    this.hint,
+    this.onTitleTap,
+  });
   final String title;
   final String? hint;
+  final VoidCallback? onTitleTap;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -88,7 +94,7 @@ class DiaryCover extends StatelessWidget {
             left: spine + 14,
             right: w * .11 + 26,
             top: h * .24,
-            child: _Label(title: title, hint: hint),
+            child: _Label(title: title, hint: hint, onTitleTap: onTitleTap),
           ),
         ],
       );
@@ -97,73 +103,92 @@ class DiaryCover extends StatelessWidget {
 }
 
 class _Label extends StatelessWidget {
-  const _Label({required this.title, this.hint});
+  const _Label({required this.title, this.hint, this.onTitleTap});
   final String title;
   final String? hint;
+  final VoidCallback? onTitleTap;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        padding: const EdgeInsets.all(4),
+  Widget build(BuildContext context) {
+    final label = Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xfff6ead2),
+        borderRadius: BorderRadius.circular(9),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x55000000),
+            blurRadius: 4,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         decoration: BoxDecoration(
-          color: const Color(0xfff6ead2),
-          borderRadius: BorderRadius.circular(9),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x55000000),
-              blurRadius: 4,
-              offset: Offset(0, 2),
+          border: Border.all(color: const Color(0xffb89a68), width: 1.2),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.auto_stories_rounded,
+              size: 26,
+              color: diaryLeather,
             ),
+            const SizedBox(height: 6),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: studioInk,
+                height: 1.25,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Container(width: 36, height: 1.5, color: const Color(0xffb89a68)),
           ],
         ),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-          decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xffb89a68), width: 1.2),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.auto_stories_rounded,
-                size: 26,
-                color: diaryLeather,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: studioInk,
-                  height: 1.25,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Container(width: 36, height: 1.5, color: const Color(0xffb89a68)),
-            ],
-          ),
-        ),
       ),
-      if (hint != null) ...[
-        const SizedBox(height: 14),
-        Text(
-          hint!,
-          style: const TextStyle(
-            color: Color(0xfff3e3c4),
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            letterSpacing: .5,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (onTitleTap == null)
+          label
+        else
+          Semantics(
+            button: true,
+            label: '$title 이름 바꾸기',
+            onTap: onTitleTap,
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: onTitleTap,
+              borderRadius: BorderRadius.circular(9),
+              child: label,
+            ),
           ),
-        ),
+        if (hint != null) ...[
+          const SizedBox(height: 14),
+          Text(
+            hint!,
+            style: const TextStyle(
+              color: Color(0xfff3e3c4),
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              letterSpacing: .5,
+            ),
+          ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 }
 
 class _CoverDetail extends CustomPainter {

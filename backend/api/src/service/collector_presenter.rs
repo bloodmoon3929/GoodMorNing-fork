@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::constant::{CollectorPath, FriendshipStatus, PageItemField, RelationState, ResponseField, SocialField};
 use crate::model::{ChatMessage, Collector, FriendRecord, GuestbookEntry, SnapshotRow, VisitRecord};
 use crate::service::asset_presenter::formatTimestamp;
-use crate::service::diary_access::OpenedDiary;
+use crate::service::diary_access::{OpenedDiary, browseReaderId};
 
 /// `{id, name, title?}`.
 pub fn presentCard(collector: &Collector, diaryTitle: Option<&str>) -> Map<String, Value> {
@@ -44,7 +44,7 @@ fn presentSnapshotRows(openedDiary: &OpenedDiary) -> Vec<Value> {
     let imagePrefix = format!(
         "{}{}{}",
         CollectorPath::DiariesPrefix.getText(),
-        openedDiary.getOwner().getPublicId(),
+        openedDiary.getReaderId(),
         CollectorPath::ImageSegment.getText()
     );
     let revisionQuery = format!("{}{}", CollectorPath::RevisionQuery.getText(), share.getRevision());
@@ -83,7 +83,11 @@ pub fn presentGuestbook(entries: &[GuestbookEntry], ownNote: &str) -> Value {
 /// `{id, name, visited_at, available}`.
 pub fn presentVisit(visit: &VisitRecord, onRadarNearby: bool) -> Value {
     let mut card = presentCard(visit.getOwner(), None);
-    let available = visit.isPublished() && (visit.isFriend() || onRadarNearby);
+    let browse = visit.getBrowseDiary();
+    if let Some(diaryId) = browse {
+        card.insert("reader_id".to_owned(), json!(browseReaderId(diaryId)));
+    }
+    let available = browse.is_some() || visit.isPublished() && (visit.isFriend() || onRadarNearby);
     card.insert(SocialField::VisitedAt.getText().to_owned(), Value::from(formatTimestamp(visit.getVisitedAt())));
     card.insert(SocialField::Available.getText().to_owned(), Value::from(available));
     Value::Object(card)

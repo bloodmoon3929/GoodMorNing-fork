@@ -68,6 +68,8 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 | 실패 | 기본 `변환 중 오류가 발생했어요. 다른 사진으로 다시 시도해 주세요.` |
 | 재시작 시 실패 처리 | `서버가 재시작되어 중단됐어요. 다시 시도해 주세요.` |
 
+휴지통의 `POST /api/trash/{id}/purge {name}`는 휴지통에 있는 본인 보물을 이름 확인 후 영구 삭제합니다. 마지막 소유권이 사라진 경우 에셋과 파일을 함께 지웁니다.
+
 ## 다이어리 `/api/notebook`
 
 | 경로 | 응답·오류 |
@@ -95,7 +97,7 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 **`POST /api/nearby/update`**
 - 요청: `{lease, latitude, longitude, accuracy 0~250}`
 - 응답: `{nearby, notify, remaining_seconds, clusters:[{band 0(≤300m)|1(≤600m)|2(≤1km), direction 0~7|null, count}], count}`
-- 위치는 소수 셋째 자리로 반올림합니다.
+- 위치는 소수 셋째 자리로 반올림합니다. 앱에서 고른 임시 위치도 공유 동의를 받은 뒤 같은 경로로 보냅니다. ETRI 더미 미리보기는 이 API를 호출하지 않습니다.
 - 오류: 20초 안에 다시 보내면 429 `위치는 30초마다 확인해 주세요.`, 임대(lease)가 무효면 409 `위치 공유가 끝났어요. 다시 켜 주세요.`
 
 **`POST /api/nearby/watch`**
@@ -118,16 +120,21 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 |---|---|
 | `GET /api/nearby/collectors` | 근처에서 공개 중인 수집가 최대 60명 `[{id:public_id, name, title?}]` |
 | `GET/POST /api/collectors/publication {page}` | `{page}`. 장이 없으면 404 `편집 화면에서 장을 먼저 게시해 주세요.` 내용이 없으면 422 `공개할 사진이나 스티커가 있는 장을 선택해 주세요.` |
-| `GET /api/collectors/diaries/{id}` | `{id, name, title?, self, friendship, state, revision, rows:[{kind, x, y, size, rotation, caption, goods_title, slot, image_path}]}`. 방문 기록을 남김. 볼 권한(본인·친구·현재 1km 이내)이 없으면 404 `현재 볼 수 있는 공개 다이어리가 없어요.` |
+| `GET /api/collectors/browse` | 훔쳐보기 공개 목록 최대 100권. 각 항목은 `{id:public_id, reader_id, name, title, own}`. 내 공개 항목을 먼저 표시합니다. |
+| `POST /api/collectors/browse {page}` | 해당 다이어리에서 보여 줄 장을 저장하고 공개 목록을 반환합니다. 장 선택과 오류 규칙은 레이더 공개와 같으며 스냅숏은 별도로 저장합니다. |
+| `POST /api/collectors/browse/{diary_id}/withdraw` | 소유자의 훔쳐보기 공개를 해제하고 공개 목록을 반환합니다. |
+| `GET /api/collectors/diaries/{id}` | `{id, name, title?, self, friendship, state, revision, rows:[{kind, x, y, size, rotation, caption, goods_title, slot, image_path}]}`. 방문 기록을 남김. 기본 경로는 본인·친구·현재 1km 이내에 공개합니다. 훔쳐보기 목록의 `reader_id`를 사용하면 공개 중인 장을 프로필 설정을 마친 회원이 위치 공유 없이 방문할 수 있습니다. 볼 권한이 없으면 404 `현재 볼 수 있는 공개 다이어리가 없어요.` |
 | `GET /api/collectors/diaries/{id}/image/{slot}?revision=` | 이미지 바이트 |
 | `GET/POST /api/collectors/diaries/{id}/guestbook {note≤300}` | `{entries:[{name, note, own, diary_title}], own_note}`. 내 다이어리에 쓰면 422 |
 | `GET /api/collectors/guestbook` | 내 모든 다이어리의 방명록 |
-| `GET /api/collectors/visits` | `[{id, name, visited_at, available}]` |
+| `GET /api/collectors/visits` | `[{id, name, visited_at, available, reader_id?}]`. 방문한 다이어리가 훔쳐보기에 공개 중이면 `reader_id`를 포함합니다. |
 | `POST /api/collectors/friends/{id}/request` | `{id, state}`. 닫힌 관계 409, 하루 20회 초과 429 |
 | `GET /api/collectors/friends` | `[{id, name, title?, thread, state, published}]` |
 | `POST /api/collectors/friends/{thread}/respond {accept}` | `{state}`. 없으면 404 `처리할 친구 요청을 찾을 수 없어요.` |
 | `GET /api/collectors/messages/{thread}?before=` | `{has_more, messages:[{id, own, text, goods_title, sent_at}]}`. 50개씩 |
 | `POST /api/collectors/messages/{thread}` | 요청 `{id(uuid), text 1~1000, goods_slot?, publication?}` → `{sent:true}`. 공개 내용이 바뀌었으면 409, 분당 15개 초과 429 |
+
+대화 경로는 기존 클라이언트 호환용입니다. 현재 앱의 다이어리 교류는 방명록 경로를 사용합니다.
 
 ## 상품
 
