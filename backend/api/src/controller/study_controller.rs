@@ -29,6 +29,8 @@ struct StudyEvent {
     ts: DateTime<Utc>,
     t_session_ms: u64,
     screen: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page: Option<u16>,
     event: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<String>,
@@ -61,7 +63,45 @@ struct EventData {
     axis: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     direction: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pages: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    editing: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    element: Option<ElementData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    method: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    route: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_type: Option<String>,
 }
+
+/// The control under a tap: its role and, when it is one of the app's fixed
+/// strings (checked in the app), its label.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ElementData {
+    role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+}
+
+const ELEMENT_ROLES: [&str; 7] = ["button", "text_field", "link", "slider", "toggle", "image", "tappable"];
+const REQUEST_METHODS: [&str; 4] = ["GET", "PUT", "POST", "DELETE"];
+const TASK_RESULTS: [&str; 3] = ["success", "failure", "cancelled"];
+const LABEL_MAX_CHARS: usize = 80;
+const ROUTE_MAX_CHARS: usize = 120;
 
 pub async fn saveStudy(
     State(appState): State<AppState>, _caller: ReadyCaller, Json(session): Json<StudySession>,
@@ -114,6 +154,7 @@ fn codeLabel(label: &str) -> bool {
 fn validEvent(index: usize, event: &StudyEvent) -> bool {
     let knownType = matches!(
         event.event.as_str(), "session_start" | "session_resumed" | "session_end" | "screen_view" | "action" | "pointer" | "scroll"
+            | "page_view" | "api" | "result" | "error"
     );
     knownType && event.seq == index + 1 && codeLabel(&event.screen)
         && event.target.as_deref().is_none_or(codeLabel)
@@ -128,6 +169,30 @@ fn validEventData(data: &EventData) -> bool {
         && data.gesture.as_deref().is_none_or(|name| matches!(name, "tap" | "drag" | "cancelled"))
         && data.axis.as_deref().is_none_or(|axis| matches!(axis, "x" | "y"))
         && data.direction.as_deref().is_none_or(|name| matches!(name, "forward" | "backward"))
+        && validOutcome(data)
+        && data.element.as_ref().is_none_or(validElement)
+}
+
+fn validOutcome(data: &EventData) -> bool {
+    data.method.as_deref().is_none_or(|method| REQUEST_METHODS.contains(&method))
+        && data.route.as_deref().is_none_or(validRoute)
+        && data.result.as_deref().is_none_or(|result| TASK_RESULTS.contains(&result))
+        && data.reason.as_deref().is_none_or(codeLabel)
+        && data.error_type.as_deref().is_none_or(codeLabel)
+        && data.duration_ms.is_none_or(|duration| duration <= 600_000)
+        && data.status.is_none_or(|status| status <= 599)
+}
+
+fn validRoute(route: &str) -> bool {
+    route.starts_with('/') && route.len() <= ROUTE_MAX_CHARS
+        && route.bytes().all(|byte| byte.is_ascii_lowercase() || matches!(byte, b'/' | b'_' | b'-' | b':'))
+}
+
+fn validElement(element: &ElementData) -> bool {
+    ELEMENT_ROLES.contains(&element.role.as_str())
+        && element.label.as_deref().is_none_or(|label| {
+            !label.trim().is_empty() && label.chars().count() <= LABEL_MAX_CHARS && !label.chars().any(char::is_control)
+        })
 }
 
 /// Most sessions one page of `GET /api/study/sessions` returns.

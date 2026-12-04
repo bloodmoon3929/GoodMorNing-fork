@@ -1,0 +1,17 @@
+﻿page,element,taps,dead
+safe,(빈 곳),21,17
+safe,홈 [button],3,3
+safe,금고 꾸미기 [button],3,0
+safe,측정 종료 [button],3,3
+safe,다이어리 [button],2,0
+diary,(이름 없음) [button],2,0
+diary,(빈 곳),2,2
+diary,내 보물함 [button],2,0
+diary,새 장 [button],1,0
+diary,"왼쪽 모서리, 이전 장 [button]",1,0
+treasure_box,스티커 만들기 [button],2,0
+treasure_box,측정 종료 [button],1,1
+treasure_box,홈 [button],1,0
+sticker_create,더미 사진첩 열기 [button],2,0
+sticker_create,미리보기 [button],2,0
+dialog,(이름 없음) [button],2,0

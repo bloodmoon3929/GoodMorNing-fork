@@ -1,0 +1,4 @@
+﻿action,name,count,sessions
+diary_open,다이어리 열기 (diary_open),2,2
+diary_page_add,새 장 추가 (diary_page_add),1,1
+page_previous,이전 장 (page_previous),1,1

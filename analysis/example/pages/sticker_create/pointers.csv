@@ -1,0 +1,5 @@
+﻿session_id,seq,t_session_ms,screen,page,gesture,kind,x_pct,y_pct,end_x_pct,end_y_pct,element,dead,rage,viewport_width,viewport_height
+1796394150202-730171097,29,23454,sticker_create,,tap,mouse,50,53,,,더미 사진첩 열기 [button],False,False,1280,860
+1796394150202-730171097,34,25335,sticker_create,,tap,mouse,65,78,,,미리보기 [button],False,False,1280,860
+1796394455072-376402363,22,33310,sticker_create,,tap,mouse,50,55,,,더미 사진첩 열기 [button],False,False,390,844
+1796394455072-376402363,27,35264,sticker_create,,tap,mouse,72,73,,,미리보기 [button],False,False,390,844

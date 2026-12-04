@@ -1,0 +1,3 @@
+﻿session_id,seq,t_session_ms,screen,page,gesture,kind,x_pct,y_pct,end_x_pct,end_y_pct,element,dead,rage,viewport_width,viewport_height
+1796394150202-730171097,32,24401,dialog,,tap,mouse,64,37,,,(이름 없음) [button],False,False,1280,860
+1796394455072-376402363,25,34330,dialog,,tap,mouse,83,34,,,(이름 없음) [button],False,False,390,844
