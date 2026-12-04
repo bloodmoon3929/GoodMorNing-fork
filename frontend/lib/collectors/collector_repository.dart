@@ -70,29 +70,4 @@ class CollectorRepository {
       'accept': accept,
     });
   }
-
-  Future<Map<String, dynamic>> messages(
-    String thread, {
-    String? before,
-  }) async => Map<String, dynamic>.from(
-    await Api.get(
-      '/api/collectors/messages/$thread${before == null ? '' : '?before=$before'}',
-    ),
-  );
-
-  Future<void> send(
-    String thread,
-    String id,
-    String text, {
-    ({int slot, String revision, String title})? goods,
-  }) async {
-    await Api.post('/api/collectors/messages/$thread', {
-      'id': id,
-      'text': text,
-      if (goods != null) ...{
-        'goods_slot': goods.slot,
-        'publication': goods.revision,
-      },
-    });
-  }
 }

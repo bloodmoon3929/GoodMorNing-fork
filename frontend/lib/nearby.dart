@@ -747,15 +747,6 @@ class _NearbyPageState extends State<NearbyPage> {
           title: const Text(Api.demo ? '시연 레이더' : '근처 수집가'),
           backgroundColor: studioBackground,
           actions: [
-            TextButton.icon(
-              onPressed: member == true
-                  ? () => openCollectorsInbox(context)
-                  : member == false
-                  ? () => Navigator.pop(context, true)
-                  : null,
-              icon: const Icon(Icons.forum_outlined, size: 19),
-              label: const Text('친구 대화'),
-            ),
             if (!Api.demo)
               IconButton(
                 tooltip: '거리·방향 공유 안내',

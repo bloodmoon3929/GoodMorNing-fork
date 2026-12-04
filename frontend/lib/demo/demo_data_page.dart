@@ -45,7 +45,7 @@ class _DemoDataPageState extends State<DemoDataPage> {
                 ),
                 if (widget.community) ...[
                   TextButton(
-                    onPressed: () => openCollectorsInbox(context),
+                    onPressed: () => openCollectorFriends(context),
                     child: const Text('친구 목록'),
                   ),
                   TextButton(
@@ -161,7 +161,7 @@ class _DemoDataPageState extends State<DemoDataPage> {
                         '보물함 ${data['assets'].length}개 · 저장한 문서 ${data['pages'].length}개',
                       ),
                       Text(
-                        '친구 관계 ${data['friends']}건 · 대화 메시지 ${data['messages']}개',
+                        '친구 관계 ${data['friends']}건 · 방명록 인사 ${data['guestbook']}개',
                       ),
                       Text(
                         '휴지통 ${(data['assets'] as List).where((asset) => asset['trashed'] == true).length}개',

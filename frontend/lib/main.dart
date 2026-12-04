@@ -604,7 +604,7 @@ class _StudioState extends State<Studio> {
       final account = await Api.get('/auth/me');
       if (!mounted) return;
       if (account['kind'] == 'member') {
-        await openCollectorsInbox(context);
+        await openCollectorFriends(context);
       } else {
         await showAccount();
       }

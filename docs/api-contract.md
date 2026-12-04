@@ -134,6 +134,8 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 | `GET /api/collectors/messages/{thread}?before=` | `{has_more, messages:[{id, own, text, goods_title, sent_at}]}`. 50개씩 |
 | `POST /api/collectors/messages/{thread}` | 요청 `{id(uuid), text 1~1000, goods_slot?, publication?}` → `{sent:true}`. 공개 내용이 바뀌었으면 409, 분당 15개 초과 429 |
 
+대화 경로는 기존 클라이언트 호환용입니다. 현재 앱의 다이어리 교류는 방명록 경로를 사용합니다.
+
 ## 상품
 
 **`GET /api/goods/barcodes/{code}`**

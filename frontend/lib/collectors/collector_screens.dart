@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../studio/book_board.dart';
 import '../studio/notebook_model.dart';
 import '../studio/notebook_screen.dart';
-import '../studio/studio_shell.dart';
 import '../studio/studio_art.dart';
 import '../studio/sticker_memo.dart';
 import '../studio_dialog.dart';
@@ -73,44 +70,12 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
     super.dispose();
   }
 
-  Future<void> _chooseGoods(
-    BuildContext context,
-    List<Map> options,
-    Map data,
-  ) async {
-    final choice = await showStudioDialog<Map>(
-      context: context,
-      builder: (dialog) => SimpleDialog(
-        title: const Text('어떤 굿즈가 궁금한가요?'),
-        children: [
-          for (final row in options)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialog, row),
-              child: Text(row['goods_title']),
-            ),
-        ],
-      ),
-    );
-    if (!context.mounted || choice == null) return;
-    await openCollectorChat(
-      context,
-      widget.card.name,
-      data['friendship'],
-      goods: (
-        slot: choice['slot'] as int,
-        revision: data['revision'] as String,
-        title: choice['goods_title'] as String,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) {
       final data = _model.diary;
       final rows = List<Map>.from(data?['rows'] ?? []);
-      final goods = rows.where((row) => row['goods_title'] is String).toList();
       final state = data?['state'];
       final ownDiary = data?['self'] == true;
       final guestbookCard = ownDiary && widget.card.browseReaderId == null
@@ -218,23 +183,6 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                                 onPressed: _model.busy ? null : _model.request,
                                 child: const Text('친구 요청'),
                               ),
-                            if (state == 'accepted') ...[
-                              OutlinedButton(
-                                onPressed: () => openCollectorChat(
-                                  context,
-                                  widget.card.name,
-                                  data['friendship'],
-                                ),
-                                child: const Text('대화'),
-                              ),
-                              if (goods.isNotEmpty &&
-                                  widget.card.browseReaderId == null)
-                                FilledButton(
-                                  onPressed: () =>
-                                      _chooseGoods(context, goods, data),
-                                  child: const Text('굿즈 질문'),
-                                ),
-                            ],
                           ],
                         ),
                       ],
@@ -247,19 +195,19 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
   );
 }
 
-Future<void> openCollectorsInbox(BuildContext context) => Navigator.push<void>(
+Future<void> openCollectorFriends(BuildContext context) => Navigator.push<void>(
   context,
-  MaterialPageRoute(builder: (_) => const _CollectorInbox()),
+  MaterialPageRoute(builder: (_) => const _CollectorFriends()),
 );
 
-class _CollectorInbox extends StatefulWidget {
-  const _CollectorInbox();
+class _CollectorFriends extends StatefulWidget {
+  const _CollectorFriends();
 
   @override
-  State<_CollectorInbox> createState() => _CollectorInboxState();
+  State<_CollectorFriends> createState() => _CollectorFriendsState();
 }
 
-class _CollectorInboxState extends State<_CollectorInbox> {
+class _CollectorFriendsState extends State<_CollectorFriends> {
   late Future<List<Map<String, dynamic>>> _list = _repository.friends();
   bool _updating = false;
 
@@ -285,7 +233,7 @@ class _CollectorInboxState extends State<_CollectorInbox> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('친구와 대화'),
+      title: const Text('친구 목록'),
       actions: [
         IconButton(
           onPressed: _refresh,
@@ -337,14 +285,6 @@ class _CollectorInboxState extends State<_CollectorInbox> {
                                     if (row['state'] == 'sent')
                                       const Text('친구 요청 보냄'),
                                     if (row['state'] == 'accepted') ...[
-                                      FilledButton(
-                                        onPressed: () => openCollectorChat(
-                                          context,
-                                          row['name'],
-                                          row['thread'],
-                                        ),
-                                        child: const Text('대화 열기'),
-                                      ),
                                       if (row['published'] == true)
                                         OutlinedButton(
                                           onPressed: () => openCollectorDiary(
@@ -418,173 +358,6 @@ class _CollectorInboxState extends State<_CollectorInbox> {
                     ],
                   );
           },
-        ),
-      ),
-    ),
-  );
-}
-
-Future<void> openCollectorChat(
-  BuildContext context,
-  String name,
-  String thread, {
-  GoodsAttachment? goods,
-}) => Navigator.push<void>(
-  context,
-  MaterialPageRoute(
-    builder: (_) => _CollectorChat(name: name, thread: thread, goods: goods),
-  ),
-);
-
-class _CollectorChat extends StatefulWidget {
-  const _CollectorChat({required this.name, required this.thread, this.goods});
-  final String name, thread;
-  final GoodsAttachment? goods;
-
-  @override
-  State<_CollectorChat> createState() => _CollectorChatState();
-}
-
-class _CollectorChatState extends State<_CollectorChat> {
-  final _field = TextEditingController();
-  late final _model = CollectorChatViewModel(
-    _repository,
-    widget.thread,
-    widget.goods,
-  );
-  Timer? _poll;
-
-  @override
-  void initState() {
-    super.initState();
-    _model.refresh();
-    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (ModalRoute.of(context)?.isCurrent == true && !_model.sending) {
-        _model.refresh();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _poll?.cancel();
-    _field.dispose();
-    _model.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('${widget.name}님과 대화')),
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: ListenableBuilder(
-            listenable: _model,
-            builder: (context, _) => Column(
-              children: [
-                if (_model.error != null)
-                  Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Text(Api.errorMessage(_model.error!)),
-                  ),
-                Expanded(
-                  child: _model.messages.isEmpty
-                      ? Center(
-                          child: Text(
-                            _model.loading
-                                ? '대화를 불러오고 있어요.'
-                                : '궁금한 굿즈에 대해 물어보세요.',
-                          ),
-                        )
-                      : ListView(
-                          reverse: true,
-                          padding: const EdgeInsets.all(14),
-                          children: [
-                            for (final message in _model.messages.reversed)
-                              Align(
-                                alignment: message['own'] == true
-                                    ? Alignment.centerRight
-                                    : Alignment.centerLeft,
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 480,
-                                  ),
-                                  child: Card(
-                                    color: message['own'] == true
-                                        ? studioSelection
-                                        : Colors.white,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(12),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          if (message['goods_title'] != null)
-                                            Text(
-                                              message['goods_title'],
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          SelectionArea(
-                                            child: Text(message['text']),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (_model.hasMore)
-                              TextButton(
-                                onPressed: _model.loading
-                                    ? null
-                                    : () => _model.refresh(previous: true),
-                                child: const Text('이전 대화 더 보기'),
-                              ),
-                          ],
-                        ),
-                ),
-                if (_model.goods case final goods?)
-                  InputChip(
-                    label: Text(goods.title, overflow: TextOverflow.ellipsis),
-                    onDeleted: _model.sending ? null : _model.removeGoods,
-                  ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _field,
-                          enabled: !_model.sending,
-                          maxLength: 1000,
-                          maxLines: 3,
-                          minLines: 1,
-                          decoration: const InputDecoration(labelText: '메시지'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: _model.sending
-                            ? null
-                            : () async {
-                                if (await _model.send(_field.text) && mounted) {
-                                  _field.clear();
-                                }
-                              },
-                        child: const Text('보내기'),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     ),

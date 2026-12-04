@@ -79,7 +79,7 @@ class DemoApi {
     'jobs': <String, dynamic>{},
     'trash': <String, dynamic>{},
     'friends': {'rabbit': 'received'},
-    'messages': <String, dynamic>{},
+    'guestbook': <String, dynamic>{},
     'publication': null,
   };
 
@@ -259,10 +259,6 @@ class DemoApi {
                 'state': _table(state, 'friends')[peer['id']],
               },
         ],
-        ['api', 'collectors', 'messages', final id] => {
-          'has_more': false,
-          'messages': _table(state, 'messages')[id] ?? [],
-        },
         _ => throw UnsupportedError(path),
       },
     );
@@ -394,28 +390,6 @@ class DemoApi {
           } else {
             _table(state, 'friends').remove(id);
           }
-        case ['api', 'collectors', 'messages', final id]:
-          if (_table(state, 'friends')[id] != 'accepted') {
-            throw StateError('친구가 되면 대화를 시작할 수 있어요.');
-          }
-          final threads = _table(state, 'messages');
-          final messages = threads.putIfAbsent(id, () => <dynamic>[]) as List;
-          if (messages.any((message) => message['id'] == body['id'])) break;
-          messages.addAll([
-            {
-              'id': body['id'],
-              'own': true,
-              'text': body['text'],
-              'sent_at': _now(),
-              if (body['goods_slot'] == 0) 'goods_title': _samples[id],
-            },
-            {
-              'id': _id(),
-              'own': false,
-              'text': '시연용 답장이에요. 제 다이어리에 있는 굿즈를 구경해 보세요!',
-              'sent_at': _now(),
-            },
-          ]);
         default:
           throw UnsupportedError(path);
       }
@@ -526,10 +500,7 @@ class DemoApi {
         'pages',
       ).keys.where((key) => !key.endsWith('cover')).toList(),
       'friends': _table(state, 'friends').length,
-      'messages': _table(
-        state,
-        'messages',
-      ).values.fold<int>(0, (sum, rows) => sum + (rows as List).length),
+      'guestbook': _table(state, 'guestbook').length,
     },
   );
 
