@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
-import '../demo/demo_album.dart';
+import '../demo/demo_photo_picker.dart';
 import '../photo_format.dart';
 import '../photo_selection.dart';
 
@@ -151,6 +151,11 @@ class _StickerDialogState extends State<StickerDialog> {
     }
   });
 
+  Future<void> openSampleAlbum() async {
+    final sample = await pickDemoPhoto(context, onDevicePhotos: pick);
+    if (sample != null && mounted) await pickSample(sample);
+  }
+
   Future<void> pickSample(Map<String, String> sample) => select(() async {
     final data = await rootBundle.load(sample['photo']!);
     await openPhoto(
@@ -278,28 +283,12 @@ class _StickerDialogState extends State<StickerDialog> {
                 icon: const Icon(Icons.add_photo_alternate_outlined),
                 label: const Text('내 사진첩에서 선택'),
               ),
-            if (photo == null) ...[
-              const SizedBox(height: 14),
-              const Text('더미 사진첩'),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final sample in demoAlbum)
-                    OutlinedButton.icon(
-                      onPressed: busy ? null : () => pickSample(sample),
-                      icon: Image.asset(
-                        sample['photo']!,
-                        width: 37,
-                        height: 37,
-                        fit: BoxFit.contain,
-                      ),
-                      label: Text(sample['title']!),
-                    ),
-                ],
+            if (!busy)
+              TextButton.icon(
+                onPressed: openSampleAlbum,
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('더미 사진첩 열기'),
               ),
-            ],
           ],
           if (busy)
             const Padding(

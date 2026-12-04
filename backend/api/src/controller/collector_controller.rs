@@ -26,6 +26,13 @@ pub struct PublicationRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct BrowsePublicationRequest {
+    book: Option<String>,
+    page: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GuestNoteRequest {
     note: String,
 }
@@ -51,9 +58,14 @@ pub async fn listBrowse(State(appState): State<AppState>, caller: CollectorMembe
 }
 
 pub async fn publishBrowse(State(appState): State<AppState>, caller: CollectorMember, rawBody: Bytes) -> ApiResult<Json<Value>> {
-    let request: PublicationRequest = parseJsonBody(&rawBody, ErrorMessage::InvalidPageAddress)?;
-    let page = request.page.as_deref().ok_or(ApiError::rejectInput(ErrorMessage::InvalidPageAddress))?;
-    Ok(Json(CollectorService::new(&appState, caller.getMember()).publishBrowse(page).await?))
+    let request: BrowsePublicationRequest = parseJsonBody(&rawBody, ErrorMessage::InvalidPageAddress)?;
+    let service = CollectorService::new(&appState, caller.getMember());
+    let result = match (request.book, request.page) {
+        (Some(book), None) => service.publishBrowseBook(&book).await?,
+        (None, Some(page)) => service.publishBrowse(&page).await?,
+        _ => return Err(ApiError::rejectInput(ErrorMessage::InvalidPageAddress)),
+    };
+    Ok(Json(result))
 }
 
 pub async fn withdrawBrowse(State(appState): State<AppState>, caller: CollectorMember, Path(diaryId): Path<String>) -> ApiResult<Json<Value>> {

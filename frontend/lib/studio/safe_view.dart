@@ -246,6 +246,8 @@ class _SafeViewState extends State<SafeView> {
     Widget target(String label) => Semantics(
       button: true,
       label: label,
+      excludeSemantics: true,
+      onTap: widget.onUnlock,
       child: Tooltip(
         message: '다이얼을 돌려 금고 열기',
         child: GestureDetector(
@@ -292,31 +294,42 @@ class _Shelves extends StatelessWidget {
     final current = page.clamp(0, pages - 1);
     final visible = slots.skip(current * perPage).take(perPage).toList();
     final s = scale;
-    return Stack(
-      clipBehavior: Clip.hardEdge,
-      children: [
-        for (var i = 0; i < visible.length; i++) _slot(visible[i], i, s),
-        if (pages > 1) ...[
-          if (current > 0)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: _arrow(
-                Icons.chevron_left,
-                '이전 칸',
-                () => onPage(current - 1),
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragEnd: pages < 2
+          ? null
+          : (details) {
+              final speed = details.primaryVelocity ?? 0;
+              if (speed.abs() < 120) return;
+              final next = current + (speed < 0 ? 1 : -1);
+              if (next >= 0 && next < pages) onPage(next);
+            },
+      child: Stack(
+        clipBehavior: Clip.hardEdge,
+        children: [
+          for (var i = 0; i < visible.length; i++) _slot(visible[i], i, s),
+          if (pages > 1) ...[
+            if (current > 0)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _arrow(
+                  Icons.chevron_left,
+                  '이전 칸',
+                  () => onPage(current - 1),
+                ),
               ),
-            ),
-          if (current < pages - 1)
-            Align(
-              alignment: Alignment.centerRight,
-              child: _arrow(
-                Icons.chevron_right,
-                '다음 칸',
-                () => onPage(current + 1),
+            if (current < pages - 1)
+              Align(
+                alignment: Alignment.centerRight,
+                child: _arrow(
+                  Icons.chevron_right,
+                  '다음 칸',
+                  () => onPage(current + 1),
+                ),
               ),
-            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 

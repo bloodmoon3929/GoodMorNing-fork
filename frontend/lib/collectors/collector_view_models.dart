@@ -11,8 +11,8 @@ class BrowseViewModel extends ChangeNotifier {
   Object? error;
 
   Future<void> load() => _run(repository.browse);
-  Future<void> publish(String page) =>
-      _run(() => repository.publishBrowse(page));
+  Future<void> publish(String book) =>
+      _run(() => repository.publishBrowse(book));
   Future<void> withdraw(CollectorCard card) =>
       _run(() => repository.withdrawBrowse(card));
 

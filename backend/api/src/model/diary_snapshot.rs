@@ -38,6 +38,32 @@ pub struct DiarySnapshot {
     page: String,
     title: String,
     rows: Vec<SnapshotRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pages: Vec<SnapshotPage>,
+}
+
+/// The bounds of one page within the flat, revision-scoped image slots.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotPage {
+    page: String,
+    start: usize,
+    end: usize,
+    #[serde(rename = "paper_style")]
+    paperStyle: serde_json::Value,
+}
+
+impl SnapshotPage {
+    pub fn getPage(&self) -> &str {
+        &self.page
+    }
+
+    pub fn getBounds(&self) -> (usize, usize) {
+        (self.start, self.end)
+    }
+
+    pub fn getPaperStyle(&self) -> &serde_json::Value {
+        &self.paperStyle
+    }
 }
 
 impl SnapshotPlacement {
@@ -82,7 +108,17 @@ impl SnapshotRow {
 
 impl DiarySnapshot {
     pub fn new(page: String, title: String, rows: Vec<SnapshotRow>) -> Self {
-        Self { page, title, rows }
+        Self { page, title, rows, pages: Vec::new() }
+    }
+
+    pub fn addPage(&mut self, page: String, paperStyle: serde_json::Value, rows: Vec<SnapshotRow>) {
+        let start = self.rows.len();
+        self.rows.extend(rows);
+        self.pages.push(SnapshotPage { page, start, end: self.rows.len(), paperStyle });
+    }
+
+    pub fn getPages(&self) -> &[SnapshotPage] {
+        &self.pages
     }
 
     pub fn getPage(&self) -> &str {

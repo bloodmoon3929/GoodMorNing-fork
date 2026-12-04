@@ -108,7 +108,13 @@ class _DemoDataPageState extends State<DemoDataPage> {
                       for (final row in rows)
                         ListTile(
                           title: Text(row['title']),
-                          subtitle: Text('${row['code']} · ${row['source']}'),
+                          subtitle: Text(
+                            [
+                              row['code'],
+                              row['source'],
+                              if (row['company'] != null) row['company'],
+                            ].join(' · '),
+                          ),
                           leading: row['product_image_asset'] is String
                               ? Image.asset(
                                   row['product_image_asset'],

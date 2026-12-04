@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +9,7 @@ import 'notebook_model.dart';
 import 'notebook_repository.dart';
 import 'notebook_view_model.dart';
 import 'studio_art.dart';
+import 'sticker_surface.dart';
 
 class NotebookImage extends StatefulWidget {
   const NotebookImage({
@@ -291,98 +291,6 @@ class BookBoard extends StatelessWidget {
             rings: !left,
             child: content,
           );
-  }
-}
-
-/// A die-cut vinyl sticker: a thin white rim for thickness, a soft cast
-/// shadow, dome shading that makes it look raised, and a glossy highlight
-/// band that follows [light] (pointer, page turn or device tilt).
-class GlossySticker extends StatelessWidget {
-  const GlossySticker({
-    super.key,
-    required this.image,
-    this.light = Offset.zero,
-    this.strength = 0,
-  });
-  final Object? image;
-  final Offset light;
-  final double strength;
-
-  @override
-  Widget build(BuildContext context) {
-    final gloss = strength.clamp(.0, 1.0);
-    final lx = light.dx.clamp(-1.0, 1.0), ly = light.dy.clamp(-1.0, 1.0);
-    Widget tinted(Color color) => ColorFiltered(
-      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-      child: NotebookImage(ref: image),
-    );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // Cast shadow, falling away from the light.
-        Transform.translate(
-          offset: Offset(3 - lx * 3, 5 - ly * 3),
-          child: ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2),
-            child: tinted(const Color(0x550f1719)),
-          ),
-        ),
-        // Edge of the vinyl: a pale rim peeking out below the face.
-        Transform.translate(
-          offset: const Offset(.9, 2.4),
-          child: tinted(const Color(0xffd9d2c6)),
-        ),
-        // Dome shading: lit toward the light, shaded at the far rim.
-        ShaderMask(
-          blendMode: BlendMode.srcATop,
-          shaderCallback: (rect) => RadialGradient(
-            center: Alignment(lx * .52 - .22, ly * .52 - .3),
-            radius: .95,
-            colors: const [
-              Color(0x58ffffff),
-              Color(0x00ffffff),
-              Color(0x00000000),
-              Color(0x50000000),
-            ],
-            stops: const [0, .42, .7, 1],
-          ).createShader(rect),
-          child: NotebookImage(ref: image),
-        ),
-        // Glossy highlight band and a small specular hot spot.
-        IgnorePointer(
-          child: ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (rect) => LinearGradient(
-              begin: Alignment(lx * .9 - 1, ly * .52 - .65),
-              end: Alignment(lx * .9 + 1, ly * .52 + .65),
-              colors: [
-                Colors.transparent,
-                const Color(0xfffbe5ba).withValues(alpha: gloss * .28),
-                Colors.white.withValues(alpha: gloss * .94),
-                Colors.white.withValues(alpha: gloss * .58),
-                Colors.transparent,
-              ],
-              stops: const [.32, .45, .495, .52, .63],
-            ).createShader(rect),
-            child: NotebookImage(ref: image),
-          ),
-        ),
-        IgnorePointer(
-          child: ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (rect) => RadialGradient(
-              center: Alignment(lx * .6 - .35, ly * .6 - .45),
-              radius: .22,
-              colors: [
-                Colors.white.withValues(alpha: .55 * gloss + .1),
-                Colors.white.withValues(alpha: 0),
-              ],
-            ).createShader(rect),
-            child: NotebookImage(ref: image),
-          ),
-        ),
-      ],
-    );
   }
 }
 
