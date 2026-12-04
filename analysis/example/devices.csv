@@ -1,0 +1,11 @@
+﻿page,name,device,sessions,reach,median_s,quick_exit,taps,dead_rate,drags,cancel_rate
+safe,금고,desktop,1,100%,2.9,100%,6,83%,0,-
+safe,금고,mobile,3,100%,44.5,50%,26,69%,0,-
+diary,다이어리,desktop,1,100%,18.8,0%,5,20%,0,-
+diary,다이어리,mobile,1,33%,28.5,0%,3,33%,0,-
+treasure_box,보물함,desktop,1,100%,8.0,50%,2,50%,0,-
+treasure_box,보물함,mobile,1,33%,5.0,50%,2,0%,0,-
+sticker_create,스티커 만들기,desktop,1,100%,8.7,50%,2,0%,0,-
+sticker_create,스티커 만들기,mobile,1,33%,8.7,50%,2,0%,0,-
+dialog,이름 없는 창,desktop,1,100%,0.9,100%,1,0%,0,-
+dialog,이름 없는 창,mobile,1,33%,1.0,100%,1,0%,0,-

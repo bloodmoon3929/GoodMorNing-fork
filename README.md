@@ -2,6 +2,8 @@
 
 발표·보고용 [구현·수정 작업 이력](docs/WORK_LOG.md)과 [보안 설계·적용 결과](docs/SECURITY.md)를 함께 관리합니다.
 
+자유 사용 측정 기록은 루트의 [`analysis/`](analysis/README.md)에서 페이지별로 분석합니다 (`python analysis/analyze.py`).
+
 사진 속 굿즈를 모아 스티커로 만들고 다이어리를 꾸미는 Flutter Web 앱입니다.
 
 [GitHub Pages](https://niraaah.github.io/GoodMorNing/)에서 시연 모드를 선택하면 브라우저에서 실행됩니다. 보물함, 스티커 사진, 상품 연결, 다이어리 배치, 시연용 친구와 대화는 브라우저의 IndexedDB에 저장됩니다. 같은 주소를 다시 열면 이어서 쓸 수 있고 브라우저·프로필·기기별로 보관함이 분리됩니다. 사이트 데이터를 지우면 만든 작업도 삭제됩니다.

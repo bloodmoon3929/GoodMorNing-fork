@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:math';
+import 'dart:ui' show CheckedState, Tristate;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
 import '../api.dart';
 import '../studio_dialog.dart';
+import 'study_labels.g.dart';
 
 /// One free-use study session per tab. Each event is saved individually so
 /// navigating away or reloading does not discard a buffered interaction.
@@ -23,6 +26,7 @@ class StudySession extends ChangeNotifier {
           if (active) {
             _storageFailed = _session!['storage_incomplete'] == true;
             _listenToPointers(true);
+            _keepSemantics(true);
             _record('session_resumed');
           }
         }
@@ -47,6 +51,12 @@ class StudySession extends ChangeNotifier {
   bool _storageFailed = false;
   String _tab = tabs.first;
   String? _reportedScreen;
+  SemanticsHandle? _semantics;
+
+  /// The diary page on screen (1 = first page), null when no page is open.
+  int? _page;
+  int? _pageCount;
+  bool _editing = false;
 
   NavigatorObserver get navigation => _navigation;
   web.Storage get _storage => web.window.localStorage;
@@ -94,6 +104,7 @@ class StudySession extends ChangeNotifier {
       _storage.setItem(_key, jsonEncode(_session));
       web.window.sessionStorage.setItem(_tabKey, _key);
       _listenToPointers(true);
+      _keepSemantics(true);
       _record('session_start');
       _reportedScreen = null;
       _screenChanged();
@@ -108,6 +119,7 @@ class StudySession extends ChangeNotifier {
     if (!active) return;
     _record('session_end');
     _listenToPointers(false);
+    _keepSemantics(false);
     _session!['ended_at'] = DateTime.now().toUtc().toIso8601String();
     _session!['storage_incomplete'] = _storageFailed;
     _pointers.clear();
@@ -160,6 +172,56 @@ class StudySession extends ChangeNotifier {
   /// Targets are fixed code identifiers, never values entered by participants.
   void action(String target) => _record('action', target: target);
 
+  /// How a task ended: [task] is a fixed code, [reason] a fixed code too.
+  void result(String task, bool success, {String? reason}) => _record(
+    'result',
+    target: task,
+    data: {'result': success ? 'success' : 'failure', 'reason': ?reason},
+  );
+
+  /// One server request: method, route with ids replaced by `:id`, status
+  /// (0 when no response arrived) and time taken.
+  void request(String method, String path, int status, Duration took) {
+    if (path.startsWith('/api/study/')) return;
+    _record(
+      'api',
+      data: {
+        'method': method,
+        'route': studyRoute(path),
+        'status': status,
+        'duration_ms': took.inMilliseconds.clamp(0, 600000),
+        'result': status >= 200 && status < 400 ? 'success' : 'failure',
+        if (status == 0) 'reason': 'network',
+      },
+    );
+  }
+
+  /// An uncaught error, by kind only (messages may hold user content).
+  void error(Object failure, {String? library}) => _record(
+    'error',
+    data: {'error_type': studyErrorType(failure, library: library)},
+  );
+
+  /// Called by the diary whenever the visible page or edit mode changes.
+  void showPage(int? page, {int? pageCount, bool editing = false}) {
+    if (page == _page && editing == _editing && pageCount == _pageCount) {
+      return;
+    }
+    _page = page;
+    _pageCount = pageCount;
+    _editing = editing;
+    if (page == null) return;
+    _record(
+      'page_view',
+      data: {'page': page, 'pages': ?pageCount, 'editing': editing},
+    );
+  }
+
+  void _keepSemantics(bool keep) {
+    _semantics?.dispose();
+    _semantics = keep ? SemanticsBinding.instance.ensureSemantics() : null;
+  }
+
   void _record(String event, {String? target, Map<String, Object?>? data}) {
     if (!active || _storageFailed) return;
     final now = DateTime.now().toUtc();
@@ -172,6 +234,7 @@ class StudySession extends ChangeNotifier {
           .inMilliseconds
           .clamp(0, 9007199254740991),
       'screen': screen,
+      'page': ?(screen == 'diary' ? _page : null),
       'event': event,
       'target': ?target,
       'data': ?data,
@@ -294,6 +357,7 @@ class StudySession extends ChangeNotifier {
         if (drag) ..._coordinates(point, viewport, prefix: 'end_'),
         'viewport_width': viewport.width.round(),
         'viewport_height': viewport.height.round(),
+        'element': ?studyElementAt(start),
       },
     );
   }
@@ -383,8 +447,8 @@ class StudyControl extends StatelessWidget {
         title: const Text('사용 측정 시작'),
         content: const Text(
           Api.demo
-              ? '방문 화면, 사용 기능, 터치 위치와 시간이 이 브라우저에 저장돼요. 언제든 측정을 끝내고 내려받을 수 있어요.'
-              : '방문 화면, 사용 기능, 터치 위치와 시간이 기록돼요. 측정을 종료하면 평가를 위해 공유 서버에도 저장돼요. 브라우저에서 기록을 내려받을 수 있어요.',
+              ? '방문 화면, 다이어리 장, 사용 기능, 누른 버튼, 터치 위치와 시간, 요청·작업 성공 여부와 오류 종류가 이 브라우저에 저장돼요. 언제든 측정을 끝내고 내려받을 수 있어요.'
+              : '방문 화면, 다이어리 장, 사용 기능, 누른 버튼, 터치 위치와 시간, 요청·작업 성공 여부와 오류 종류가 기록돼요. 입력한 글은 기록하지 않아요. 측정을 종료하면 평가를 위해 공유 서버에도 저장되고, 계정과 연결되지 않은 평가 자료로 누구나 내려받을 수 있어요. 브라우저에서 기록을 내려받을 수 있어요.',
         ),
         actions: [
           TextButton(
@@ -519,4 +583,113 @@ class StudyControl extends StatelessWidget {
       },
     );
   }
+}
+
+/// `/api/notebook/pages/book:1:page:2?x=1` -> `/api/notebook/pages/:id`.
+String studyRoute(String path) {
+  final route = path.split('?').first;
+  final word = RegExp(r'^[a-z][a-z_-]{0,30}$');
+  final looksLikeId = RegExp(r'^(?=.*[0-9])[a-z0-9-]{8,}$');
+  return route
+      .split('/')
+      .map(
+        (part) =>
+            part.isEmpty || (word.hasMatch(part) && !looksLikeId.hasMatch(part))
+            ? part
+            : ':id',
+      )
+      .join('/');
+}
+
+String studyErrorType(Object failure, {String? library}) {
+  final kind = switch (failure) {
+    TypeError() => 'type_error',
+    RangeError() => 'range_error',
+    ArgumentError() => 'argument_error',
+    StateError() => 'state_error',
+    FormatException() => 'format_error',
+    UnsupportedError() => 'unsupported_error',
+    TimeoutException() => 'timeout',
+    FlutterError() => 'flutter_error',
+    AssertionError() => 'assertion_error',
+    _ => 'other',
+  };
+  final area = (library ?? '').toLowerCase().replaceAll(RegExp('[^a-z]+'), '_');
+  final prefix = area.replaceAll(RegExp(r'^_+|_+$'), '');
+  return prefix.isEmpty
+      ? kind
+      : '${prefix}_$kind'.substring(
+          0,
+          min(48, prefix.length + kind.length + 1),
+        );
+}
+
+/// The control under [point] (CSS pixels), from the semantics tree: its role
+/// and, only when it is one of the app's fixed strings, its label.
+Map<String, String>? studyElementAt(Offset point) {
+  for (final view in RendererBinding.instance.renderViews) {
+    final root = view.owner?.semanticsOwner?.rootSemanticsNode;
+    if (root == null) continue;
+    final ratio = view.flutterView.devicePixelRatio;
+    final hit = _deepestControl(
+      root,
+      Offset(point.dx * ratio, point.dy * ratio),
+    );
+    if (hit != null) return _describeElement(hit.getSemanticsData());
+  }
+  return null;
+}
+
+SemanticsNode? _deepestControl(SemanticsNode node, Offset parentPoint) {
+  final transform = node.transform;
+  final local = transform == null
+      ? parentPoint
+      : MatrixUtils.transformPoint(Matrix4.inverted(transform), parentPoint);
+  if (!node.rect.contains(local) || node.isInvisible) return null;
+  SemanticsNode? found;
+  node.visitChildren((child) {
+    found = _deepestControl(child, local) ?? found;
+    return true;
+  });
+  return found ?? (_isControl(node) ? node : null);
+}
+
+bool _isControl(SemanticsNode node) {
+  final data = node.getSemanticsData();
+  final flags = data.flagsCollection;
+  return flags.isButton ||
+      flags.isTextField ||
+      flags.isLink ||
+      flags.isSlider ||
+      data.hasAction(SemanticsAction.tap) ||
+      data.hasAction(SemanticsAction.longPress);
+}
+
+Map<String, String> _describeElement(SemanticsData data) {
+  final flags = data.flagsCollection;
+  final role = flags.isTextField
+      ? 'text_field'
+      : flags.isLink
+      ? 'link'
+      : flags.isSlider
+      ? 'slider'
+      : flags.isToggled != Tristate.none || flags.isChecked != CheckedState.none
+      ? 'toggle'
+      : flags.isButton
+      ? 'button'
+      : flags.isImage
+      ? 'image'
+      : 'tappable';
+  final label = _fixedLabel(data.label.isNotEmpty ? data.label : data.tooltip);
+  return {'role': role, 'label': ?label};
+}
+
+String? _fixedLabel(String text) {
+  final label = text.split('\n').first.trim();
+  if (label.isEmpty) return null;
+  if (studyLabels.contains(label)) return label;
+  for (final prefix in studyLabelPrefixes) {
+    if (label.startsWith(prefix)) return '$prefix…';
+  }
+  return null;
 }

@@ -178,7 +178,16 @@ async fn studyUploadsRequireConsentAndKeepAnIdenticalRetry() {
             {"seq": 1, "ts": "2026-12-04T07:00:00Z", "t_session_ms": 0, "screen": "safe", "event": "session_start"},
             {"seq": 2, "ts": "2026-12-04T07:00:02Z", "t_session_ms": 2000, "screen": "safe", "event": "pointer",
              "data": {"kind": "touch", "gesture": "tap", "x_pct": 12, "y_pct": 28, "viewport_width": 390, "viewport_height": 844}},
-            {"seq": 3, "ts": "2026-12-04T07:01:00Z", "t_session_ms": 60000, "screen": "safe", "event": "session_end"}
+            {"seq": 3, "ts": "2026-12-04T07:00:03Z", "t_session_ms": 3000, "screen": "diary", "page": 2, "event": "page_view",
+             "data": {"page": 2, "pages": 3, "editing": false}},
+            {"seq": 4, "ts": "2026-12-04T07:00:04Z", "t_session_ms": 4000, "screen": "diary", "page": 2, "event": "pointer",
+             "data": {"kind": "mouse", "gesture": "tap", "x_pct": 50, "y_pct": 50, "element": {"role": "button", "label": "새 장"}}},
+            {"seq": 5, "ts": "2026-12-04T07:00:05Z", "t_session_ms": 5000, "screen": "diary", "page": 2, "event": "api",
+             "data": {"method": "PUT", "route": "/api/notebook/pages/:id", "status": 200, "duration_ms": 120, "result": "success"}},
+            {"seq": 6, "ts": "2026-12-04T07:00:06Z", "t_session_ms": 6000, "screen": "treasure_box", "event": "result", "target": "sticker_job",
+             "data": {"result": "failure", "reason": "job_failed"}},
+            {"seq": 7, "ts": "2026-12-04T07:00:07Z", "t_session_ms": 7000, "screen": "safe", "event": "error", "data": {"error_type": "widgets_library_flutter_error"}},
+            {"seq": 8, "ts": "2026-12-04T07:01:00Z", "t_session_ms": 60000, "screen": "safe", "event": "session_end"}
         ]
     });
     assert_eq!(server.send("PUT", path, None, Some(record.clone())).await.0, StatusCode::UNAUTHORIZED);
@@ -188,17 +197,39 @@ async fn studyUploadsRequireConsentAndKeepAnIdenticalRetry() {
     let mut extra = record.clone();
     extra["events"][1]["data"]["text"] = json!("example note");
     assert_eq!(server.send("PUT", path, Some(&token), Some(extra)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    for (pointer, field, value) in [(3, "element", json!({"role": "button", "label": "a
+b"})), (3, "element", json!({"role": "window"})),
+                                    (4, "route", json!("/api/notebook/pages/BOOK1")), (4, "method", json!("PATCH")), (5, "result", json!("maybe"))] {
+        let mut invalid = record.clone();
+        invalid["events"][pointer]["data"][field] = value;
+        assert_eq!(server.send("PUT", path, Some(&token), Some(invalid)).await.0, StatusCode::UNPROCESSABLE_ENTITY, "{field}");
+    }
     for _ in 0..2 {
         assert_eq!(server.send("PUT", path, Some(&token), Some(record.clone())).await, (StatusCode::OK, json!({"saved":true})));
     }
     record["events"][1]["data"]["x_pct"] = json!(20);
-    assert_eq!(server.send("PUT", path, Some(&token), Some(record)).await.0, StatusCode::CONFLICT);
-    assert_eq!(server.send("GET", path, Some(&token), None).await.0, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(server.send("PUT", path, Some(&token), Some(record.clone())).await.0, StatusCode::CONFLICT);
+    let mut second = record.clone();
+    second["session_id"] = json!("1796367600001-42");
+    second["events"][1]["data"]["x_pct"] = json!(12);
+    assert_eq!(server.send("PUT", path, Some(&token), Some(second)).await.0, StatusCode::OK);
+    let (status, firstPage) = server.send("GET", &format!("{path}?limit=1"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(firstPage["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(firstPage["sessions"][0]["session_id"], "1796367600000-123456789");
+    assert_eq!(firstPage["sessions"][0]["session"]["events"][1]["data"]["x_pct"], 12);
+    let cursor = firstPage["next"].as_str().unwrap().to_owned();
+    let (_, secondPage) = server.send("GET", &format!("{path}?limit=1&after={cursor}"), None, None).await;
+    assert_eq!(secondPage["sessions"][0]["session_id"], "1796367600001-42");
+    let (_, lastPage) = server.send("GET", &format!("{path}?after={cursor}"), None, None).await;
+    assert_eq!(lastPage["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(lastPage["next"], Value::Null);
+    assert_eq!(server.send("GET", &format!("{path}?after=bad"), None, None).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     let database = replaceDatabaseName(&server.adminUrl, &server.databaseName);
     let mut connection = PgConnection::connect(&database).await.unwrap();
     let stored: Vec<Value> = sqlx::query_scalar("SELECT payload FROM study_sessions").fetch_all(&mut connection).await.unwrap();
-    assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0]["events"][1]["data"]["x_pct"], 12);
+    assert_eq!(stored.len(), 2);
+    assert!(stored.iter().all(|payload| payload["events"][1]["data"]["x_pct"] == 12));
     drop(connection);
     server.stop().await;
 }

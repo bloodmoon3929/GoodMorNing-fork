@@ -1,0 +1,8 @@
+﻿from,to,count
+safe,diary,2
+diary,treasure_box,2
+treasure_box,sticker_create,2
+sticker_create,dialog,2
+dialog,sticker_create,2
+sticker_create,treasure_box,2
+treasure_box,safe,1

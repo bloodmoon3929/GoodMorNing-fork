@@ -1,0 +1,6 @@
+﻿page,name,group,sessions,reach,visits,total_s,median_s,quick_exit,last_page_sessions,actions,taps,dead_taps,dead_rate,rage,drags,cancelled,scrolls,requests,failed_requests,errors
+safe,금고,메인 탭,4,100%,5,183.9,2.9,60%,3,5,32,23,72%,4,0,0,0,0,0,0
+diary,다이어리,메인 탭,2,50%,2,47.3,23.6,0%,0,4,8,2,25%,0,0,0,0,9,0,0
+sticker_create,스티커 만들기,보물함·스티커,2,50%,4,34.8,8.7,50%,0,4,4,0,0%,0,0,0,0,2,2,0
+treasure_box,보물함,메인 탭,2,50%,4,26.0,5.0,50%,1,0,4,1,25%,0,0,0,0,0,0,0
+dialog,이름 없는 창,기타,2,50%,2,2.0,1.0,100%,0,0,2,0,0%,0,0,0,0,0,0,0

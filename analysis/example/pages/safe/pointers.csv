@@ -1,0 +1,33 @@
+﻿session_id,seq,t_session_ms,screen,page,gesture,kind,x_pct,y_pct,end_x_pct,end_y_pct,element,dead,rage,viewport_width,viewport_height
+1796394150202-730171097,3,959,safe,,tap,mouse,50,93,,,(빈 곳),True,False,1280,860
+1796394150202-730171097,4,1888,safe,,tap,mouse,12,55,,,(빈 곳),True,True,1280,860
+1796394150202-730171097,5,1895,safe,,tap,mouse,12,55,,,(빈 곳),True,True,1280,860
+1796394150202-730171097,6,1897,safe,,tap,mouse,12,55,,,(빈 곳),True,True,1280,860
+1796394150202-730171097,7,1900,safe,,tap,mouse,12,55,,,(빈 곳),True,True,1280,860
+1796394150202-730171097,8,2865,safe,,tap,mouse,7,24,,,다이어리 [button],False,False,1280,860
+1796394216423-702157632,3,961,safe,,tap,touch,50,93,,,홈 [button],True,False,390,844
+1796394216423-702157632,4,1883,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394216423-702157632,5,1892,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394216423-702157632,6,1909,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394216423-702157632,7,1926,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394216423-702157632,8,22474,safe,,tap,mouse,80,18,,,금고 꾸미기 [button],False,False,390,844
+1796394216423-702157632,10,23467,safe,,tap,touch,45,45,,,(빈 곳),False,False,390,844
+1796394216423-702157632,11,24400,safe,,tap,mouse,45,88,,,(빈 곳),False,False,390,844
+1796394216423-702157632,13,85035,safe,,tap,mouse,80,18,,,금고 꾸미기 [button],False,False,390,844
+1796394216423-702157632,15,86029,safe,,tap,mouse,71,3,,,측정 종료 [button],True,False,390,844
+1796394332622-247352418,3,962,safe,,tap,touch,50,93,,,홈 [button],True,False,390,844
+1796394332622-247352418,4,1878,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394332622-247352418,5,1897,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394332622-247352418,6,1913,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394332622-247352418,7,1928,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394332622-247352418,8,22448,safe,,tap,mouse,80,18,,,금고 꾸미기 [button],False,False,390,844
+1796394332622-247352418,10,23381,safe,,tap,touch,45,45,,,(빈 곳),False,False,390,844
+1796394332622-247352418,11,24342,safe,,tap,mouse,45,88,,,(빈 곳),False,False,390,844
+1796394332622-247352418,13,91030,safe,,tap,mouse,71,3,,,측정 종료 [button],True,False,390,844
+1796394455072-376402363,3,963,safe,,tap,touch,50,93,,,홈 [button],True,False,390,844
+1796394455072-376402363,4,1878,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394455072-376402363,5,1894,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394455072-376402363,6,1909,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394455072-376402363,7,1926,safe,,tap,touch,12,55,,,(빈 곳),True,True,390,844
+1796394455072-376402363,8,2884,safe,,tap,mouse,30,96,,,다이어리 [button],False,False,390,844
+1796394455072-376402363,33,60814,safe,,tap,mouse,71,3,,,측정 종료 [button],True,False,390,844

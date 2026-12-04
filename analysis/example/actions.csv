@@ -1,0 +1,8 @@
+﻿page,action,name,count,sessions
+safe,safe_edit,금고 꾸미기 시작 (safe_edit),3,2
+safe,edit_cancel,꾸미기 취소 (edit_cancel),2,2
+diary,diary_open,다이어리 열기 (diary_open),2,2
+diary,diary_page_add,새 장 추가 (diary_page_add),1,1
+diary,page_previous,이전 장 (page_previous),1,1
+sticker_create,sample_album_open,예시 사진첩 열기 (sample_album_open),2,2
+sticker_create,sticker_crop_preview,스티커 자르기 미리보기 (sticker_crop_preview),2,2

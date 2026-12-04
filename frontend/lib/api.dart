@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:web/web.dart' as web;
 
 import 'demo/demo_api.dart';
+import 'studio/study_session.dart';
 
 class Api {
   static const demo = bool.fromEnvironment('GOODMORNING_DEMO');
@@ -259,17 +260,16 @@ class Api {
 
   static Future<Uint8List> image(String path) => demo
       ? DemoApi.instance.image(path)
-      :
-      _images.putIfAbsent(path, () async {
-        final response = await http
-            .get(uri(path), headers: headers)
-            .timeout(const Duration(seconds: 30));
-        if (response.statusCode != 200) {
-          _images.remove(path);
-          throw Exception('이미지를 불러오지 못했어요.');
-        }
-        return response.bodyBytes;
-      });
+      : _images.putIfAbsent(path, () async {
+          final response = await http
+              .get(uri(path), headers: headers)
+              .timeout(const Duration(seconds: 30));
+          if (response.statusCode != 200) {
+            _images.remove(path);
+            throw Exception('이미지를 불러오지 못했어요.');
+          }
+          return response.bodyBytes;
+        });
   static Uri uri(String path) =>
       Uri.parse('${base.isEmpty ? Uri.base.origin : base}$path');
   static dynamic check(http.Response response) {
@@ -293,20 +293,72 @@ class Api {
     return data;
   }
 
+  /// Sends one request and tells the study log how it went.
+  static Future<http.Response> _timed(
+    String method,
+    String path,
+    Future<http.Response> Function() send,
+  ) async {
+    final watch = Stopwatch()..start();
+    try {
+      final response = await send();
+      StudySession.instance.request(
+        method,
+        path,
+        response.statusCode,
+        watch.elapsed,
+      );
+      return response;
+    } catch (_) {
+      StudySession.instance.request(method, path, 0, watch.elapsed);
+      rethrow;
+    }
+  }
+
+  /// The demo answers locally; the study log still sees success or failure.
+  static Future<dynamic> _demo(
+    String method,
+    String path,
+    Future<dynamic> Function() answer,
+  ) async {
+    final watch = Stopwatch()..start();
+    try {
+      final data = await answer();
+      StudySession.instance.request(method, path, 200, watch.elapsed);
+      return data;
+    } catch (_) {
+      StudySession.instance.request(method, path, 400, watch.elapsed);
+      rethrow;
+    }
+  }
+
   static Future<dynamic> get(String path, {bool allowMissing = false}) async {
-    if (demo) return DemoApi.instance.get(path);
-    final response = await http
-        .get(uri(path), headers: headers)
-        .timeout(const Duration(seconds: 20));
+    if (demo) return _demo('GET', path, () => DemoApi.instance.get(path));
+    final response = await _timed(
+      'GET',
+      path,
+      () => http
+          .get(uri(path), headers: headers)
+          .timeout(const Duration(seconds: 20)),
+    );
     if (allowMissing && response.statusCode == 404) return null;
     return check(response);
   }
 
   static Future<dynamic> put(String path, Map<String, dynamic> body) async {
-    if (demo) return DemoApi.instance.put(path, body);
+    if (demo) return _demo('PUT', path, () => DemoApi.instance.put(path, body));
     return check(
-      await http.put(uri(path), headers: {...headers, 'Content-Type': 'application/json'},
-        body: jsonEncode(body)).timeout(const Duration(seconds: 20)),
+      await _timed(
+        'PUT',
+        path,
+        () => http
+            .put(
+              uri(path),
+              headers: {...headers, 'Content-Type': 'application/json'},
+              body: jsonEncode(body),
+            )
+            .timeout(const Duration(seconds: 20)),
+      ),
     );
   }
 
@@ -317,10 +369,21 @@ class Api {
     String path, [
     Map<String, dynamic> body = const {},
   ]) async {
-    if (demo) return DemoApi.instance.post(path, body);
+    if (demo) {
+      return _demo('POST', path, () => DemoApi.instance.post(path, body));
+    }
     return check(
-      await http.post(uri(path), headers: {...headers, 'Content-Type': 'application/json'},
-        body: jsonEncode(body)).timeout(const Duration(seconds: 20)),
+      await _timed(
+        'POST',
+        path,
+        () => http
+            .post(
+              uri(path),
+              headers: {...headers, 'Content-Type': 'application/json'},
+              body: jsonEncode(body),
+            )
+            .timeout(const Duration(seconds: 20)),
+      ),
     );
   }
 
@@ -331,7 +394,13 @@ class Api {
     Map<String, String> fields, {
     String fileField = 'photo',
   }) async {
-    if (demo) return DemoApi.instance.upload(path, bytes, filename, fields);
+    if (demo) {
+      return _demo(
+        'POST',
+        path,
+        () => DemoApi.instance.upload(path, bytes, filename, fields),
+      );
+    }
     final request = http.MultipartRequest('POST', uri(path))
       ..headers.addAll(headers)
       ..fields.addAll(fields)
@@ -339,8 +408,12 @@ class Api {
         http.MultipartFile.fromBytes(fileField, bytes, filename: filename),
       );
     return check(
-      await http.Response.fromStream(
-        await request.send().timeout(const Duration(seconds: 60)),
+      await _timed(
+        'POST',
+        path,
+        () async => http.Response.fromStream(
+          await request.send().timeout(const Duration(seconds: 60)),
+        ),
       ),
     );
   }

@@ -76,6 +76,8 @@ jobs:
         run: node --test backend/scripts/test_catalog_callback.mjs
       - name: Bundle Flutter barcode catalog
         run: python3 backend/scripts/bundle_flutter_samples.py
+      - name: Check study log label list is current
+        run: python3 frontend/tool/study_labels.py --check
       - run: flutter pub get
         working-directory: frontend
       - name: Analyze Flutter studio and collector screens

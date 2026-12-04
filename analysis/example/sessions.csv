@@ -1,0 +1,5 @@
+﻿session_id,received_at,started_at,ended_at,duration_s,device,viewport_width,events,pages_visited,page_changes,last_page,diary_pages_seen,actions,taps,dead_taps,rage_taps,drags,cancelled,scrolls,requests,failed_requests,errors,resumed,storage_incomplete
+1796394150202-730171097,2026-12-04T14:23:26.181392+00:00,2026-12-04T14:22:30.202Z,2026-12-04T14:23:26.171Z,56.0,desktop,1280,39,5,6,treasure_box,2,5,16,7,1,0,0,0,6,1,0,0,False
+1796394216423-702157632,2026-12-04T14:25:02.459436+00:00,2026-12-04T14:23:36.423Z,2026-12-04T14:25:02.453Z,86.0,mobile,390,16,1,0,safe,0,3,10,6,1,0,0,0,0,0,0,0,False
+1796394332622-247352418,2026-12-04T14:27:03.660149+00:00,2026-12-04T14:25:32.622Z,2026-12-04T14:27:03.653Z,91.0,mobile,390,14,1,0,safe,0,2,9,6,1,0,0,0,0,0,0,0,False
+1796394455072-376402363,2026-12-04T14:28:35.894447+00:00,2026-12-04T14:27:35.072Z,2026-12-04T14:28:35.887Z,60.8,mobile,390,34,5,7,safe,1,3,15,7,1,0,0,0,5,1,0,0,False
