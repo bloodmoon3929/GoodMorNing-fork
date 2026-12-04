@@ -51,6 +51,71 @@ class StudioShell extends StatelessWidget {
     ),
   );
 
+  Widget _toolbar(
+    BuildContext context, {
+    required bool wide,
+    required double width,
+  }) {
+    final compactStudy =
+        !wide &&
+        (width < 320 || MediaQuery.textScalerOf(context).scale(14) > 18);
+    final study = StudyControl(compact: compactStudy);
+
+    return Material(
+      color: Colors.white,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(wide ? 24 : 12, 0, wide ? 24 : 2, 0),
+        child: SizedBox(
+          height: wide ? 60 : 52,
+          child: Row(
+            children: [
+              if (wide)
+                const Spacer()
+              else
+                Expanded(
+                  child: Align(alignment: Alignment.centerLeft, child: _logo()),
+                ),
+              if (wide && Api.demo && connected)
+                const Tooltip(message: '이 브라우저에만 저장돼요.', child: Text('시연용')),
+              if (!connected)
+                if (wide)
+                  TextButton(
+                    onPressed: loading ? null : onReconnect,
+                    child: Text(loading ? '연결 중' : '다시 연결'),
+                  )
+                else
+                  IconButton(
+                    onPressed: loading ? null : onReconnect,
+                    tooltip: loading ? '연결 중' : '다시 연결',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.refresh, size: 20),
+                  ),
+              if (!wide) study,
+              IconButton(
+                tooltip: Api.demo
+                    ? '시연 레이더'
+                    : nearbyActive
+                    ? '위치 공유 중 · 설정'
+                    : '근처 수집가',
+                onPressed: onNearby,
+                icon: Badge(
+                  isLabelVisible: nearbyActive,
+                  child: const Icon(Icons.radar, color: studioAccent),
+                ),
+              ),
+              if (wide) study,
+              IconButton(
+                tooltip: accountLabel,
+                onPressed: onAccount,
+                icon: studioEmoji('bust_in_silhouette'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -107,65 +172,7 @@ class StudioShell extends StatelessWidget {
               Expanded(
                 child: Column(
                   children: [
-                    Material(
-                      color: Colors.white,
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          wide ? 24 : 12,
-                          0,
-                          wide ? 24 : 2,
-                          0,
-                        ),
-                        child: SizedBox(
-                          height: wide ? 60 : 52,
-                          child: Row(
-                            children: [
-                              if (!wide) Flexible(child: _logo()),
-                              const Spacer(),
-                              if (wide && Api.demo && connected)
-                                const Tooltip(
-                                  message: '이 브라우저에만 저장돼요.',
-                                  child: Text('시연용'),
-                                ),
-                              if (!connected)
-                                if (wide || constraints.maxWidth >= 385)
-                                  TextButton(
-                                    onPressed: loading ? null : onReconnect,
-                                    child: Text(loading ? '연결 중' : '다시 연결'),
-                                  )
-                                else
-                                  IconButton(
-                                    onPressed: loading ? null : onReconnect,
-                                    tooltip: loading ? '연결 중' : '다시 연결',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(Icons.refresh, size: 20),
-                                  ),
-                              IconButton(
-                                tooltip: Api.demo
-                                    ? '시연 레이더'
-                                    : nearbyActive
-                                    ? '위치 공유 중 · 설정'
-                                    : '근처 수집가',
-                                onPressed: onNearby,
-                                icon: Badge(
-                                  isLabelVisible: nearbyActive,
-                                  child: const Icon(
-                                    Icons.radar,
-                                    color: studioAccent,
-                                  ),
-                                ),
-                              ),
-                              const StudyControl(),
-                              IconButton(
-                                tooltip: accountLabel,
-                                onPressed: onAccount,
-                                icon: studioEmoji('bust_in_silhouette'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+                    _toolbar(context, wide: wide, width: constraints.maxWidth),
                     const Divider(height: 1, color: studioLine),
                     Expanded(
                       child: Center(
