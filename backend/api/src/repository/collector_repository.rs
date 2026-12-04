@@ -12,7 +12,7 @@ use crate::model::{Collector, GuestbookEntry, VisitRecord};
 type CollectorRow = (Uuid, Uuid, String);
 type CardRow = (Uuid, Uuid, String, Option<String>);
 type VisitRow = (Uuid, Uuid, String, DateTime<Utc>, bool, bool, Option<Uuid>);
-type GuestbookRow = (String, String, bool, String);
+type GuestbookRow = (Uuid, String, String, bool, String);
 
 /// One row per visited collector (their latest visit), newest first, with
 /// whether they are a friend and still publish a diary.
@@ -93,7 +93,7 @@ impl<'pool> CollectorRepository<'pool> {
     /// Notes left in one diary (`diaryId`) or in all diaries of `ownerId`.
     pub async fn listGuestbook(&self, scope: (Option<(Uuid, bool)>, Uuid), viewerId: Uuid, entryLimit: i64) -> Result<Vec<GuestbookEntry>, sqlx::Error> {
         let rows: Vec<GuestbookRow> = sqlx::query_as(
-            "SELECT COALESCE(u.display_name, ''), g.note, g.visitor_id = $3, d.title
+            "SELECT u.public_id, COALESCE(u.display_name, ''), g.note, g.visitor_id = $3, d.title
              FROM guestbook g JOIN diaries d ON d.id = g.diary_id JOIN users u ON u.id = g.visitor_id
              WHERE d.owner_id = $2 AND ($1::uuid IS NULL OR (g.diary_id = $1 AND g.on_browse = $5))
              ORDER BY g.updated_at DESC LIMIT $4",
@@ -102,7 +102,7 @@ impl<'pool> CollectorRepository<'pool> {
         .bind(scope.0.map(|(_, browse)| browse))
         .fetch_all(self.databasePool)
         .await?;
-        Ok(rows.into_iter().map(|(name, note, own, title)| GuestbookEntry::new(name, note, own, title)).collect())
+        Ok(rows.into_iter().map(|(publicId, name, note, own, title)| GuestbookEntry::new((publicId, name), note, own, title)).collect())
     }
 
     pub async fn readOwnNote(&self, scope: (Uuid, bool), visitorId: Uuid) -> Result<Option<String>, sqlx::Error> {

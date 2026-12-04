@@ -546,6 +546,7 @@ class NearbyPage extends StatefulWidget {
 class _NearbyPageState extends State<NearbyPage> {
   final controller = NearbyController.instance;
   bool? member;
+  String _nickname = '시연 방문자';
   bool agreed = false;
   RadarPosition? manual;
   String? manualName;
@@ -577,6 +578,8 @@ class _NearbyPageState extends State<NearbyPage> {
         setState(() {
           member =
               account['kind'] == 'member' && account['profile_ready'] == true;
+          _nickname =
+              (account['name'] ?? account['nickname']) as String? ?? '시연 방문자';
           photo = bytes;
           error = null;
         });
@@ -588,7 +591,7 @@ class _NearbyPageState extends State<NearbyPage> {
 
   void select(RadarGroup group) {
     if (group.synthetic) {
-      openEtriDemoNotebook(context);
+      _openEtriDiary();
       return;
     }
     setState(() => selected = group.key);
@@ -684,11 +687,19 @@ class _NearbyPageState extends State<NearbyPage> {
 
   final _pendingRequests = <String>{};
   final _friendResults = <String, String>{};
-  String _etriNote = '';
+  String get _etriNoteKey => 'goodmorning-etri-note:$_nickname';
+  String get _etriFriendKey => 'goodmorning-etri-friend:$_nickname';
+
+  Widget _etriGuestbookPage(BuildContext _) =>
+      GuestbookPage(card: etriDemoCollector, localNotes: _etriGuestbook);
+
+  Future<void> _openEtriDiary() =>
+      openEtriDemoNotebook(context, guestbook: _etriGuestbookPage);
 
   Future<void> _addRadarFriend(CollectorCard card) async {
     if (card.id == etriDemoCollector.id) {
-      setState(() => _friendResults[card.id] = '더미 친구 추가됨');
+      web.window.localStorage.setItem(_etriFriendKey, '1');
+      setState(() => _friendResults[card.id] = '친구 추가됨');
       return;
     }
     if (_pendingRequests.contains(card.id)) return;
@@ -720,62 +731,71 @@ class _NearbyPageState extends State<NearbyPage> {
   }
 
   Map<String, dynamic> _etriGuestbook(String? value) {
-    if (value != null) _etriNote = value;
+    final storage = web.window.localStorage;
+    if (value != null) {
+      if (value.isEmpty) {
+        storage.removeItem(_etriNoteKey);
+      } else {
+        storage.setItem(_etriNoteKey, value);
+      }
+    }
+    final saved = storage.getItem(_etriNoteKey) ?? '';
     return {
-      'own_note': _etriNote,
+      'own_note': saved,
       'entries': [
-        if (_etriNote.isNotEmpty)
-          {'name': '시연 방문자', 'note': _etriNote, 'own': true},
+        if (saved.isNotEmpty) {'name': _nickname, 'note': saved, 'own': true},
       ],
     };
   }
 
-  Widget _radarCollector(CollectorCard card) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      CollectorCover(
-        card: card,
-        onOpen: () => card.id == etriDemoCollector.id
-            ? openEtriDemoNotebook(context)
-            : openCollectorDiary(context, card),
-      ),
-      Padding(
-        padding: const EdgeInsets.only(left: 8, bottom: 8),
-        child: Wrap(
-          spacing: 10,
-          children: [
-            TextButton.icon(
-              onPressed:
-                  _pendingRequests.contains(card.id) ||
-                      _friendResults.containsKey(card.id)
-                  ? null
-                  : () => _addRadarFriend(card),
-              icon: const Icon(Icons.person_add_alt_outlined, size: 18),
-              label: Text(
-                _friendResults[card.id] ??
-                    (card.id == etriDemoCollector.id ? '더미 친구 추가' : '친구 추가'),
+  Widget _radarCollector(CollectorCard card) {
+    final demo = card.id == etriDemoCollector.id;
+    final friendState =
+        demo && web.window.localStorage.getItem(_etriFriendKey) == '1'
+        ? '친구 추가됨'
+        : _friendResults[card.id];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CollectorCover(
+          card: card,
+          onOpen: () =>
+              demo ? _openEtriDiary() : openCollectorDiary(context, card),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 8, bottom: 8),
+          child: Wrap(
+            spacing: 10,
+            children: [
+              TextButton.icon(
+                onPressed:
+                    _pendingRequests.contains(card.id) || friendState != null
+                    ? null
+                    : () => _addRadarFriend(card),
+                icon: const Icon(Icons.person_add_alt_outlined, size: 18),
+                label: Text(friendState ?? '친구 추가'),
               ),
-            ),
-            TextButton.icon(
-              onPressed: () => Navigator.push<void>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => GuestbookPage(
-                    card: card,
-                    localNotes: card.id == etriDemoCollector.id
-                        ? _etriGuestbook
-                        : null,
+              TextButton.icon(
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => GuestbookPage(
+                      card: card,
+                      localNotes: card.id == etriDemoCollector.id
+                          ? _etriGuestbook
+                          : null,
+                    ),
                   ),
                 ),
+                icon: const Icon(Icons.sticky_note_2_outlined, size: 18),
+                label: const Text('방명록'),
               ),
-              icon: const Icon(Icons.sticky_note_2_outlined, size: 18),
-              label: const Text('방명록'),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 
   void listGroups() {
     showModalBottomSheet<void>(

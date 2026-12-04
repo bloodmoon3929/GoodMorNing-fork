@@ -278,6 +278,11 @@ class DemoApi {
             if (_pageMatches(key, uri.queryParameters['book'] ?? '')) key,
         ],
         ['api', 'notebook', 'pages', final key] => _table(state, 'pages')[key],
+        ['api', 'collectors', 'profiles', 'demo-self'] => {
+          'id': 'demo-self',
+          'name': _account['nickname'],
+          'diaries': _browseList(state),
+        },
         ['api', 'collectors', 'browse'] => _browseList(state),
         ['api', 'collectors', 'diaries', final id]
             when id.startsWith('browse-') =>
@@ -363,7 +368,13 @@ class DemoApi {
     return {
       'own_note': note,
       'entries': [
-        if (note.isNotEmpty) {'name': '시연 수집가', 'note': note, 'own': true},
+        if (note.isNotEmpty)
+          {
+            'author_id': 'demo-self',
+            'name': _account['nickname'],
+            'note': note,
+            'own': true,
+          },
       ],
     };
   }

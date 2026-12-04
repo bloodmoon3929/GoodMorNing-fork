@@ -71,6 +71,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
   }
 
   int _readingIndex = 0;
+  bool _openedCover = false;
 
   NotebookDocument _readPage(Map<String, dynamic> page) {
     if (Api.demo && page['document'] is Map) {
@@ -80,7 +81,10 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
         Map<String, dynamic>.from(page['document']),
       );
     }
-    final rows = List<Map>.from(page['rows'] ?? []);
+    final rows = [
+      for (final raw in (page['rows'] as List? ?? const []).whereType<Map>())
+        Map<String, dynamic>.from(raw),
+    ];
     final key = page['page'] as String? ?? firstNotebookPage;
     return NotebookDocument(key.endsWith(':page:1') ? firstNotebookPage : key, {
       'paperStyle': page['paper_style'],
@@ -88,6 +92,9 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
         for (final row in rows.where((row) => row['kind'] == 'sticker'))
           {
             ...row,
+            'name':
+                row['goods_title'] ??
+                (row['caption'] == '' ? '스티커' : row['caption']),
             'preview': {'public_image': row['image_path']},
           },
       ],
@@ -96,7 +103,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
           {
             ...row,
             'file': {'public_image': row['image_path']},
-            'tape': 'none',
+            'tape': row['tape'] ?? 'none',
           },
       ],
     });
@@ -119,6 +126,8 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
       final guestbookCard = ownDiary && widget.card.browseReaderId == null
           ? null
           : widget.card;
+      final browse = widget.card.browseReaderId != null;
+      final open = !browse || _openedCover;
       final document = pageAt(0) ?? NotebookDocument(firstNotebookPage, null);
       final title = data?['title'] as String? ?? '${data?['name']}의 다이어리';
       return Scaffold(
@@ -141,6 +150,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                       : const CircularProgressIndicator()
                 : StudioBookLayout(
                     title: title,
+                    subtitle: open ? null : '표지 오른쪽을 왼쪽으로 끌어 펼쳐요.',
                     board: BookMotion(
                       title: title,
                       document: document,
@@ -148,8 +158,14 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                       next: pageAt(1),
                       before: pageAt(-2),
                       atFirstPage: _readingIndex == 0,
-                      open: true,
-                      onOpen: () async => false,
+                      open: open,
+                      onOpen: () async {
+                        setState(() => _openedCover = true);
+                        return true;
+                      },
+                      onClose: browse
+                          ? () => setState(() => _openedCover = false)
+                          : null,
                       canTurn: (direction) => pageAt(direction) != null,
                       onTurn: (direction) async {
                         if (pageAt(direction) == null) return false;
@@ -179,7 +195,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                       children: [
                         if (_model.error != null)
                           Text(Api.errorMessage(_model.error!)),
-                        if (pages.length > 1) Text(document.pageLabel),
+                        if (pages.length > 1 && open) Text(document.pageLabel),
                         Wrap(
                           spacing: 8,
                           runSpacing: 6,

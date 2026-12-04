@@ -8,6 +8,7 @@ use crate::model::{Collector, Friendship};
 
 #[derive(Clone, Debug)]
 pub struct GuestbookEntry {
+    visitorPublicId: Uuid,
     visitorName: String,
     note: String,
     ownNote: bool,
@@ -15,8 +16,12 @@ pub struct GuestbookEntry {
 }
 
 impl GuestbookEntry {
-    pub fn new(visitorName: String, note: String, ownNote: bool, diaryTitle: String) -> Self {
-        Self { visitorName, note, ownNote, diaryTitle }
+    pub fn new((visitorPublicId, visitorName): (Uuid, String), note: String, ownNote: bool, diaryTitle: String) -> Self {
+        Self { visitorPublicId, visitorName, note, ownNote, diaryTitle }
+    }
+
+    pub fn getVisitorPublicId(&self) -> Uuid {
+        self.visitorPublicId
     }
 
     pub fn getVisitorName(&self) -> &str {

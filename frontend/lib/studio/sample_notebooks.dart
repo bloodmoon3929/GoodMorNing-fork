@@ -231,15 +231,20 @@ class _BrowseNotebooksState extends State<BrowseNotebooks> {
   );
 }
 
-Future<void> openEtriDemoNotebook(BuildContext context) => Navigator.push<void>(
+Future<void> openEtriDemoNotebook(
+  BuildContext context, {
+  WidgetBuilder? guestbook,
+}) => Navigator.push<void>(
   context,
   MaterialPageRoute(
-    builder: (_) => const _SampleReader(index: 1, title: 'ETRI 더미 다이어리'),
+    builder: (_) =>
+        _SampleReader(index: 1, title: 'ETRI 더미 다이어리', guestbook: guestbook),
   ),
 );
 
 class _SampleReader extends StatefulWidget {
-  const _SampleReader({required this.index, this.title});
+  const _SampleReader({required this.index, this.title, this.guestbook});
+  final WidgetBuilder? guestbook;
   final String? title;
   final int index;
 
@@ -317,6 +322,14 @@ class _SampleReaderState extends State<_SampleReader> {
               footer: Row(
                 children: [
                   if (open) Expanded(child: Text(doc.pageLabel)),
+                  if (widget.guestbook case final WidgetBuilder guestbook)
+                    TextButton(
+                      onPressed: () => Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(builder: guestbook),
+                      ),
+                      child: const Text('방명록'),
+                    ),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: const Text('목록으로'),

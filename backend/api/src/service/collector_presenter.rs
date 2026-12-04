@@ -75,6 +75,7 @@ fn presentSnapshotRow(row: &SnapshotRow, slot: usize, imagePath: &str) -> Value 
         PageItemField::Size.getText(): size,
         PageItemField::Rotation.getText(): rotation,
         PageItemField::Caption.getText(): row.getCaption(),
+        "tape": row.getTape(),
         SocialField::GoodsTitle.getText(): row.getGoodsTitle(),
         SocialField::Slot.getText(): slot,
         SocialField::ImagePath.getText(): imagePath,
@@ -84,6 +85,7 @@ fn presentSnapshotRow(row: &SnapshotRow, slot: usize, imagePath: &str) -> Value 
 /// `{entries: [{name, note, own, diary_title}], own_note}`.
 pub fn presentGuestbook(entries: &[GuestbookEntry], ownNote: &str) -> Value {
     let entries: Vec<Value> = entries.iter().map(|entry| json!({
+        "author_id": entry.getVisitorPublicId(),
         ResponseField::Name.getText(): entry.getVisitorName(),
         SocialField::Note.getText(): entry.getNote(),
         SocialField::Own.getText(): entry.isOwnNote(),

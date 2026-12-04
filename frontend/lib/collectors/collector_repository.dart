@@ -60,7 +60,12 @@ class CollectorRepository {
 
   Future<Map<String, dynamic>> requestFriend(CollectorCard card) async =>
       Map<String, dynamic>.from(
-        await Api.post('/api/collectors/friends/${card.id}/request'),
+        await Api.post('/api/collectors/friends/${card.readerId}/request'),
+      );
+
+  Future<Map<String, dynamic>> profile(String publicId) async =>
+      Map<String, dynamic>.from(
+        await Api.get('/api/collectors/profiles/$publicId'),
       );
 
   Future<List<Map<String, dynamic>>> friends() async =>

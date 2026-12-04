@@ -125,8 +125,9 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 | `POST /api/collectors/browse/{diary_id}/withdraw` | 소유자의 훔쳐보기 공개를 해제하고 공개 목록을 반환합니다. |
 | `GET /api/collectors/diaries/{id}` | `{id, name, title?, self, friendship, state, revision, rows:[{kind, x, y, size, rotation, caption, goods_title, slot, image_path}]}`. 방문 기록을 남김. 기본 경로는 본인·친구·현재 1km 이내에 공개합니다. 훔쳐보기 목록의 `reader_id`를 사용하면 공개 중인 다이어리를 프로필 설정을 마친 회원이 위치 공유 없이 방문할 수 있습니다. 다이어리 전체 공유는 `pages`에 장별 용지 설정·항목을 제공합니다. 볼 권한이 없으면 404 `현재 볼 수 있는 공개 다이어리가 없어요.` |
 | `GET /api/collectors/diaries/{id}/image/{slot}?revision=` | 이미지 바이트 |
-| `GET/POST /api/collectors/diaries/{id}/guestbook {note≤300}` | `{entries:[{name, note, own, diary_title}], own_note}`. 내 다이어리에 쓰면 422 |
+| `GET/POST /api/collectors/diaries/{id}/guestbook {note≤300}` | `{entries:[{author_id, name, note, own, diary_title}], own_note}`. 내 다이어리에 쓰면 422 |
 | `GET /api/collectors/guestbook` | 내 모든 다이어리의 방명록 |
+| `GET /api/collectors/profiles/{id}` | 회원의 공개 식별자로 닉네임과 훔쳐보기 다이어리 목록 `{id, name, diaries:[{reader_id,title}]}`을 조회합니다. |
 | `GET /api/collectors/visits` | `[{id, name, visited_at, available, reader_id?}]`. 방문한 다이어리가 훔쳐보기에 공개 중이면 `reader_id`를 포함합니다. |
 | `POST /api/collectors/friends/{id}/request` | `{id, state}`. 닫힌 관계 409, 하루 20회 초과 429 |
 | `GET /api/collectors/friends` | `[{id, name, title?, thread, state, published}]` |

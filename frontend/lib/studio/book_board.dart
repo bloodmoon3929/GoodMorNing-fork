@@ -244,10 +244,14 @@ class BookBoard extends StatelessWidget {
                             ),
                             child: AspectRatio(
                               aspectRatio: 1,
-                              child: GlossySticker(
-                                image: ref,
-                                light: light,
-                                strength: strength,
+                              child: Semantics(
+                                image: true,
+                                label: item['name'] as String? ?? '스티커',
+                                child: GlossySticker(
+                                  image: ref,
+                                  light: light,
+                                  strength: strength,
+                                ),
                               ),
                             ),
                           ),

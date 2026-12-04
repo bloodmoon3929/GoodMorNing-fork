@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import 'collector_repository.dart';
 import 'collector_screens.dart';
+import 'collector_profile.dart';
 
 class GuestbookPage extends StatefulWidget {
   const GuestbookPage({
@@ -107,14 +108,14 @@ class _GuestbookPageState extends State<GuestbookPage> {
           Wrap(
             spacing: 8,
             children: [
-              FilledButton(
-                onPressed: working
-                    ? null
-                    : () {
-                        final value = note.text.trim();
-                        if (value.isNotEmpty) load(value: value);
-                      },
-                child: Text(hasOwnNote ? '인사 수정' : '인사 남기기'),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: note,
+                builder: (_, draft, _) => FilledButton(
+                  onPressed: working || draft.text.trim().isEmpty
+                      ? null
+                      : () => load(value: draft.text.trim()),
+                  child: Text(hasOwnNote ? '인사 수정' : '인사 남기기'),
+                ),
               ),
               if (hasOwnNote)
                 TextButton(
@@ -239,11 +240,21 @@ class _PostIt extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Text(
-              entry['own'] == true ? '${entry['name']} · 내 인사' : entry['name'],
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: Color(0xff514132),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xff514132),
+                minimumSize: const Size(0, 40),
+                padding: EdgeInsets.zero,
+              ),
+              onPressed: () => openCollectorProfile(
+                context,
+                name: entry['name'] as String,
+                publicId: entry['author_id'] as String?,
+              ),
+              child: Text(
+                entry['own'] == true
+                    ? '${entry['name']} · 내 인사'
+                    : entry['name'],
               ),
             ),
             if (entry['diary_title'] case final String title

@@ -130,6 +130,7 @@ fn buildCollectorRoutes() -> Router<AppState> {
         .route("/api/collectors/diaries/{publicId}", get(collector_controller::openDiary))
         .route("/api/collectors/diaries/{publicId}/image/{slot}", get(collector_controller::serveDiaryImage))
         .route("/api/collectors/diaries/{publicId}/guestbook", get(collector_controller::readDiaryGuestbook).post(collector_controller::writeDiaryGuestbook))
+        .route("/api/collectors/profiles/{publicId}", get(collector_controller::readCollectorProfile))
         .route("/api/collectors/guestbook", get(collector_controller::readOwnGuestbook))
         .route("/api/collectors/visits", get(collector_controller::listVisits))
         .route("/api/collectors/friends", get(friend_controller::listFriends))

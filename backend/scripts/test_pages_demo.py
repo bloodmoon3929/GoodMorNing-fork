@@ -51,6 +51,23 @@ with tempfile.TemporaryDirectory() as temp:
             page.goto(base + path)
             accessible(page)
 
+        def enter_guestbook_note(note):
+            entry = page.get_by_role('textbox', name='방문 인사')
+            entry.click()
+            expect(entry).to_be_focused()
+            # Flutter may focus the browser field before its text input is ready.
+            # Confirm the app received the text before clicking save.
+            remaining = page.get_by_text(f'{300 - len(note)} characters remaining', exact=True)
+            for attempt in range(3):
+                entry.press('Control+A')
+                entry.press_sequentially(note, delay=35)
+                try:
+                    expect(remaining).to_be_visible(timeout=1800)
+                    break
+                except AssertionError:
+                    if attempt == 2:
+                        raise
+
         open_url('')
         expect(page.get_by_text('내 금고')).to_be_visible()
         page.get_by_role('button', name='시연 레이더', exact=True).click()
@@ -63,28 +80,15 @@ with tempfile.TemporaryDirectory() as temp:
         expect(page.get_by_text('구름 수집가의 다이어리')).to_be_visible()
         # Wide screens show this diary's guestbook beside the diary.
         expect(page.get_by_text('이 다이어리의 방명록')).to_be_visible()
-        entry = page.get_by_role('textbox', name='방문 인사')
-        entry.click()
-        expect(entry).to_be_focused()
-        note = '시연 방명록 인사'
-        # Flutter may focus the browser field before its text input is ready.
-        # Confirm the app received the text before clicking save.
-        remaining = page.get_by_text(f'{300 - len(note)} characters remaining', exact=True)
-        for attempt in range(3):
-            entry.press('Control+A')
-            entry.press_sequentially(note, delay=35)
-            try:
-                expect(remaining).to_be_visible(timeout=1800)
-                break
-            except AssertionError:
-                if attempt == 2:
-                    raise
+        enter_guestbook_note('시연 방명록 인사')
         page.get_by_role('button', name='인사 남기기').click()
         expect(page.get_by_role('button', name='인사 수정')).to_be_visible()
         expect(page.get_by_role('button', name='친구 요청', exact=True)).to_have_count(0)
         expect(page.get_by_role('button', name='대화', exact=True)).to_have_count(0)
         expect(page.get_by_role('button', name='굿즈 질문', exact=True)).to_have_count(0)
-        expect(page.get_by_text('시연 방명록 인사', exact=False).last).to_be_visible()
+        expect(page.get_by_role('group', name='시연 방명록 인사', exact=True)).to_be_visible()
+        page.get_by_role('button', name='시연 수집가 · 내 인사').click()
+        expect(page.get_by_role('heading', name='수집가 소개')).to_be_visible()
         print('Radar, diary guestbook and friend request passed.', flush=True)
         open_url('')
         page.get_by_role('button', name='시연 레이더', exact=True).click()
@@ -92,6 +96,17 @@ with tempfile.TemporaryDirectory() as temp:
         expect(page.get_by_role('button', name=re.compile('ETRI 더미 수집가 ·'))).to_be_visible()
         page.get_by_role('button', name=re.compile('ETRI 더미 다이어리')).click()
         expect(page.get_by_text('ETRI 더미 다이어리', exact=True)).to_be_visible()
+        page.get_by_role('button', name='방명록', exact=True).click()
+        enter_guestbook_note('ETRI 방문 인사')
+        expect(page.get_by_role('button', name='인사 남기기')).to_be_enabled()
+        page.get_by_role('button', name='인사 남기기').click()
+        expect(page.get_by_role('button', name='시연 수집가 · 내 인사')).to_be_visible()
+        open_url('')
+        page.get_by_role('button', name='시연 레이더', exact=True).click()
+        page.get_by_role('button', name='ETRI 더미 레이더 보기').click()
+        expect(page.get_by_role('button', name='친구 추가', exact=True)).to_be_visible()
+        page.get_by_role('button', name='방명록', exact=True).click()
+        expect(page.get_by_role('group', name='ETRI 방문 인사', exact=True)).to_be_visible()
         open_url('admin/')
         expect(page.get_by_text('이 브라우저의 시연 저장소')).to_be_visible()
         expect(page.get_by_role('group', name=re.compile('방명록 인사 1개'))).to_be_visible()
@@ -237,6 +252,7 @@ with tempfile.TemporaryDirectory() as temp:
         page.get_by_text('새로운 수집 기록', exact=True).click()
         page.get_by_role('button', name='다이어리 전체 공개', exact=True).click()
         page.get_by_role('button', name=re.compile('새로운 수집 기록.*시연 수집가')).click()
+        drag_from(page.get_by_role('button', name='오른쪽 모서리, 다이어리 펼치기', exact=True), -175)
         expect(page.get_by_text('1번째 장', exact=True)).to_be_visible()
         drag_from(page.get_by_role('button', name='오른쪽 모서리, 다음 장', exact=True), -175)
         expect(page.get_by_text('2번째 장', exact=True)).to_be_visible()

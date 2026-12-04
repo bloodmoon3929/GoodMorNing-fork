@@ -29,6 +29,8 @@ pub struct SnapshotRow {
     #[serde(flatten)]
     placement: SnapshotPlacement,
     caption: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tape: Option<String>,
     #[serde(rename = "goods_title")]
     goodsTitle: Option<String>,
 }
@@ -78,7 +80,7 @@ impl SnapshotPlacement {
 
 impl SnapshotRow {
     pub fn new(kind: String, media: SnapshotMedia, placement: SnapshotPlacement, caption: String) -> Self {
-        Self { kind, media, placement, caption, goodsTitle: None }
+        Self { kind, media, placement, caption, tape: None, goodsTitle: None }
     }
 
     pub fn getKind(&self) -> &str {
@@ -95,6 +97,14 @@ impl SnapshotRow {
 
     pub fn getCaption(&self) -> &str {
         &self.caption
+    }
+
+    pub fn getTape(&self) -> Option<&str> {
+        self.tape.as_deref()
+    }
+
+    pub fn attachTape(&mut self, tape: Option<&str>) {
+        self.tape = tape.map(str::to_owned);
     }
 
     pub fn getGoodsTitle(&self) -> Option<&str> {
