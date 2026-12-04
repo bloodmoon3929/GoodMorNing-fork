@@ -1,6 +1,6 @@
 ﻿# GoodMorning 서버 관리 (Windows)
 # 더블클릭: 저장소 루트의 GoodMorning-Server.cmd (이 파일은 backend/scripts)
-# 명령으로: powershell -ExecutionPolicy Bypass -File backend\scripts\control.ps1 [status|start|stop|restart|update|backup|logs|link|autostart-on|autostart-off]
+# 명령으로: powershell -ExecutionPolicy Bypass -File backend\scripts\control.ps1 [status|start|stop|restart|update|backup|export-studies|logs|link|autostart-on|autostart-off]
 param([string]$Action = 'menu', [int]$Port = 8787)
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
@@ -218,6 +218,10 @@ function Invoke-Action([string]$name) {
     'restart' { Restart-Api }
     'update' { Update-Server }
     'backup' { Backup-Database }
+    'export-studies' {
+      $studyPath = Invoke-V2Database @('export-studies')
+      Ok "측정 기록 저장: $studyPath"
+    }
     'logs' { Show-Logs }
     'link' { Relink-Pages }
     'autostart-on' { Set-Autostart $true }
@@ -241,6 +245,7 @@ $menu = [ordered]@{
   '7' = @('link', 'Pages에 지금 서버 주소 다시 연결')
   '8' = @('autostart-on', '로그인 시 자동 켜기')
   '9' = @('autostart-off', '자동 켜기 끄기')
+  '10' = @('export-studies', '측정 기록 내보내기 (JSONL)')
 }
 while ($true) {
   Clear-Host

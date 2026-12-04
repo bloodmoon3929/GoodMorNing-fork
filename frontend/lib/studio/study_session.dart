@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:math';
@@ -5,6 +6,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
+import '../api.dart';
 import '../studio_dialog.dart';
 
 /// One free-use study session per tab. Each event is saved individually so
@@ -39,6 +41,7 @@ class StudySession extends ChangeNotifier {
   final _routes = <Route<dynamic>>[];
   final _pointers = <int, Offset>{};
   final _navigation = _StudyNavigation();
+  final _uploads = <String, String>{};
   Map<String, dynamic>? _session;
   int _seq = 0;
   bool _storageFailed = false;
@@ -81,6 +84,7 @@ class StudySession extends ChangeNotifier {
       'session_id': id,
       'started_at': now.toIso8601String(),
       'ended_at': null,
+      'server_consent': !Api.demo,
     };
     _seq = 0;
     _storageFailed = false;
@@ -111,6 +115,44 @@ class StudySession extends ChangeNotifier {
       _storage.setItem(_key, jsonEncode(_session));
     } catch (_) {
       _storageFailed = true;
+    }
+    notifyListeners();
+    unawaited(saveToServer(Map.of(_session!)));
+  }
+
+  bool canUpload(Map<String, dynamic> record) =>
+      !Api.demo &&
+      record['server_consent'] == true &&
+      record['ended_at'] != null;
+
+  String? serverStatus(Map<String, dynamic> record) {
+    if (!canUpload(record)) return null;
+    if (record['server_saved'] == true) return '서버 저장 완료';
+    return _uploads[record['session_id']] ?? '브라우저에 저장됨';
+  }
+
+  Future<void> saveToServer(Map<String, dynamic> record) async {
+    if (!canUpload(record) || record['server_saved'] == true) return;
+    final id = record['session_id'] as String;
+    if (_uploads[id] == '서버에 저장 중') return;
+    _uploads[id] = '서버에 저장 중';
+    notifyListeners();
+    try {
+      final response = await Api.put(
+        '/api/study/sessions',
+        _exportData(record),
+      );
+      if (response is! Map || response['saved'] != true) {
+        throw StateError('Server acknowledgement is missing');
+      }
+      record['server_saved'] = true;
+      if (_session?['session_id'] == id) _session!['server_saved'] = true;
+      _uploads[id] = '서버 저장 완료';
+      _storage.setItem('$_prefix$id', jsonEncode(record));
+    } catch (_) {
+      if (record['server_saved'] != true) {
+        _uploads[id] = '서버 저장 실패 · 다시 시도 가능';
+      }
     }
     notifyListeners();
   }
@@ -170,15 +212,19 @@ class StudySession extends ChangeNotifier {
     );
   }
 
+  Map<String, dynamic> _exportData(Map<String, dynamic> record) => {
+    'schema_version': record['schema_version'],
+    'session_id': record['session_id'],
+    'started_at': record['started_at'],
+    'ended_at': record['ended_at'],
+    'server_consent': record['server_consent'] == true,
+    'storage_incomplete': record['storage_incomplete'] == true,
+    'events': _events('$_prefix${record['session_id']}'),
+  };
+
   void export(Map<String, dynamic> record) {
     final id = record['session_id'];
-    final contents = jsonEncode({
-      ...record,
-      'storage_incomplete':
-          record['storage_incomplete'] == true ||
-          (id == _session?['session_id'] && _storageFailed),
-      'events': _events('$_prefix$id'),
-    });
+    final contents = jsonEncode(_exportData(record));
     final blob = web.Blob(
       [contents.toJS].toJS,
       web.BlobPropertyBag(type: 'application/json'),
@@ -334,8 +380,9 @@ class StudyControl extends StatelessWidget {
       builder: (dialog) => AlertDialog(
         title: const Text('사용 측정 시작'),
         content: const Text(
-          '시작을 누르면 방문 화면, 사용한 기능, 터치 위치와 시간이 이 브라우저에 저장돼요. '
-          '자유롭게 사용한 뒤 언제든 측정을 끝내고 기록을 내려받을 수 있어요.',
+          Api.demo
+              ? '방문 화면, 사용 기능, 터치 위치와 시간이 이 브라우저에 저장돼요. 언제든 측정을 끝내고 내려받을 수 있어요.'
+              : '방문 화면, 사용 기능, 터치 위치와 시간이 기록돼요. 측정을 종료하면 평가를 위해 공유 서버에도 저장돼요. 브라우저에서 기록을 내려받을 수 있어요.',
         ),
         actions: [
           TextButton(
@@ -356,36 +403,49 @@ class StudyControl extends StatelessWidget {
 
   Future<void> _showRecords(BuildContext context, StudySession study) async {
     try {
-      final records = study.savedSessions();
       await showStudioDialog<void>(
         context: context,
         screen: 'study_records',
-        builder: (dialog) => SimpleDialog(
-          title: const Text('측정 기록'),
-          children: [
-            if (records.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('저장된 측정 기록이 없어요.'),
-              ),
-            for (final record in records)
-              SimpleDialogOption(
-                onPressed: () => study.export(record),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.download_outlined, size: 19),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        '${DateTime.parse(record['started_at']).toLocal().toString().substring(0, 19)}'
-                        '${record['ended_at'] == null ? ' · 종료 전' : ''}',
-                      ),
+        builder: (dialog) => ListenableBuilder(
+          listenable: study,
+          builder: (context, _) {
+            final records = study.savedSessions();
+            return SimpleDialog(
+              title: const Text('측정 기록'),
+              children: [
+                if (records.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('저장된 측정 기록이 없어요.'),
+                  ),
+                for (final record in records)
+                  ListTile(
+                    title: Text(
+                      '${DateTime.parse(record['started_at']).toLocal().toString().substring(0, 19)}'
+                      '${record['ended_at'] == null ? ' · 종료 전' : ''}',
                     ),
-                  ],
-                ),
-              ),
-          ],
+                    subtitle: switch (study.serverStatus(record)) {
+                      final status? => Text(status),
+                      _ => null,
+                    },
+                    onTap: () => study.export(record),
+                    leading: const Icon(Icons.download_outlined),
+                    trailing:
+                        study.canUpload(record) &&
+                            record['server_saved'] != true &&
+                            study.serverStatus(record) != '서버 저장 완료'
+                        ? IconButton(
+                            tooltip: '서버 저장 다시 시도',
+                            onPressed: study.serverStatus(record) == '서버에 저장 중'
+                                ? null
+                                : () => study.saveToServer(record),
+                            icon: const Icon(Icons.cloud_upload_outlined),
+                          )
+                        : null,
+                  ),
+              ],
+            );
+          },
         ),
       );
     } catch (_) {
@@ -423,7 +483,18 @@ class StudyControl extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6),
             ),
             onPressed: study.active
-                ? study.stop
+                ? () {
+                    study.stop();
+                    if (!Api.demo) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            '측정을 종료했어요. 측정 기록에서 서버 저장 상태를 볼 수 있어요.',
+                          ),
+                        ),
+                      );
+                    }
+                  }
                 : () => _confirmStart(context, study),
             child: Text(study.active ? '측정 종료' : '측정 시작'),
           ),

@@ -15,6 +15,7 @@ mod notebook_controller;
 mod request_body;
 pub mod request_guard;
 mod sticker_controller;
+mod study_controller;
 mod upload_reader;
 
 use std::time::Duration;
@@ -46,6 +47,12 @@ pub fn buildRouter(appState: AppState) -> Router {
         .layer(from_fn_with_state(appState.clone(), request_guard::guardRequest))
         .layer(corsLayer)
         .with_state(appState)
+}
+
+fn buildStudyRoutes() -> Router<AppState> {
+    Router::new()
+        .route("/api/study/sessions", put(study_controller::saveStudy))
+        .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
 }
 
 /// Accounts: `/auth/me`, social login and signup, profile, withdrawal.
@@ -107,6 +114,7 @@ fn buildStudioRoutes() -> Router<AppState> {
         .route("/api/diaries", get(notebook_controller::listPrototypeDiaries))
         .route("/api/notebook/files/{fileId}", get(attachment_controller::downloadAttachment))
         .merge(buildUploadRoutes())
+        .merge(buildStudyRoutes())
 }
 
 fn buildUploadRoutes() -> Router<AppState> {

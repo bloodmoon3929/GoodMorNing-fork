@@ -164,3 +164,41 @@ async fn safeStoresStyleStickersAndPolaroids() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     server.stop().await;
 }
+
+#[tokio::test]
+async fn studyUploadsRequireConsentAndKeepAnIdenticalRetry() {
+    let server = match TestServer::start().await { Some(server) => server, None => return };
+    let token = server.createVisitor().await;
+    let path = "/api/study/sessions";
+    let mut record = json!({
+        "schema_version": 1, "session_id": "1796367600000-123456789",
+        "started_at": "2026-12-04T07:00:00Z", "ended_at": "2026-12-04T07:01:00Z",
+        "storage_incomplete": false, "server_consent": true,
+        "events": [
+            {"seq": 1, "ts": "2026-12-04T07:00:00Z", "t_session_ms": 0, "screen": "safe", "event": "session_start"},
+            {"seq": 2, "ts": "2026-12-04T07:00:02Z", "t_session_ms": 2000, "screen": "safe", "event": "pointer",
+             "data": {"kind": "touch", "gesture": "tap", "x_pct": 12, "y_pct": 28, "viewport_width": 390, "viewport_height": 844}},
+            {"seq": 3, "ts": "2026-12-04T07:01:00Z", "t_session_ms": 60000, "screen": "safe", "event": "session_end"}
+        ]
+    });
+    assert_eq!(server.send("PUT", path, None, Some(record.clone())).await.0, StatusCode::UNAUTHORIZED);
+    let mut unconsented = record.clone();
+    unconsented["server_consent"] = json!(false);
+    assert_eq!(server.send("PUT", path, Some(&token), Some(unconsented)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut extra = record.clone();
+    extra["events"][1]["data"]["text"] = json!("example note");
+    assert_eq!(server.send("PUT", path, Some(&token), Some(extra)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    for _ in 0..2 {
+        assert_eq!(server.send("PUT", path, Some(&token), Some(record.clone())).await, (StatusCode::OK, json!({"saved":true})));
+    }
+    record["events"][1]["data"]["x_pct"] = json!(20);
+    assert_eq!(server.send("PUT", path, Some(&token), Some(record)).await.0, StatusCode::CONFLICT);
+    assert_eq!(server.send("GET", path, Some(&token), None).await.0, StatusCode::METHOD_NOT_ALLOWED);
+    let database = replaceDatabaseName(&server.adminUrl, &server.databaseName);
+    let mut connection = PgConnection::connect(&database).await.unwrap();
+    let stored: Vec<Value> = sqlx::query_scalar("SELECT payload FROM study_sessions").fetch_all(&mut connection).await.unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0]["events"][1]["data"]["x_pct"], 12);
+    drop(connection);
+    server.stop().await;
+}
