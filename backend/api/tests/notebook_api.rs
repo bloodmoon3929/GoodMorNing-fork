@@ -192,13 +192,28 @@ async fn studyUploadsRequireConsentAndKeepAnIdenticalRetry() {
         assert_eq!(server.send("PUT", path, Some(&token), Some(record.clone())).await, (StatusCode::OK, json!({"saved":true})));
     }
     record["events"][1]["data"]["x_pct"] = json!(20);
-    assert_eq!(server.send("PUT", path, Some(&token), Some(record)).await.0, StatusCode::CONFLICT);
-    assert_eq!(server.send("GET", path, Some(&token), None).await.0, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(server.send("PUT", path, Some(&token), Some(record.clone())).await.0, StatusCode::CONFLICT);
+    let mut second = record.clone();
+    second["session_id"] = json!("1796367600001-42");
+    second["events"][1]["data"]["x_pct"] = json!(12);
+    assert_eq!(server.send("PUT", path, Some(&token), Some(second)).await.0, StatusCode::OK);
+    let (status, firstPage) = server.send("GET", &format!("{path}?limit=1"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(firstPage["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(firstPage["sessions"][0]["session_id"], "1796367600000-123456789");
+    assert_eq!(firstPage["sessions"][0]["session"]["events"][1]["data"]["x_pct"], 12);
+    let cursor = firstPage["next"].as_str().unwrap().to_owned();
+    let (_, secondPage) = server.send("GET", &format!("{path}?limit=1&after={cursor}"), None, None).await;
+    assert_eq!(secondPage["sessions"][0]["session_id"], "1796367600001-42");
+    let (_, lastPage) = server.send("GET", &format!("{path}?after={cursor}"), None, None).await;
+    assert_eq!(lastPage["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(lastPage["next"], Value::Null);
+    assert_eq!(server.send("GET", &format!("{path}?after=bad"), None, None).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     let database = replaceDatabaseName(&server.adminUrl, &server.databaseName);
     let mut connection = PgConnection::connect(&database).await.unwrap();
     let stored: Vec<Value> = sqlx::query_scalar("SELECT payload FROM study_sessions").fetch_all(&mut connection).await.unwrap();
-    assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0]["events"][1]["data"]["x_pct"], 12);
+    assert_eq!(stored.len(), 2);
+    assert!(stored.iter().all(|payload| payload["events"][1]["data"]["x_pct"] == 12));
     drop(connection);
     server.stop().await;
 }

@@ -166,3 +166,8 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 - [변경] 탈퇴 409는 그 회원의 대기·진행 중 스티커 작업과 진행 중 검색만 봅니다(Python은 서버 전체 작업을 봤음).
 - [변경] `GET /auth/avatar`의 404 본문은 `{"detail": "프로필 사진이 없어요."}`입니다. 검색 id·`confirmation_search_id`는 32자 hex(UUID)입니다.
 - [변경] `/api/assets`의 `metadata.goods`는 요청한 사람이 연결한 굿즈입니다(스티커를 공유한 다른 소유자의 연결은 보이지 않음).
+
+## 자유 사용 측정 (`/api/study/sessions`)
+
+- `PUT` (로그인한 방문자·회원): 측정을 종료한 세션 하나를 저장합니다. 동의(`server_consent`)·형식을 확인하고 같은 세션의 같은 내용 재전송은 한 건으로 둡니다. 내용이 다르면 409입니다.
+- `GET` (로그인 불필요): 저장된 세션을 받은 순서대로 돌려줍니다. `?limit=`(1~50, 기본 50), `?after=`(이전 응답의 `next`). 응답은 `{"sessions": [{"session_id", "received_at", "session"}], "next": 커서 또는 null}`이고 잘못된 커서는 422입니다. 분석은 `backend/scripts/study_analysis.py`로 합니다.

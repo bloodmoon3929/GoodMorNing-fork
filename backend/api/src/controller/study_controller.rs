@@ -1,6 +1,6 @@
 //! Accepts an explicitly shared, finished free-use measurement.
 
-use axum::{Json, extract::State};
+use axum::{Json, extract::{Query, State}};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -128,4 +128,55 @@ fn validEventData(data: &EventData) -> bool {
         && data.gesture.as_deref().is_none_or(|name| matches!(name, "tap" | "drag" | "cancelled"))
         && data.axis.as_deref().is_none_or(|axis| matches!(axis, "x" | "y"))
         && data.direction.as_deref().is_none_or(|name| matches!(name, "forward" | "backward"))
+}
+
+/// Most sessions one page of `GET /api/study/sessions` returns.
+const STUDY_PAGE_LIMIT: i64 = 50;
+/// Separates the receive time (microseconds) and session id in a cursor.
+const STUDY_CURSOR_SEPARATOR: char = '.';
+
+#[derive(Deserialize)]
+pub struct StudyPageQuery {
+    after: Option<String>,
+    limit: Option<i64>,
+}
+
+type StudyRow = (String, i64, Value);
+
+/// `GET /api/study/sessions?after=&limit=`: the shared measurements in
+/// the order they arrived, for anyone (they hold no account, text, photo
+/// or GPS data). `next` is the cursor of the following page, or null.
+pub async fn listStudies(State(appState): State<AppState>, Query(query): Query<StudyPageQuery>) -> ApiResult<Json<Value>> {
+    let cursor = readStudyCursor(query.after.as_deref())?;
+    let pageLimit = query.limit.unwrap_or(STUDY_PAGE_LIMIT).clamp(1, STUDY_PAGE_LIMIT);
+    let studyRows = fetchStudies(&appState, cursor, pageLimit).await.map_err(|_| ApiError::reportFailure())?;
+    let nextCursor = studyRows.last().filter(|_| studyRows.len() as i64 == pageLimit).map(|(id, micros, _)| format!("{micros}{STUDY_CURSOR_SEPARATOR}{id}"));
+    let studySessions: Vec<Value> = studyRows.into_iter().map(presentStudy).collect();
+    Ok(Json(json!({"sessions": studySessions, "next": nextCursor})))
+}
+
+fn readStudyCursor(after: Option<&str>) -> ApiResult<(i64, String)> {
+    let cursorText = match after {
+        Some(cursorText) if !cursorText.is_empty() => cursorText,
+        _ => return Ok((i64::MIN, String::new())),
+    };
+    let parsedCursor = cursorText.split_once(STUDY_CURSOR_SEPARATOR)
+        .and_then(|(micros, id)| micros.parse::<i64>().ok().filter(|_| validSessionId(id)).map(|micros| (micros, id.to_owned())));
+    parsedCursor.ok_or_else(|| ApiError::rejectInput(ErrorMessage::FormInvalid))
+}
+
+async fn fetchStudies(appState: &AppState, (afterMicros, afterId): (i64, String), pageLimit: i64) -> Result<Vec<StudyRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT session_id, (extract(epoch FROM received_at) * 1000000)::bigint AS micros, payload
+         FROM study_sessions
+         WHERE ((extract(epoch FROM received_at) * 1000000)::bigint, session_id) > ($1, $2)
+         ORDER BY micros, session_id LIMIT $3",
+    )
+    .bind(afterMicros).bind(afterId).bind(pageLimit)
+    .fetch_all(appState.getDatabasePool()).await
+}
+
+fn presentStudy((sessionId, receivedMicros, payload): StudyRow) -> Value {
+    let receivedAt = DateTime::<Utc>::from_timestamp_micros(receivedMicros).map(|time| time.to_rfc3339());
+    json!({"session_id": sessionId, "received_at": receivedAt, "session": payload})
 }
