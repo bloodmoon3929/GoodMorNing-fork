@@ -101,6 +101,7 @@ fn buildStudioRoutes() -> Router<AppState> {
         .route("/api/assets/{assetId}/trash", post(asset_controller::trashAsset))
         .route("/api/trash", get(asset_controller::listTrash))
         .route("/api/trash/{assetId}/restore", post(asset_controller::restoreAsset))
+        .route("/api/trash/{assetId}/purge", post(asset_controller::purgeAsset))
         .route("/files/{assetId}/{fileName}", get(asset_controller::serveAssetFile))
         .route("/api/jobs", get(sticker_controller::listJobs))
         .route("/api/diaries", get(notebook_controller::listPrototypeDiaries))

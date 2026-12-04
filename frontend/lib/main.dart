@@ -827,7 +827,7 @@ class _StudioState extends State<Studio> {
             children: [
               Expanded(
                 child: asset['kind'] == 'sticker'
-                    ? StickerPreview(child: thumbnail(asset))
+                    ? StickerPreview(image: {'__gmAsset': asset['id']})
                     : thumbnail(asset),
               ),
               if (asset['metadata']?['goods'] is Map) ...[

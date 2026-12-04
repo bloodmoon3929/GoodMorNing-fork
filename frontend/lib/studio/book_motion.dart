@@ -288,19 +288,19 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     final light = _editing
         ? const Offset(-.25, -.35)
         : turning
-        ? Offset((t * 2 - 1) * (motion == _Motion.forward ? 1 : -1), -.35)
+        ? Offset((t * 2 - 1) * (motion == _Motion.forward ? 1 : -1), -.24)
         : sweeping
         ? Offset(_shine.value * 2 - 1, -.18)
         : _hasOrientation
         ? _angle
         : _pointerLight ?? const Offset(-.25, -.35);
     final strength = turning
-        ? .25 + .66 * math.sin(t * math.pi)
+        ? .25 + .75 * math.pow(math.sin(t * math.pi), 2)
         : sweeping
-        ? .22 + .68 * math.sin(_shine.value * math.pi)
+        ? .16 + .84 * math.pow(math.sin(_shine.value * math.pi), 2)
         : _hasOrientation || _pointerLight != null
-        ? .52
-        : .3;
+        ? .74
+        : .18;
     Widget right(NotebookDocument? doc) => doc == null
         ? _blank(widget.document)
         : BookBoard(

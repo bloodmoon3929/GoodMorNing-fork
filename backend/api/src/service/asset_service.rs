@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::constant::{AssetFile, ContentType, ErrorMessage, ResponseField};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{Asset, User};
-use crate::repository::{AssetRepository, FileStore};
+use crate::repository::{AssetRepository, FileStore, TrashRepository};
 use crate::service::asset_presenter::{presentAsset, presentTrashedAsset};
 use crate::service::file_rules::{isAssetIdentifier, parseServedAssetFile};
 use crate::state::AppState;
@@ -58,6 +58,23 @@ impl<'state> AssetService<'state> {
         self.findAccessibleAsset(assetId).await?;
         self.assets().restoreOwnedAsset(self.ownerId, assetId).await?;
         Ok(json!({ ResponseField::Restored.getText(): true, ResponseField::Identifier.getText(): assetId }))
+    }
+
+    pub async fn purgeAsset(&self, assetId: &str, confirmedName: &str) -> ApiResult<Value> {
+        let asset = self.findAccessibleAsset(assetId).await?;
+        if asset.isSample() {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, ErrorMessage::SampleNotDeletable));
+        }
+        if confirmedName != asset.getAssetName() {
+            return Err(ApiError::rejectInput(ErrorMessage::TrashNameMismatch));
+        }
+        let repo = TrashRepository::new(self.appState.getDatabasePool());
+        let orphaned = repo.purgeOwnedTrash(self.ownerId, assetId).await?
+            .ok_or(ApiError::reportMissing(ErrorMessage::AssetNotFound))?;
+        if orphaned {
+            self.files().removeAssetDirectory(assetId).await?;
+        }
+        Ok(json!({ "deleted": true }))
     }
 
     /// A whitelisted file of an owned asset or sample; an animated polaroid

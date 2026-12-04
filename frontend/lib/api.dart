@@ -255,6 +255,8 @@ class Api {
           );
   }
 
+  static void forgetImage(String path) => _images.remove(path);
+
   static Future<Uint8List> image(String path) => demo
       ? DemoApi.instance.image(path)
       :

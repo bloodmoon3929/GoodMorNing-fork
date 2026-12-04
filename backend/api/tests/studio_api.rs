@@ -457,3 +457,24 @@ async fn healthAndPreviewUseTheWorkerWhenItRuns() {
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     server.stop().await;
 }
+
+#[tokio::test]
+async fn permanentDeleteNeedsTheOwnerExactNameAndATrashedAsset() {
+    let server = startServer!(TestServer::start());
+    let owner = server.createVisitor().await;
+    let stranger = server.createVisitor().await;
+    let photo = server.addPhoto(&owner, "정리할 사진", &makePng()).await;
+    let id = photo["id"].as_str().unwrap();
+    let purge = format!("/api/trash/{id}/purge");
+    let name = json!({"name": "정리할 사진"});
+    assert_eq!(server.send("POST", &purge, Some(&owner), Some(name.clone())).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(server.send("POST", &format!("/api/assets/{id}/trash"), Some(&owner), Some(name.clone())).await.status, StatusCode::OK);
+    assert_eq!(server.send("POST", &purge, Some(&stranger), Some(name.clone())).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(server.send("POST", &purge, Some(&owner), Some(json!({"name": "다른 사진"}))).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(server.send("POST", &purge, Some(&owner), Some(name)).await.json(), json!({"deleted": true}));
+    assert_eq!(server.send("GET", "/api/trash", Some(&owner), None).await.json(), json!([]));
+    assert_eq!(server.send("POST", &format!("/api/trash/{id}/restore"), Some(&owner), None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(server.send("GET", photo["thumbnail"].as_str().unwrap(), Some(&owner), None).await.status, StatusCode::NOT_FOUND);
+    assert!(!server.dataPath().join(format!("assets/{id}")).exists());
+    server.stop().await;
+}

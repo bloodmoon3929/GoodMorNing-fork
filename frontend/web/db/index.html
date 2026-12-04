@@ -47,9 +47,11 @@
     <h1>굿모닝 상품 DB</h1>
     <button id="refresh" type="button">새로고침</button>
   </header>
+  <label for="query">상품명 또는 바코드</label>
+  <input id="query" type="search" autocomplete="off" style="width:100%;padding:10px;border:1px solid #cddfe8;border-radius:10px">
   <p id="status" role="status"></p>
   <div id="results" hidden>
-    <section class="panel" aria-labelledby="verified-title">
+    <section id="verified-panel" class="panel" aria-labelledby="verified-title">
       <div class="heading">
         <h2 id="verified-title">DB에 등록된 바코드</h2>
         <p id="verified-count"></p>
@@ -89,9 +91,13 @@
     return location.origin;
   }
 
+  let verifiedRows = [], seedRows = [];
+  function matches(row) {
+    return `${row.title} ${row.barcode}`.toLowerCase().includes(byId('query').value.trim().toLowerCase());
+  }
   function renderRows(target, rows) {
     const fragment = document.createDocumentFragment();
-    for (const {title, barcode} of rows) {
+    for (const {title, barcode} of rows.filter(matches)) {
       const row = fragment.appendChild(document.createElement('tr'));
       row.insertCell().textContent = title;
       row.insertCell().textContent = barcode;
@@ -109,8 +115,11 @@
         {...request, signal: AbortSignal.timeout(8000)});
       if (!response.ok) throw new Error('Catalog unavailable');
       const {verified_total: total, verified, seed} = await response.json();
-      renderRows('verified', verified);
-      renderRows('seed', seed);
+      verifiedRows = verified;
+      seedRows = seed;
+      renderRows('verified', verifiedRows);
+      renderRows('seed', seedRows);
+      byId('verified-panel').hidden = false;
       byId('verified-count').textContent = total > verified.length
         ? `${number.format(total)}건 중 처음 ${verified.length}건`
         : `${number.format(total)}건`;
@@ -120,11 +129,27 @@
       byId('status').textContent = '';
       byId('results').hidden = false;
     } catch {
-      byId('status').textContent = '상품 DB에 연결하지 못했어요. 잠시 후 새로고침해 주세요.';
+      verifiedRows = [];
+      byId('verified-panel').hidden = true;
+      try {
+        const response = await fetch('../assets/assets/samples/barcodes.json', {...request, signal: AbortSignal.timeout(5000)});
+        if (!response.ok) throw new Error('Demo catalog unavailable');
+        seedRows = (await response.json()).map(row => ({title: row.title, barcode: row.code}));
+        renderRows('seed', seedRows);
+        byId('seed-count').textContent = `${number.format(seedRows.length)}건`;
+        byId('results').hidden = false;
+        byId('status').textContent = '공유 DB 연결이 끊겼어요. 앱에 포함된 기본 상품 목록을 보고 있어요.';
+      } catch {
+        byId('status').textContent = '상품 DB에 연결하지 못했어요. 잠시 후 새로고침해 주세요.';
+      }
     } finally {
       byId('refresh').disabled = false;
     }
   }
+  byId('query').addEventListener('input', () => {
+    renderRows('verified', verifiedRows);
+    renderRows('seed', seedRows);
+  });
   byId('refresh').addEventListener('click', loadCatalog);
   loadCatalog();
 </script>

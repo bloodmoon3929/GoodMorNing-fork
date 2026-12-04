@@ -11,6 +11,47 @@ import 'studio/studio_shell.dart';
 import 'collectors/collector_repository.dart';
 import 'collectors/collector_screens.dart';
 
+import 'studio/sample_notebooks.dart';
+
+typedef RadarPosition = ({double latitude, double longitude, double accuracy});
+
+const etriDemoPosition = (
+  latitude: 36.381987,
+  longitude: 127.366009,
+  accuracy: 100.0,
+);
+const etriDemoCollector = CollectorCard(
+  'etri-demo',
+  'ETRI 더미 수집가',
+  'ETRI 더미 다이어리',
+);
+
+RadarPosition _positionFix(web.GeolocationPosition value) => (
+  latitude: value.coords.latitude,
+  longitude: value.coords.longitude,
+  accuracy: value.coords.accuracy,
+);
+
+RadarGroup? _etriGroup(RadarPosition? position) {
+  if (position == null) return null;
+  final north = (etriDemoPosition.latitude - position.latitude) * 111195;
+  final east =
+      (etriDemoPosition.longitude - position.longitude) *
+      111195 *
+      math.cos(etriDemoPosition.latitude * math.pi / 180);
+  final distance = math.sqrt(north * north + east * east);
+  if (distance > 1000) return null;
+  final band = distance <= 300
+      ? 0
+      : distance <= 600
+      ? 1
+      : 2;
+  final direction = distance < 100
+      ? 2
+      : (math.atan2(east, north) * 4 / math.pi).round() % 8;
+  return RadarGroup(band, direction, 1, synthetic: true);
+}
+
 /// Session-only consent. Coordinates are never written to browser storage.
 class NearbyController extends ChangeNotifier {
   static final instance = NearbyController._();
@@ -25,7 +66,13 @@ class NearbyController extends ChangeNotifier {
     web.window.addEventListener('pagehide', _pagehide);
   }
   late final JSFunction _visibility, _pagehide;
-  bool active = false, starting = false;
+  bool active = false, starting = false, demoOnly = false;
+  RadarPosition? _manual, _position;
+  RadarGroup? get etriGroup => _etriGroup(_position);
+  List<RadarGroup> get displayGroups => [
+    ...groups,
+    if (etriGroup case final RadarGroup group) group,
+  ];
   String message = Api.demo ? '시연 레이더가 꺼져 있어요.' : '위치 공유가 꺼져 있어요.';
   int alertSerial = 0, _epoch = 0;
   List<RadarGroup> groups = [];
@@ -180,11 +227,23 @@ class NearbyController extends ChangeNotifier {
 
   /// Starts location sharing for [duration] and, when [diaryPage] is given,
   /// publishes that diary page for as long as sharing stays on.
-  Future<void> start({String? diaryPage}) async {
+  void previewEtri() {
+    if (active || starting) return;
+    _position = etriDemoPosition;
+    active = true;
+    demoOnly = true;
+    updatedAt = DateTime.now();
+    message = 'ETRI 더미 수집가를 찾았어요. 이 시연에서는 위치를 공유하지 않아요.';
+    _expiry = Timer(const Duration(minutes: 15), stop);
+    notifyListeners();
+  }
+
+  Future<void> start({String? diaryPage, RadarPosition? manual}) async {
     if (active || starting) return;
     if (Api.demo) {
       final epoch = ++_epoch;
       active = true;
+      _position = manual;
       updatedAt = DateTime.now();
       groups = const [RadarGroup(0, 1, 1), RadarGroup(1, 5, 1)];
       message = '시연용 수집가의 다이어리를 열어 볼 수 있어요.';
@@ -196,8 +255,9 @@ class NearbyController extends ChangeNotifier {
       }
       notifyListeners();
       await _loadCollectors(epoch);
-      if (epoch == _epoch && diaryPage != null)
+      if (epoch == _epoch && diaryPage != null) {
         await _publishDiary(epoch, diaryPage);
+      }
       return;
     }
     if (!web.window.isSecureContext ||
@@ -209,13 +269,19 @@ class NearbyController extends ChangeNotifier {
     final epoch = ++_epoch;
     final origin = Api.uri('/').origin, token = Api.token;
     starting = true;
-    message = '브라우저가 위치 접근을 요청하면 허용해 주세요.';
+    message = manual == null
+        ? '브라우저가 위치 접근을 요청하면 허용해 주세요.'
+        : '지정한 임시 위치로 연결하고 있어요.';
     notifyListeners();
 
-    final web.GeolocationPosition? position;
+    _manual = manual;
+    final RadarPosition? position;
     try {
-      // Request the permission during the action that opened location sharing.
-      position = await _locate(epoch);
+      position =
+          manual ??
+          await _locate(
+            epoch,
+          ).then((value) => value == null ? null : _positionFix(value));
     } catch (error) {
       if (epoch == _epoch) stop(_positionError(error));
       return;
@@ -309,9 +375,13 @@ class NearbyController extends ChangeNotifier {
       stop('화면이나 계정 연결이 바뀌어 위치 공유를 껐어요.');
       return;
     }
-    final web.GeolocationPosition? position;
+    final RadarPosition? position;
     try {
-      position = await _locate(epoch);
+      position =
+          _manual ??
+          await _locate(
+            epoch,
+          ).then((value) => value == null ? null : _positionFix(value));
     } catch (error) {
       if (epoch == _epoch) stop(_positionError(error));
       return;
@@ -327,12 +397,12 @@ class NearbyController extends ChangeNotifier {
     }
   }
 
-  Future<void> _publish(int epoch, web.GeolocationPosition position) async {
+  Future<void> _publish(int epoch, RadarPosition position) async {
     if (!_currentContext(_origin, _token)) {
       stop('화면이나 계정 연결이 바뀌어 위치 공유를 껐어요.');
       return;
     }
-    final coords = position.coords;
+    final coords = position;
     // Send only an approximate center to the API.
     final center = (
       latitude: double.parse(coords.latitude.toStringAsFixed(3)),
@@ -349,6 +419,7 @@ class NearbyController extends ChangeNotifier {
       stop('화면이나 계정 연결이 바뀌어 위치 공유를 껐어요.');
       return;
     }
+    _position = position;
     groups = (result['clusters'] as List? ?? [])
         .map((value) => RadarGroup.fromJson(Map<String, dynamic>.from(value)))
         .toList();
@@ -418,6 +489,9 @@ class NearbyController extends ChangeNotifier {
     starting = false;
     groups = [];
     collectors = [];
+    demoOnly = false;
+    _position = null;
+    _manual = null;
     updatedAt = null;
     remainingSeconds = null;
     diaryNote = null;
@@ -438,18 +512,25 @@ class NearbyController extends ChangeNotifier {
 class RadarGroup {
   final int band, count;
   final int? direction;
-  const RadarGroup(this.band, this.direction, this.count);
+  final bool synthetic;
+  const RadarGroup(
+    this.band,
+    this.direction,
+    this.count, {
+    this.synthetic = false,
+  });
   factory RadarGroup.fromJson(Map<String, dynamic> value) => RadarGroup(
     value['band'] as int,
     value['direction'] as int?,
     value['count'] as int,
   );
-  String get key => '$band-$direction';
+  String get key => synthetic ? 'etri-demo' : '$band-$direction';
   String get distance => const ['약 300m 이내', '약 300~600m', '약 600m~1km'][band];
   String get bearing => direction == null
       ? '방향 확인 어려움'
       : '${const ['북', '북동', '동', '남동', '남', '남서', '서', '북서'][direction!]}쪽 부근';
-  String get label => '$distance · $bearing · $count명';
+  String get label =>
+      synthetic ? 'ETRI 더미 수집가 · $distance' : '$distance · $bearing · $count명';
 }
 
 class NearbyPage extends StatefulWidget {
@@ -465,6 +546,8 @@ class _NearbyPageState extends State<NearbyPage> {
   final controller = NearbyController.instance;
   bool? member;
   bool agreed = false;
+  RadarPosition? manual;
+  String? manualName;
   String? selected, error;
   Uint8List? photo;
   static const ink = Color(0xff294653), muted = Color(0xff6d8795);
@@ -502,11 +585,101 @@ class _NearbyPageState extends State<NearbyPage> {
     }
   }
 
-  void select(RadarGroup group) => setState(() => selected = group.key);
+  void select(RadarGroup group) {
+    if (group.synthetic) {
+      openEtriDemoNotebook(context);
+      return;
+    }
+    setState(() => selected = group.key);
+  }
 
   static String _remaining(int seconds) => seconds >= 3600
       ? '${seconds ~/ 3600}시간 ${(seconds % 3600 / 60).ceil()}분'
       : '${(seconds / 60).ceil()}분';
+
+  Future<void> chooseTemporaryPosition() async {
+    var latitude = manual?.latitude.toString() ?? '';
+    var longitude = manual?.longitude.toString() ?? '';
+    final result = await showDialog<({RadarPosition? position, String? name})>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (_, update) {
+          final lat = double.tryParse(latitude.trim());
+          final lng = double.tryParse(longitude.trim());
+          final valid =
+              lat != null &&
+              lng != null &&
+              lat.isFinite &&
+              lng.isFinite &&
+              lat.abs() <= 90 &&
+              lng.abs() <= 180;
+          return AlertDialog(
+            title: const Text('임시 위치 설정'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('위도와 경도를 입력하거나 ETRI를 선택해 주세요. 위치 공유를 켤 때만 사용돼요.'),
+                TextButton.icon(
+                  onPressed: () => Navigator.pop(dialog, (
+                    position: etriDemoPosition,
+                    name: 'ETRI 대전 본원',
+                  )),
+                  icon: const Icon(Icons.place_outlined),
+                  label: const Text('ETRI 대전 본원'),
+                ),
+                TextFormField(
+                  initialValue: latitude,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(labelText: '위도'),
+                  onChanged: (value) => update(() => latitude = value),
+                ),
+                TextFormField(
+                  initialValue: longitude,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(labelText: '경도'),
+                  onChanged: (value) => update(() => longitude = value),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () =>
+                    Navigator.pop(dialog, (position: null, name: null)),
+                child: const Text('기기 위치 사용'),
+              ),
+              FilledButton(
+                onPressed: !valid
+                    ? null
+                    : () => Navigator.pop(dialog, (
+                        position: (
+                          latitude: lat,
+                          longitude: lng,
+                          accuracy: 100.0,
+                        ),
+                        name: '직접 지정한 임시 위치',
+                      )),
+                child: const Text('임시 위치 사용'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      manual = result.position;
+      manualName = result.name;
+      agreed = false;
+    });
+  }
 
   void listGroups() {
     showModalBottomSheet<void>(
@@ -527,7 +700,7 @@ class _NearbyPageState extends State<NearbyPage> {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                 ),
-                if (controller.groups.isEmpty)
+                if (controller.displayGroups.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(24),
                     child: Text('현재 표시할 수집가가 없어요.'),
@@ -535,14 +708,18 @@ class _NearbyPageState extends State<NearbyPage> {
                 Expanded(
                   child: ListView(
                     children: [
-                      for (final group in controller.groups)
+                      for (final group in controller.displayGroups)
                         ListTile(
                           leading: const Icon(Icons.people_outline),
-                          title: Text('${group.count}명 · ${group.distance}'),
+                          title: Text(
+                            group.synthetic
+                                ? group.label
+                                : '${group.count}명 · ${group.distance}',
+                          ),
                           subtitle: Text(group.bearing),
                           onTap: () {
-                            select(group);
                             Navigator.pop(sheet);
+                            select(group);
                           },
                         ),
                     ],
@@ -561,7 +738,7 @@ class _NearbyPageState extends State<NearbyPage> {
     listenable: controller,
     builder: (_, _) {
       final active = controller.active;
-      final chosen = controller.groups
+      final chosen = controller.displayGroups
           .where((group) => group.key == selected)
           .firstOrNull;
       return Scaffold(
@@ -570,12 +747,15 @@ class _NearbyPageState extends State<NearbyPage> {
           title: const Text(Api.demo ? '시연 레이더' : '근처 수집가'),
           backgroundColor: studioBackground,
           actions: [
-            if (member == true)
-              IconButton(
-                tooltip: '친구와 대화',
-                icon: const Icon(Icons.forum_outlined),
-                onPressed: () => openCollectorsInbox(context),
-              ),
+            TextButton.icon(
+              onPressed: member == true
+                  ? () => openCollectorsInbox(context)
+                  : member == false
+                  ? () => Navigator.pop(context, true)
+                  : null,
+              icon: const Icon(Icons.forum_outlined, size: 19),
+              label: const Text('친구 대화'),
+            ),
             if (!Api.demo)
               IconButton(
                 tooltip: '거리·방향 공유 안내',
@@ -586,7 +766,7 @@ class _NearbyPageState extends State<NearbyPage> {
                     title: const Text('서로 켠 동안만 보여요'),
                     content: const SingleChildScrollView(
                       child: Text(
-                        '고른 공유 시간 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 같은 구간의 수집가는 묶어서 보여요. 공유를 켜면 보던 다이어리 장과 닉네임도 공개되고, 공유를 끄면 다이어리 공개도 꺼져요. 좌표나 정확한 거리는 공개하지 않아요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버 메모리에서만 처리해요. 다른 앱·탭 이동, 로그아웃, 고른 시간이 지나면 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. DB나 이동 이력에는 저장하지 않아요.',
+                        '고른 공유 시간 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 같은 구간의 수집가는 묶어서 보여요. 공유를 켜면 보던 다이어리 장과 닉네임도 공개되고, 공유를 끄면 다이어리 공개도 꺼져요. 좌표나 정확한 거리는 공개하지 않아요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버의 임시 위치 테이블에서 처리해요. 다른 앱·탭 이동, 로그아웃, 고른 시간이 지나면 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. 이동 이력은 보관하지 않아요.',
                       ),
                     ),
                     actions: [
@@ -685,7 +865,7 @@ class _NearbyPageState extends State<NearbyPage> {
                     ],
                   ),
                   Text(
-                    '${controller.duration == 0 ? '앱을 켜 둔 동안' : '이번 ${NearbyController.durationLabel(controller.duration)} 동안'} 내 대략적인 거리·방향이 공유 중인 사람들에게 표시되고, 보던 다이어리 장도 함께 공개돼요. 앱을 벗어나면 꺼지고 위치는 DB에 저장하지 않아요.',
+                    '${controller.duration == 0 ? '앱을 켜 둔 동안' : '이번 ${NearbyController.durationLabel(controller.duration)} 동안'} 내 대략적인 거리·방향이 공유 중인 사람들에게 표시되고, 보던 다이어리 장도 함께 공개돼요. 앱을 벗어나면 꺼지고 임시 위치는 종료되거나 만료되면 지워져요.',
                     style: const TextStyle(
                       fontSize: 13,
                       height: 1.6,
@@ -708,6 +888,19 @@ class _NearbyPageState extends State<NearbyPage> {
                   style: const TextStyle(fontSize: 12, color: muted),
                 ),
               ],
+              if (!active && !controller.starting) ...[
+                if (member == true && !Api.demo)
+                  OutlinedButton.icon(
+                    onPressed: chooseTemporaryPosition,
+                    icon: const Icon(Icons.edit_location_alt_outlined),
+                    label: Text(manualName ?? '임시 위치 설정'),
+                  ),
+                TextButton.icon(
+                  onPressed: controller.previewEtri,
+                  icon: const Icon(Icons.science_outlined),
+                  label: const Text('ETRI 더미 레이더 보기'),
+                ),
+              ],
               if (controller.starting) ...[
                 Text(controller.message, style: const TextStyle(color: muted)),
                 const SizedBox(height: 8),
@@ -718,11 +911,18 @@ class _NearbyPageState extends State<NearbyPage> {
                 Text(error!, style: const TextStyle(color: Colors.red)),
                 TextButton(onPressed: load, child: const Text('연결 다시 확인')),
               ],
-              if (active && controller.collectors.isNotEmpty) ...[
+              if (active &&
+                  (controller.collectors.isNotEmpty ||
+                      controller.etriGroup != null)) ...[
                 const Text(
                   '근처의 공개 다이어리',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
+                if (controller.etriGroup != null)
+                  CollectorCover(
+                    card: etriDemoCollector,
+                    onOpen: () => openEtriDemoNotebook(context),
+                  ),
                 for (final card in controller.collectors)
                   CollectorCover(
                     card: card,
@@ -733,7 +933,7 @@ class _NearbyPageState extends State<NearbyPage> {
             ];
             final radar = <Widget>[
               RadarChart(
-                groups: controller.groups,
+                groups: controller.displayGroups,
                 photo: photo,
                 selected: selected,
                 onSelect: select,
@@ -748,7 +948,7 @@ class _NearbyPageState extends State<NearbyPage> {
               const SizedBox(height: 16),
             ];
             final detail = <Widget>[
-              if (controller.groups.any(
+              if (controller.displayGroups.any(
                 (group) => group.direction == null,
               )) ...[
                 const Text(
@@ -760,7 +960,7 @@ class _NearbyPageState extends State<NearbyPage> {
                   spacing: 8,
                   runSpacing: 4,
                   children: [
-                    for (final group in controller.groups.where(
+                    for (final group in controller.displayGroups.where(
                       (group) => group.direction == null,
                     ))
                       ActionChip(
@@ -835,7 +1035,7 @@ class _NearbyPageState extends State<NearbyPage> {
                     label: const Text('목록으로 보기'),
                   ),
                 ),
-                if (!Api.demo)
+                if (!Api.demo && !controller.demoOnly)
                   Text(
                     controller.updatedAt == null
                         ? '위치를 확인하고 있어요…'
@@ -912,7 +1112,10 @@ class _NearbyPageState extends State<NearbyPage> {
                         : member == true && (Api.demo || agreed)
                         ? () {
                             setState(() => agreed = false);
-                            controller.start(diaryPage: widget.diaryPage);
+                            controller.start(
+                              diaryPage: widget.diaryPage,
+                              manual: manual,
+                            );
                           }
                         : null,
                     icon: Icon(
@@ -925,6 +1128,8 @@ class _NearbyPageState extends State<NearbyPage> {
                     label: Text(
                       Api.demo
                           ? (active ? '시연 레이더 끄기' : '시연 레이더 켜기')
+                          : controller.demoOnly
+                          ? '더미 레이더 종료'
                           : active || controller.starting
                           ? '위치 공유 끄기'
                           : member == false
@@ -1053,13 +1258,15 @@ class RadarChart extends StatelessWidget {
                     center +
                     math.sin(group.direction! * math.pi / 4) *
                         radius *
-                        const [.36, .63, .90][group.band] -
+                        (const [.36, .63, .90][group.band] +
+                            (group.synthetic ? .09 : 0)) -
                     18,
                 top:
                     center -
                     math.cos(group.direction! * math.pi / 4) *
                         radius *
-                        const [.36, .63, .90][group.band] -
+                        (const [.36, .63, .90][group.band] +
+                            (group.synthetic ? .09 : 0)) -
                     18,
                 width: 36,
                 height: 36,
@@ -1087,7 +1294,13 @@ class RadarChart extends StatelessWidget {
                           ),
                         ),
                         child: Center(
-                          child: group.count == 1
+                          child: group.synthetic
+                              ? const Icon(
+                                  Icons.science_outlined,
+                                  size: 20,
+                                  color: Color(0xffae470a),
+                                )
+                              : group.count == 1
                               ? const Icon(
                                   Icons.person_outline,
                                   size: 23,

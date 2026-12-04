@@ -235,8 +235,16 @@ class _BrowseNotebooksState extends State<BrowseNotebooks> {
   );
 }
 
+Future<void> openEtriDemoNotebook(BuildContext context) => Navigator.push<void>(
+  context,
+  MaterialPageRoute(
+    builder: (_) => const _SampleReader(index: 1, title: 'ETRI 더미 다이어리'),
+  ),
+);
+
 class _SampleReader extends StatefulWidget {
-  const _SampleReader({required this.index});
+  const _SampleReader({required this.index, this.title});
+  final String? title;
   final int index;
 
   @override
@@ -285,7 +293,7 @@ class _SampleReaderState extends State<_SampleReader> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1120),
             child: StudioBookLayout(
-              title: sample.title,
+              title: widget.title ?? sample.title,
               wide: MediaQuery.sizeOf(context).width >= 820,
               board: BookMotion(
                 document: doc,

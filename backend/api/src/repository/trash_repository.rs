@@ -15,6 +15,19 @@ impl<'pool> TrashRepository<'pool> {
         Self { databasePool }
     }
 
+    pub async fn purgeOwnedTrash(&self, ownerId: uuid::Uuid, assetId: &str) -> Result<Option<bool>, sqlx::Error> {
+        let mut transaction = self.databasePool.begin().await?;
+        let removed = deleteOwnedTrash(&mut transaction, ownerId, assetId).await?;
+        if !removed {
+            return Ok(None);
+        }
+        sqlx::query("SELECT id FROM stickers WHERE id = $1 FOR UPDATE")
+            .bind(assetId).execute(&mut *transaction).await?;
+        let orphanIds = deleteOrphanStickers(&mut transaction, &[assetId.to_owned()]).await?;
+        transaction.commit().await?;
+        Ok(Some(!orphanIds.is_empty()))
+    }
+
     /// Deletes bin entries thrown away before `trashCutoff` (and the goods
     /// links of those owners). Returns the sticker ids that now have no
     /// owner and were deleted too, so their files can be removed.
@@ -25,6 +38,17 @@ impl<'pool> TrashRepository<'pool> {
         transaction.commit().await?;
         Ok(orphanIds)
     }
+}
+
+async fn deleteOwnedTrash(transaction: &mut Transaction<'_, Postgres>, ownerId: uuid::Uuid, assetId: &str) -> Result<bool, sqlx::Error> {
+    let removed: Option<(String,)> = sqlx::query_as(
+        "WITH purged AS (DELETE FROM sticker_ownership WHERE user_id = $1 AND sticker_id = $2 AND trashed_at IS NOT NULL RETURNING sticker_id),
+              unlinked AS (DELETE FROM sticker_goods WHERE user_id = $1 AND sticker_id IN (SELECT sticker_id FROM purged))
+         SELECT sticker_id FROM purged",
+    )
+    .bind(ownerId).bind(assetId)
+    .fetch_optional(&mut **transaction).await?;
+    Ok(removed.is_some())
 }
 
 async fn deleteExpiredOwnerships(transaction: &mut Transaction<'_, Postgres>, trashCutoff: DateTime<Utc>) -> Result<Vec<String>, sqlx::Error> {

@@ -120,17 +120,8 @@ class _GuestbookPageState extends State<GuestbookPage> {
           ),
           const Divider(height: 30),
         ],
-        if (entries?.isEmpty == true) const Text('아직 남긴 인사가 없어요.'),
-        for (final entry in entries ?? const [])
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(entry['name']),
-            subtitle: Text(
-              widget.card == null && entry['diary_title'] is String
-                  ? '${entry['note']}\n· ${entry['diary_title']}'
-                  : entry['note'],
-            ),
-          ),
+        if (entries case final List<Map<String, dynamic>> notes)
+          _GuestbookBoard(notes: notes, showDiaryTitles: widget.card == null),
       ],
     );
     if (widget.embedded) return body;
@@ -148,6 +139,119 @@ class _GuestbookPageState extends State<GuestbookPage> {
       ),
     );
   }
+}
+
+class _GuestbookBoard extends StatelessWidget {
+  const _GuestbookBoard({required this.notes, required this.showDiaryTitles});
+
+  final List<Map<String, dynamic>> notes;
+  final bool showDiaryTitles;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: const Color(0xffc09367),
+      border: Border.all(color: const Color(0xff895b39), width: 5),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: LayoutBuilder(
+      builder: (context, size) {
+        final columns = size.maxWidth > 385 ? 2 : 1;
+        final width = (size.maxWidth - (columns - 1) * 16) / columns;
+        if (notes.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 22),
+            child: Center(child: Text('아직 남긴 인사가 없어요.')),
+          );
+        }
+        return Wrap(
+          spacing: 16,
+          runSpacing: 17,
+          children: [
+            for (final (index, entry) in notes.indexed)
+              SizedBox(
+                width: width,
+                child: _PostIt(
+                  entry: entry,
+                  index: index,
+                  showDiaryTitle: showDiaryTitles,
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _PostIt extends StatelessWidget {
+  const _PostIt({
+    required this.entry,
+    required this.index,
+    required this.showDiaryTitle,
+  });
+
+  final Map<String, dynamic> entry;
+  final int index;
+  final bool showDiaryTitle;
+
+  @override
+  Widget build(BuildContext context) => Transform.rotate(
+    angle: index.isEven ? -.017 : .022,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: const [
+          Color(0xffffe8a3),
+          Color(0xffe5efd0),
+          Color(0xffffdfe2),
+          Color(0xffdcebf8),
+        ][index % 4],
+        borderRadius: const BorderRadius.only(bottomRight: Radius.circular(14)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x443f2613),
+            blurRadius: 7,
+            offset: Offset(2, 5),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 9, 14, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Center(
+              child: Icon(Icons.push_pin, size: 17, color: Color(0xffa75240)),
+            ),
+            const SizedBox(height: 9),
+            Text(
+              entry['note'],
+              style: const TextStyle(
+                fontSize: 15,
+                height: 1.5,
+                color: Color(0xff433728),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              entry['own'] == true ? '${entry['name']} · 내 인사' : entry['name'],
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Color(0xff514132),
+              ),
+            ),
+            if (entry['diary_title'] case final String title
+                when showDiaryTitle)
+              Text(
+                title,
+                style: const TextStyle(color: Color(0xff514132), fontSize: 12),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class DiaryVisitsPage extends StatelessWidget {

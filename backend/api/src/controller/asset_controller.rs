@@ -49,6 +49,11 @@ pub async fn restoreAsset(State(appState): State<AppState>, caller: ReadyCaller,
     Ok(Json(restored))
 }
 
+pub async fn purgeAsset(State(appState): State<AppState>, caller: ReadyCaller, Path(assetId): Path<String>, rawBody: Bytes) -> ApiResult<Json<Value>> {
+    let confirmation: TrashConfirmation = serde_json::from_slice(&rawBody).unwrap_or_default();
+    Ok(Json(AssetService::new(&appState, caller.getUser()).purgeAsset(&assetId, &confirmation.name).await?))
+}
+
 pub async fn serveAssetFile(State(appState): State<AppState>, caller: ReadyCaller, Path((assetId, fileName)): Path<(String, String)>) -> ApiResult<Response> {
     let storedFile = AssetService::new(&appState, caller.getUser()).readAssetFile(&assetId, &fileName).await?;
     Ok(respondWithFile(storedFile))

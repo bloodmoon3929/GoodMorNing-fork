@@ -103,10 +103,12 @@ class DemoApi {
 
   Future<List<DemoData>> _loadCatalog() async {
     final json = await rootBundle.loadString('assets/samples/barcodes.json');
+    final albumCodes = {for (final sample in demoAlbum) sample['code']};
     return [
       for (final sample in demoAlbum) <String, dynamic>{...sample},
       for (final row in jsonDecode(json) as List)
-        <String, dynamic>{...row as DemoData, 'id': row['code']},
+        if (!albumCodes.contains(row['code']))
+          <String, dynamic>{...row as DemoData, 'id': row['code']},
     ];
   }
 
@@ -319,88 +321,107 @@ class DemoApi {
     };
   }
 
-  Future<dynamic> post(String path, DemoData body) => _store.write((state) {
+  Future<dynamic> post(String path, DemoData body) {
     final uri = Uri.parse(path);
-    switch (uri.pathSegments) {
-      case ['api', 'assets', final id, 'trash']:
-        _table(state, 'trash')[id] = _now();
-      case ['api', 'trash', final id, 'restore']:
+    if (uri.pathSegments case ['api', 'trash', final id, 'purge']) {
+      return _store.write((state) {
+        final asset = _table(state, 'assets')[id];
+        if (!_table(state, 'trash').containsKey(id) ||
+            asset == null ||
+            asset['name'] != body['name'] ||
+            _samples.containsKey(id)) {
+          throw StateError('휴지통 항목과 입력한 이름을 다시 확인해 주세요.');
+        }
         _table(state, 'trash').remove(id);
-      case ['api', 'notebook', 'books']:
-        if (_books(state).length >= 25) {
-          throw StateError('다이어리는 25권까지 만들 수 있어요.');
-        }
-        final book = _id().replaceAll('-', '');
-        final title = (body['title'] as String).trim();
-        _table(state, 'pages')['book:$book:cover'] = {
-          'title': title,
-          'items': [],
-          'diaryLayout': [],
-        };
-        return {'id': book, 'title': title};
-      case ['api', 'notebook', 'pages']:
-        final pages = _table(state, 'pages');
-        final book = uri.queryParameters['book'] ?? '';
-        if (!_books(state).containsKey(book)) {
-          throw StateError('다이어리를 찾지 못했어요.');
-        }
-        var last = 1;
-        for (final key in pages.keys.where((key) => _pageMatches(key, book))) {
-          final number = int.tryParse(key.split(':').last);
-          if (number != null) last = math.max(last, number);
-        }
-        if (last == 9999) throw StateError('다이어리 장을 더 추가할 수 없어요.');
-        final prefix = book.isEmpty ? '' : 'book:$book:';
-        final key = '${prefix}page:${last + 1}';
-        pages[key] = {'items': [], 'diaryLayout': []};
-        return {'key': key};
-      case ['api', 'collectors', 'diaries', final id, 'guestbook']
-          when _peers.containsKey(id):
-        final note = (body['note'] as String).trim();
-        final guestbook = _table(state, 'guestbook');
-        if (note.isEmpty) {
-          guestbook.remove(id);
-        } else {
-          guestbook[id] = note;
-        }
-        return _guestbook(state, id);
-      case ['api', 'collectors', 'publication']:
-        state['publication'] = body['page'];
-      case ['api', 'collectors', 'friends', final id, 'request']:
-        _table(state, 'friends')[id] = 'accepted';
-      case ['api', 'collectors', 'friends', final id, 'respond']:
-        if (body['accept'] == true) {
-          _table(state, 'friends')[id] = 'accepted';
-        } else {
-          _table(state, 'friends').remove(id);
-        }
-      case ['api', 'collectors', 'messages', final id]:
-        if (_table(state, 'friends')[id] != 'accepted') {
-          throw StateError('친구가 되면 대화를 시작할 수 있어요.');
-        }
-        final threads = _table(state, 'messages');
-        final messages = threads.putIfAbsent(id, () => <dynamic>[]) as List;
-        if (messages.any((message) => message['id'] == body['id'])) break;
-        messages.addAll([
-          {
-            'id': body['id'],
-            'own': true,
-            'text': body['text'],
-            'sent_at': _now(),
-            if (body['goods_slot'] == 0) 'goods_title': _samples[id],
-          },
-          {
-            'id': _id(),
-            'own': false,
-            'text': '시연용 답장이에요. 제 다이어리에 있는 굿즈를 구경해 보세요!',
-            'sent_at': _now(),
-          },
-        ]);
-      default:
-        throw UnsupportedError(path);
+        _table(state, 'assets').remove(id);
+        _table(state, 'jobs').remove(id);
+        return {'deleted': true};
+      }, removeImageId: id);
     }
-    return {'saved': true};
-  });
+    return _store.write((state) {
+      switch (uri.pathSegments) {
+        case ['api', 'assets', final id, 'trash']:
+          _table(state, 'trash')[id] = _now();
+        case ['api', 'trash', final id, 'restore']:
+          _table(state, 'trash').remove(id);
+        case ['api', 'notebook', 'books']:
+          if (_books(state).length >= 25) {
+            throw StateError('다이어리는 25권까지 만들 수 있어요.');
+          }
+          final book = _id().replaceAll('-', '');
+          final title = (body['title'] as String).trim();
+          _table(state, 'pages')['book:$book:cover'] = {
+            'title': title,
+            'items': [],
+            'diaryLayout': [],
+          };
+          return {'id': book, 'title': title};
+        case ['api', 'notebook', 'pages']:
+          final pages = _table(state, 'pages');
+          final book = uri.queryParameters['book'] ?? '';
+          if (!_books(state).containsKey(book)) {
+            throw StateError('다이어리를 찾지 못했어요.');
+          }
+          var last = 1;
+          for (final key in pages.keys.where(
+            (key) => _pageMatches(key, book),
+          )) {
+            final number = int.tryParse(key.split(':').last);
+            if (number != null) last = math.max(last, number);
+          }
+          if (last == 9999) throw StateError('다이어리 장을 더 추가할 수 없어요.');
+          final prefix = book.isEmpty ? '' : 'book:$book:';
+          final key = '${prefix}page:${last + 1}';
+          pages[key] = {'items': [], 'diaryLayout': []};
+          return {'key': key};
+        case ['api', 'collectors', 'diaries', final id, 'guestbook']
+            when _peers.containsKey(id):
+          final note = (body['note'] as String).trim();
+          final guestbook = _table(state, 'guestbook');
+          if (note.isEmpty) {
+            guestbook.remove(id);
+          } else {
+            guestbook[id] = note;
+          }
+          return _guestbook(state, id);
+        case ['api', 'collectors', 'publication']:
+          state['publication'] = body['page'];
+        case ['api', 'collectors', 'friends', final id, 'request']:
+          _table(state, 'friends')[id] = 'accepted';
+        case ['api', 'collectors', 'friends', final id, 'respond']:
+          if (body['accept'] == true) {
+            _table(state, 'friends')[id] = 'accepted';
+          } else {
+            _table(state, 'friends').remove(id);
+          }
+        case ['api', 'collectors', 'messages', final id]:
+          if (_table(state, 'friends')[id] != 'accepted') {
+            throw StateError('친구가 되면 대화를 시작할 수 있어요.');
+          }
+          final threads = _table(state, 'messages');
+          final messages = threads.putIfAbsent(id, () => <dynamic>[]) as List;
+          if (messages.any((message) => message['id'] == body['id'])) break;
+          messages.addAll([
+            {
+              'id': body['id'],
+              'own': true,
+              'text': body['text'],
+              'sent_at': _now(),
+              if (body['goods_slot'] == 0) 'goods_title': _samples[id],
+            },
+            {
+              'id': _id(),
+              'own': false,
+              'text': '시연용 답장이에요. 제 다이어리에 있는 굿즈를 구경해 보세요!',
+              'sent_at': _now(),
+            },
+          ]);
+        default:
+          throw UnsupportedError(path);
+      }
+      return {'saved': true};
+    });
+  }
 
   Future<dynamic> upload(
     String path,

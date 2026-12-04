@@ -68,6 +68,8 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 | 실패 | 기본 `변환 중 오류가 발생했어요. 다른 사진으로 다시 시도해 주세요.` |
 | 재시작 시 실패 처리 | `서버가 재시작되어 중단됐어요. 다시 시도해 주세요.` |
 
+휴지통의 `POST /api/trash/{id}/purge {name}`는 휴지통에 있는 본인 보물을 이름 확인 후 영구 삭제합니다. 마지막 소유권이 사라진 경우 에셋과 파일을 함께 지웁니다.
+
 ## 다이어리 `/api/notebook`
 
 | 경로 | 응답·오류 |
@@ -95,7 +97,7 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 **`POST /api/nearby/update`**
 - 요청: `{lease, latitude, longitude, accuracy 0~250}`
 - 응답: `{nearby, notify, remaining_seconds, clusters:[{band 0(≤300m)|1(≤600m)|2(≤1km), direction 0~7|null, count}], count}`
-- 위치는 소수 셋째 자리로 반올림합니다.
+- 위치는 소수 셋째 자리로 반올림합니다. 앱에서 고른 임시 위치도 공유 동의를 받은 뒤 같은 경로로 보냅니다. ETRI 더미 미리보기는 이 API를 호출하지 않습니다.
 - 오류: 20초 안에 다시 보내면 429 `위치는 30초마다 확인해 주세요.`, 임대(lease)가 무효면 409 `위치 공유가 끝났어요. 다시 켜 주세요.`
 
 **`POST /api/nearby/watch`**

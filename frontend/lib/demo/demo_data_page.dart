@@ -109,6 +109,37 @@ class _DemoDataPageState extends State<DemoDataPage> {
                         ListTile(
                           title: Text(row['title']),
                           subtitle: Text('${row['code']} · ${row['source']}'),
+                          leading: row['product_image_asset'] is String
+                              ? Image.asset(
+                                  row['product_image_asset'],
+                                  width: 48,
+                                  fit: BoxFit.contain,
+                                )
+                              : null,
+                          trailing: row['url'] is String
+                              ? PopupMenuButton<String>(
+                                  tooltip: '상품 출처와 조회 링크',
+                                  onSelected: (url) => web.window.open(
+                                    url,
+                                    '_blank',
+                                    'noopener,noreferrer',
+                                  ),
+                                  itemBuilder: (_) => [
+                                    PopupMenuItem(
+                                      value: row['url'] as String,
+                                      child: const Text('공식 상품 출처'),
+                                    ),
+                                    if (row['reference']
+                                        case final String reference)
+                                      PopupMenuItem(
+                                        value: reference,
+                                        child: const Text(
+                                          'Verified by GS1에서 확인',
+                                        ),
+                                      ),
+                                  ],
+                                )
+                              : null,
                         ),
                     ],
                   );
@@ -131,6 +162,9 @@ class _DemoDataPageState extends State<DemoDataPage> {
                       ),
                       Text(
                         '친구 관계 ${data['friends']}건 · 대화 메시지 ${data['messages']}개',
+                      ),
+                      Text(
+                        '휴지통 ${(data['assets'] as List).where((asset) => asset['trashed'] == true).length}개',
                       ),
                       const Divider(),
                       for (final asset in data['assets'] as List)
