@@ -21,6 +21,7 @@ import 'studio/notebook_screen.dart';
 import 'studio/notebook_view_model.dart';
 import 'studio/sample_notebooks.dart';
 import 'studio/studio_shell.dart';
+import 'studio/study_session.dart';
 import 'studio/sticker_preview.dart';
 import 'studio/treasure.dart';
 
@@ -67,6 +68,7 @@ class GoodMorning extends StatelessWidget {
   const GoodMorning({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorObservers: [StudySession.instance.navigation],
     title: '굿모닝 · 나의 작은 수집방',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
@@ -148,8 +150,14 @@ class _StudioState extends State<Studio> {
   TreasureSort librarySort = TreasureSort.newest;
   Timer? poll;
   final repository = NotebookRepository();
-  late final notebook = NotebookViewModel(repository);
-  final cabinet = NotebookViewModel(NotebookRepository());
+  late final notebook = NotebookViewModel(
+    repository,
+    onAction: StudySession.instance.action,
+  );
+  final cabinet = NotebookViewModel(
+    NotebookRepository(),
+    onAction: StudySession.instance.action,
+  );
   @override
   void initState() {
     super.initState();
@@ -184,6 +192,7 @@ class _StudioState extends State<Studio> {
       final login = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
+          settings: const RouteSettings(name: 'radar'),
           builder: (_) => NearbyPage(
             diaryPage: repository.storageKey(
               notebook.document?.key ?? firstNotebookPage,
@@ -228,6 +237,7 @@ class _StudioState extends State<Studio> {
         await Navigator.push(
           context,
           MaterialPageRoute(
+            settings: const RouteSettings(name: 'onboarding'),
             builder: (_) =>
                 AccountPage(onboarding: true, signupTicket: signupTicket),
           ),
@@ -239,6 +249,7 @@ class _StudioState extends State<Studio> {
         await Navigator.push(
           context,
           MaterialPageRoute(
+            settings: const RouteSettings(name: 'onboarding'),
             builder: (_) => const AccountPage(onboarding: true),
           ),
         );
@@ -383,9 +394,11 @@ class _StudioState extends State<Studio> {
   }
 
   Future<void> newDiary() async {
+    StudySession.instance.action('diary_create');
     var value = '';
     final title = await showStudioDialog<String>(
       context: context,
+      screen: 'diary_create',
       builder: (dialog) => AlertDialog(
         title: const Text('새 다이어리'),
         content: TextField(
@@ -447,6 +460,7 @@ class _StudioState extends State<Studio> {
       }
       final key = await showStudioDialog<String>(
         context: context,
+        screen: 'diary_page_picker',
         builder: (dialog) => SimpleDialog(
           title: const Text('어느 장에 붙일까요?'),
           children: [
@@ -499,11 +513,13 @@ class _StudioState extends State<Studio> {
       while (mounted) {
         draft = await showStudioDialog<Map<String, dynamic>>(
           context: context,
+          screen: 'sticker_create',
           builder: (_) => const StickerDialog(),
         );
         if (draft == null || !mounted) return;
         final choice = await showStudioDialog<Map<String, String>>(
           context: context,
+          screen: 'goods_match',
           builder: (_) => GoodsMatchDialog(draft: draft!),
         );
         if (choice == null || !mounted) return;
@@ -622,7 +638,10 @@ class _StudioState extends State<Studio> {
     if (Api.demo) {
       await Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => const DemoDataPage(community: true)),
+        MaterialPageRoute(
+          settings: const RouteSettings(name: 'account'),
+          builder: (_) => const DemoDataPage(community: true),
+        ),
       );
       return;
     }
@@ -634,7 +653,10 @@ class _StudioState extends State<Studio> {
       if (account['kind'] == 'member') {
         await Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => const AccountPage()),
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'account'),
+            builder: (_) => const AccountPage(),
+          ),
         );
         if (!mounted) return;
         if (_session != Api.token) {
@@ -652,7 +674,10 @@ class _StudioState extends State<Studio> {
       } else {
         await Navigator.push(
           context,
-          MaterialPageRoute<void>(builder: (_) => const LoginPage()),
+          MaterialPageRoute<void>(
+            settings: const RouteSettings(name: 'login'),
+            builder: (_) => const LoginPage(),
+          ),
         );
       }
     } catch (e) {
@@ -663,83 +688,90 @@ class _StudioState extends State<Studio> {
   }
 
   @override
-  Widget build(BuildContext context) => StudioShell(
-    tab: tab,
-    onNavigate: navigate,
-    onFriends: showFriends,
-    onNearby: showNearby,
-    onAccount: showAccount,
-    accountLabel: accountLabel,
-    onReconnect: reconnect,
-    connected: health != null,
-    loading: loading,
-    nearbyActive: nearby.active,
-    body: (wide) => switch (tab) {
-      0 => ListenableBuilder(
-        listenable: notebook,
-        builder: (_, _) => CabinetScreen(
-          model: cabinet,
-          books: [
-            for (final book in books)
-              book['id'] == repository.bookId
-                  ? {...book, 'title': notebook.coverTitle}
-                  : book,
-          ],
-          wide: wide,
-          connected: health != null,
+  Widget build(BuildContext context) {
+    final selectedTab = tab;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && tab == selectedTab) StudySession.instance.selectTab(tab);
+    });
+    return StudioShell(
+      tab: tab,
+      onNavigate: navigate,
+      onFriends: showFriends,
+      onNearby: showNearby,
+      onAccount: showAccount,
+      accountLabel: accountLabel,
+      onReconnect: reconnect,
+      connected: health != null,
+      loading: loading,
+      nearbyActive: nearby.active,
+      body: (wide) => switch (tab) {
+        0 => ListenableBuilder(
+          listenable: notebook,
+          builder: (_, _) => CabinetScreen(
+            model: cabinet,
+            books: [
+              for (final book in books)
+                book['id'] == repository.bookId
+                    ? {...book, 'title': notebook.coverTitle}
+                    : book,
+            ],
+            wide: wide,
+            connected: health != null,
+            assets: stickerAssets,
+            polaroids: polaroidAssets,
+            onOpenBook: openDiary,
+            onNewBook: newDiary,
+            onNewPolaroid: () => addPolaroid(toCabinet: true),
+            onAssets: () => navigate(1),
+          ),
+        ),
+        1 =>
+          loading
+              ? const Center(child: CircularProgressIndicator())
+              : health == null && assets.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(error ?? '내 보물함을 열려면 서버에 연결해 주세요.'),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: reconnect,
+                          child: const Text('다시 시도'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : library(wide),
+        2 => NotebookScreen(
+          model: notebook,
+          repository: repository,
           assets: stickerAssets,
           polaroids: polaroidAssets,
-          onOpenBook: openDiary,
+          onPolaroidCreated: (asset) =>
+              setState(() => assets = [asset, ...assets]),
+          wide: wide,
+          open: bookOpen,
+          onOpen: openBook,
+          books: books,
+          onSelectBook: openDiary,
+          onTitleChanged: (id, title) => setState(() {
+            books = [
+              for (final book in books)
+                if (book['id'] == id) {...book, 'title': title} else book,
+            ];
+          }),
           onNewBook: newDiary,
+          onClose: () => setState(() => bookOpen = false),
           onAssets: () => navigate(1),
         ),
-      ),
-      1 =>
-        loading
-            ? const Center(child: CircularProgressIndicator())
-            : health == null && assets.isEmpty
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(error ?? '내 보물함을 열려면 서버에 연결해 주세요.'),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: reconnect,
-                        child: const Text('다시 시도'),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            : library(wide),
-      2 => NotebookScreen(
-        model: notebook,
-        repository: repository,
-        assets: stickerAssets,
-        polaroids: polaroidAssets,
-        onPolaroidCreated: (asset) =>
-            setState(() => assets = [asset, ...assets]),
-        wide: wide,
-        open: bookOpen,
-        onOpen: openBook,
-        books: books,
-        onSelectBook: openDiary,
-        onTitleChanged: (id, title) => setState(() {
-          books = [
-            for (final book in books)
-              if (book['id'] == id) {...book, 'title': title} else book,
-          ];
-        }),
-        onNewBook: newDiary,
-        onClose: () => setState(() => bookOpen = false),
-        onAssets: () => navigate(1),
-      ),
-      _ => BrowseNotebooks(wide: wide),
-    },
-  );
+        _ => BrowseNotebooks(wide: wide),
+      },
+    );
+  }
 
   Widget assetCard(Map<String, dynamic> asset, {bool compact = false}) =>
       InkWell(
@@ -784,6 +816,7 @@ class _StudioState extends State<Studio> {
       if (!mounted) return;
       final choice = await showStudioDialog<Map<String, String>>(
         context: context,
+        screen: 'goods_relink',
         builder: (_) => GoodsMatchDialog(
           relink: true,
           draft: {
@@ -823,6 +856,7 @@ class _StudioState extends State<Studio> {
   Future<void> showAsset(Map<String, dynamic> asset) async {
     final action = await showStudioDialog<String>(
       context: context,
+      screen: 'treasure_detail',
       builder: (ctx) => AlertDialog(
         title: Text(asset['name']),
         content: SizedBox(
@@ -892,16 +926,14 @@ class _StudioState extends State<Studio> {
           ),
           OutlinedButton.icon(
             onPressed: () {
-              Navigator.pop(ctx);
-              addAsset(asset, toCabinet: true);
+              Navigator.pop(ctx, 'attach_cabinet');
             },
             icon: const Icon(Icons.inventory_2_outlined, size: 17),
             label: const Text('금고에 붙이기'),
           ),
           FilledButton.icon(
             onPressed: () {
-              Navigator.pop(ctx);
-              addAsset(asset);
+              Navigator.pop(ctx, 'attach_diary');
             },
             icon: const Icon(Icons.add, size: 17),
             label: const Text('다이어리에 붙이기'),
@@ -909,7 +941,12 @@ class _StudioState extends State<Studio> {
         ],
       ),
     );
-    if (action == 'relink' && mounted) {
+    if (!mounted) return;
+    if (action == 'attach_cabinet' || action == 'attach_diary') {
+      await addAsset(asset, toCabinet: action == 'attach_cabinet');
+      return;
+    }
+    if (action == 'relink') {
       await _relink(asset);
       return;
     }
@@ -928,6 +965,7 @@ class _StudioState extends State<Studio> {
     try {
       await showStudioDialog(
         context: context,
+        screen: 'trash',
         builder: (_) => const AssetTrashDialog(),
       );
       final fresh = List<Map<String, dynamic>>.from(
@@ -941,7 +979,8 @@ class _StudioState extends State<Studio> {
     }
   }
 
-  Future<void> addPolaroid() async {
+  Future<void> addPolaroid({bool toCabinet = false}) async {
+    StudySession.instance.action('polaroid_import');
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.image,
@@ -956,7 +995,11 @@ class _StudioState extends State<Studio> {
           assets = [asset, ...assets];
           libraryPolaroids = true;
         });
-        notify('폴라로이드를 내 보물함에 넣었어요.');
+        if (toCabinet) {
+          await addAsset(asset, toCabinet: true);
+        } else {
+          notify('폴라로이드를 내 보물함에 넣었어요.');
+        }
       }
     } catch (error) {
       notify(Api.errorMessage(error));
@@ -1008,7 +1051,16 @@ class _StudioState extends State<Studio> {
           children: [
             Expanded(
               child: TextField(
-                onChanged: (s) => setState(() => search = s),
+                onChanged: (value) {
+                  if (search.isEmpty || value.isEmpty) {
+                    StudySession.instance.action(
+                      value.isEmpty
+                          ? 'treasure_search_clear'
+                          : 'treasure_search',
+                    );
+                  }
+                  setState(() => search = value);
+                },
                 decoration: const InputDecoration(
                   hintText: '내 에셋 찾기',
                   prefixIcon: Icon(Icons.search, size: 20),
@@ -1047,8 +1099,12 @@ class _StudioState extends State<Studio> {
                 ),
               ],
               selected: {libraryPolaroids},
-              onSelectionChanged: (value) =>
-                  setState(() => libraryPolaroids = value.first),
+              onSelectionChanged: (value) {
+                StudySession.instance.action(
+                  value.first ? 'treasure_polaroids' : 'treasure_stickers',
+                );
+                setState(() => libraryPolaroids = value.first);
+              },
             ),
             DropdownButton<TreasureSort>(
               value: librarySort,
@@ -1058,7 +1114,10 @@ class _StudioState extends State<Studio> {
                   DropdownMenuItem(value: sort, child: Text(sort.label)),
               ],
               onChanged: (value) {
-                if (value != null) setState(() => librarySort = value);
+                if (value != null) {
+                  StudySession.instance.action('treasure_sort');
+                  setState(() => librarySort = value);
+                }
               },
             ),
           ],
@@ -1079,7 +1138,10 @@ class _StudioState extends State<Studio> {
                           : '$option ${counts[option]}',
                     ),
                     selected: category == option,
-                    onSelected: (_) => setState(() => libraryCategory = option),
+                    onSelected: (_) {
+                      StudySession.instance.action('treasure_category');
+                      setState(() => libraryCategory = option);
+                    },
                   ),
             ],
           ),

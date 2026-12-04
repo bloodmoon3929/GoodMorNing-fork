@@ -1,3 +1,4 @@
+import 'study_session.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -93,6 +94,7 @@ class _BrowseNotebooksState extends State<BrowseNotebooks> {
       false;
 
   Future<void> _publish() async {
+    StudySession.instance.action('browse_publish');
     if (_choosing) return;
     setState(() => _choosing = true);
     final session = _session;
@@ -165,7 +167,10 @@ class _BrowseNotebooksState extends State<BrowseNotebooks> {
                 TextButton(
                   onPressed: _model.busy
                       ? null
-                      : () => _model.withdraw(entry.card),
+                      : () {
+                          StudySession.instance.action('browse_withdraw');
+                          _model.withdraw(entry.card);
+                        },
                   child: const Text('공개 끄기'),
                 ),
             ],
@@ -190,6 +195,7 @@ class _BrowseNotebooksState extends State<BrowseNotebooks> {
                   onTap: () => Navigator.push<void>(
                     context,
                     MaterialPageRoute(
+                      settings: const RouteSettings(name: 'sample_diary'),
                       builder: (_) => _SampleReader(index: index),
                     ),
                   ),
@@ -237,6 +243,7 @@ Future<void> openEtriDemoNotebook(
 }) => Navigator.push<void>(
   context,
   MaterialPageRoute(
+    settings: const RouteSettings(name: 'sample_diary'),
     builder: (_) =>
         _SampleReader(index: 1, title: 'ETRI 더미 다이어리', guestbook: guestbook),
   ),
@@ -313,6 +320,9 @@ class _SampleReaderState extends State<_SampleReader> {
                 canTurn: (direction) =>
                     (page + direction).clamp(0, 1) == page + direction,
                 onTurn: (direction) async {
+                  StudySession.instance.action(
+                    direction > 0 ? 'page_next' : 'page_previous',
+                  );
                   final next = page + direction;
                   if (next < 0 || next > 1) return false;
                   setState(() => page = next);
@@ -326,7 +336,10 @@ class _SampleReaderState extends State<_SampleReader> {
                     TextButton(
                       onPressed: () => Navigator.push<void>(
                         context,
-                        MaterialPageRoute(builder: guestbook),
+                        MaterialPageRoute(
+                          settings: const RouteSettings(name: 'guestbook'),
+                          builder: guestbook,
+                        ),
                       ),
                       child: const Text('방명록'),
                     ),

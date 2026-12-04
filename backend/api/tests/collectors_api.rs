@@ -593,9 +593,31 @@ async fn browseSharingIsIndependentOfRadarAndEnforcesItsAudience() {
     assert_eq!(ownerProfile["diaries"][0]["reader_id"], readerId);
     let request = server.post(&format!("/api/collectors/friends/{readerId}/request"), &viewer, json!({})).await;
     assert_eq!(request.json()["state"], "sent");
+    let thread = request.json()["id"].as_str().unwrap().to_owned();
+    assert_eq!(server.post(&format!("/api/collectors/friends/{thread}/respond"), &owner, json!({"accept": true})).await.status, StatusCode::OK);
+
+    let second = server.post("/api/notebook/books", &owner, json!({"title": "두 번째 공개 다이어리"})).await.json();
+    let secondBook = second["id"].as_str().unwrap();
+    let published = server.post(browse, &owner, json!({"book": secondBook})).await.json();
+    let secondReader = published.as_array().unwrap().iter().find(|entry| entry["reader_id"] != readerId).unwrap()["reader_id"].as_str().unwrap();
+    assert_eq!(server.get(&format!("/api/collectors/diaries/{secondReader}"), &viewer).await.status, StatusCode::OK);
+    let visits = server.get("/api/collectors/visits", &viewer).await.json();
+    assert_eq!(visits.as_array().unwrap().len(), 2);
+    assert_eq!(visits[0]["reader_id"], secondReader);
+    assert_eq!(visits[0]["title"], "두 번째 공개 다이어리");
+    assert_eq!(visits[1]["reader_id"], readerId);
     assert_eq!(server.get(&format!("{radarPath}/guestbook"), &owner).await.json()["entries"], json!([]));
+    let secondWithdraw = format!("{browse}/{}/withdraw", secondReader.strip_prefix("browse-").unwrap());
+    assert_eq!(server.post(&secondWithdraw, &owner, json!({})).await.status, StatusCode::OK);
+    let visits = server.get("/api/collectors/visits", &viewer).await.json();
+    assert_eq!(visits[0]["available"], false);
+    assert!(visits[0]["reader_id"].is_null());
 
     assert_eq!(server.post(publication, &owner, json!({"page": null})).await.status, StatusCode::OK);
+    let friends = server.get("/api/collectors/friends", &viewer).await.json();
+    assert_eq!(friends[0]["state"], "accepted");
+    assert_eq!(friends[0]["published"], true);
+    assert_eq!(friends[0]["reader_id"], readerId);
     assert_eq!(server.get(&readerPath, &viewer).await.json()["revision"], diary["revision"]);
     assert_eq!(server.post(&withdraw, &viewer, json!({})).await.status, StatusCode::OK);
     assert_eq!(server.get(&readerPath, &viewer).await.status, StatusCode::OK);

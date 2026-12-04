@@ -11,6 +11,7 @@ Future<void> openCollectorProfile(
 }) => Navigator.push<void>(
   context,
   MaterialPageRoute(
+    settings: const RouteSettings(name: 'collector_profile'),
     builder: (_) => _CollectorProfile(name: name, publicId: publicId),
   ),
 );

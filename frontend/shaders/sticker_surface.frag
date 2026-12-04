@@ -34,7 +34,9 @@ void main() {
   float coat = pow(reflection, 72.0) * 0.78 + pow(reflection, 18.0) * 0.16;
   float fresnel = 0.045 + 0.13 * pow(1.0 - clamp(normal.z, 0.0, 1.0), 3.0);
   vec3 color = sampleColor.rgb / max(sampleColor.a, 0.001);
-  color = color * (0.56 + 0.44 * diffuse) + vec3(1.0, 0.98, 0.94) * (coat * (0.38 + uStrength * 0.72) + fresnel * diffuse);
+  color *= 0.64 + 0.36 * diffuse;
+  float highlight = coat * (0.14 + uStrength * 0.35) + fresnel * diffuse * 0.25;
+  color += max(vec3(1.0, 0.98, 0.94) - color, vec3(0.0)) * highlight;
   float shadow = silhouette(uv - vec2(0.012, 0.024)) * (1.0 - sampleColor.a) * 0.33;
   fragColor = vec4(clamp(color, 0.0, 1.0) * sampleColor.a + vec3(0.14, 0.10, 0.08) * shadow,
                    sampleColor.a + shadow);

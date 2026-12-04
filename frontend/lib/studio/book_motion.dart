@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:web/web.dart' as web;
 
 import 'book_board.dart';
+import 'study_session.dart';
 import 'notebook_model.dart';
 import 'studio_art.dart';
 
@@ -165,7 +166,10 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     _startOrientation();
     try {
       await _play(_Motion.opening, from: from);
-      if (mounted) await widget.onOpen();
+      if (mounted) {
+        StudySession.instance.action('diary_open');
+        await widget.onOpen();
+      }
     } on TickerCanceled {
       return;
     } finally {
@@ -182,7 +186,10 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     try {
       if (direction < 0 && widget.atFirstPage) {
         await _play(_Motion.closing, from: from);
-        if (mounted) widget.onClose!();
+        if (mounted) {
+          StudySession.instance.action('diary_close');
+          widget.onClose!();
+        }
         return;
       }
       await _play(
@@ -261,14 +268,22 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     builder: (context, _) => LayoutBuilder(
       builder: (context, size) {
         final spread = size.maxWidth >= 560;
-        var pageW = spread ? size.maxWidth / 2 : size.maxWidth;
-        pageW = math.min(pageW, size.maxHeight * (spread ? .8 : 1));
-        final pageH = math.min(size.maxHeight, pageW / (spread ? .64 : .6));
+        final ratio = spread ? .64 : .6;
+        final pageW = math.min(
+          spread ? size.maxWidth / 2 : size.maxWidth,
+          size.maxHeight * ratio,
+        );
+        final pageH = pageW / ratio;
         return Center(
-          child: SizedBox(
-            width: spread ? pageW * 2 : pageW,
-            height: pageH,
-            child: _book(spread, pageW, pageH),
+          child: Semantics(
+            label: '다이어리 본문',
+            container: true,
+            explicitChildNodes: true,
+            child: SizedBox(
+              width: spread ? pageW * 2 : pageW,
+              height: pageH,
+              child: _book(spread, pageW, pageH),
+            ),
           ),
         );
       },

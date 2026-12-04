@@ -297,6 +297,7 @@ class DemoApi {
             {
               'id': entry.key,
               'name': _peers[entry.key],
+              'title': '${_peers[entry.key]}의 다이어리',
               'visited_at': entry.value,
               'available': true,
             },

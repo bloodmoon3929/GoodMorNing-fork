@@ -10,6 +10,7 @@ import 'notebook_repository.dart';
 import 'notebook_view_model.dart';
 import 'studio_art.dart';
 import 'sticker_surface.dart';
+import 'study_session.dart';
 
 class NotebookImage extends StatefulWidget {
   const NotebookImage({
@@ -206,7 +207,10 @@ class BookBoard extends StatelessWidget {
                           details.globalPosition,
                         ),
                   onPanStart: editing
-                      ? (_) => model!.select(i, photo: photo)
+                      ? (_) {
+                          StudySession.instance.action('placement_move');
+                          model!.select(i, photo: photo);
+                        }
                       : null,
                   onPanUpdate: editing
                       ? (event) {
@@ -331,6 +335,7 @@ class _ObjectControlsState extends State<_ObjectControls> {
     final box = context.findRenderObject() as RenderBox?;
     final item = _item;
     if (box == null || !box.hasSize || item == null) return;
+    StudySession.instance.action('placement_rotate_resize');
     _center = box.localToGlobal(box.size.center(Offset.zero));
     final delta = details.globalPosition - _center!;
     _startPointer = delta.direction;

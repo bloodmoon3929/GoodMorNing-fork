@@ -11,23 +11,26 @@ use crate::model::{Collector, GuestbookEntry, VisitRecord};
 
 type CollectorRow = (Uuid, Uuid, String);
 type CardRow = (Uuid, Uuid, String, Option<String>);
-type VisitRow = (Uuid, Uuid, String, DateTime<Utc>, bool, bool, Option<Uuid>);
+type VisitRow = (Uuid, Uuid, String, DateTime<Utc>, Option<String>, bool, bool, Option<Uuid>);
 type GuestbookRow = (Uuid, String, String, bool, String);
 
-/// One row per visited collector (their latest visit), newest first, with
-/// whether they are a friend and still publish a diary.
-const VISITS_QUERY: &str = "SELECT * FROM (SELECT DISTINCT ON (u.id) u.id, u.public_id, COALESCE(u.display_name, ''), v.visited_at,
-        EXISTS(SELECT 1 FROM friendships f WHERE f.status = $5
-            AND f.user_a = least(v.visitor_id, u.id) AND f.user_b = greatest(v.visitor_id, u.id)),
-        (u.kind = $2 AND NOT u.deleting AND u.profile_ready AND u.terms_version = $3 AND u.privacy_version = $3
-         AND EXISTS(SELECT 1 FROM diaries pd JOIN diary_shares ps ON ps.diary_id = pd.id
-             WHERE pd.owner_id = u.id AND ps.snapshot IS NOT NULL AND (ps.to_friends OR ps.on_radar))),
-        CASE WHEN u.kind = $2 AND NOT u.deleting AND u.profile_ready AND u.terms_version = $3 AND u.privacy_version = $3
-             AND EXISTS(SELECT 1 FROM diary_shares bs WHERE bs.diary_id = v.diary_id AND bs.on_browse AND bs.browse_snapshot IS NOT NULL)
-             THEN v.diary_id END
+/// The last visit to each diary. Links are available only through the
+/// current share of that same diary.
+const VISITS_QUERY: &str = "SELECT u.id, u.public_id, COALESCE(u.display_name, ''), v.visited_at,
+        CASE WHEN access.eligible THEN COALESCE(
+            CASE WHEN s.on_browse THEN s.browse_snapshot ->> 'title' END,
+            CASE WHEN s.snapshot IS NOT NULL AND (s.to_friends OR s.on_radar) THEN s.snapshot ->> 'title' END)
+        END,
+        (access.eligible AND s.snapshot IS NOT NULL AND COALESCE(s.to_friends, false)
+            AND EXISTS(SELECT 1 FROM friendships f WHERE f.status = $5
+                AND f.user_a = least(v.visitor_id, u.id) AND f.user_b = greatest(v.visitor_id, u.id))),
+        (access.eligible AND s.snapshot IS NOT NULL AND COALESCE(s.on_radar, false)),
+        CASE WHEN access.eligible AND s.on_browse AND s.browse_snapshot IS NOT NULL THEN v.diary_id END
     FROM diary_visits v JOIN diaries d ON d.id = v.diary_id JOIN users u ON u.id = d.owner_id
-    WHERE v.visitor_id = $1 ORDER BY u.id, v.visited_at DESC) latest
-    ORDER BY visited_at DESC LIMIT $4";
+    LEFT JOIN diary_shares s ON s.diary_id = v.diary_id
+    CROSS JOIN LATERAL (SELECT COALESCE(u.kind = $2 AND NOT u.deleting AND u.profile_ready
+        AND u.terms_version = $3 AND u.privacy_version = $3, false) AS eligible) access
+    WHERE v.visitor_id = $1 ORDER BY v.visited_at DESC, v.diary_id LIMIT $4";
 
 pub struct CollectorRepository<'pool> {
     databasePool: &'pool PgPool,
@@ -78,8 +81,7 @@ impl<'pool> CollectorRepository<'pool> {
         Ok(())
     }
 
-    /// The collectors whose diaries the visitor opened, newest first, one row
-    /// per collector, with friendship and publication flags.
+    /// The diaries the member opened, newest first, with current access flags.
     pub async fn listVisits(&self, visitorId: Uuid, visitLimit: i64) -> Result<Vec<VisitRecord>, sqlx::Error> {
         let rows: Vec<VisitRow> = sqlx::query_as(VISITS_QUERY
         )
@@ -137,6 +139,6 @@ fn convertCollectorRow((userId, publicId, displayName): CollectorRow) -> Collect
     Collector::new(userId, publicId, displayName)
 }
 
-fn convertVisitRow((userId, publicId, name, visitedAt, friend, published, browseDiary): VisitRow) -> VisitRecord {
-    VisitRecord::new(Collector::new(userId, publicId, name), visitedAt, (friend, published, browseDiary))
+fn convertVisitRow((userId, publicId, name, visitedAt, title, sharedWithFriend, onRadar, browseDiary): VisitRow) -> VisitRecord {
+    VisitRecord::new(Collector::new(userId, publicId, name), visitedAt, title, (sharedWithFriend, onRadar, browseDiary))
 }

@@ -47,14 +47,15 @@ impl GuestbookEntry {
 pub struct VisitRecord {
     owner: Collector,
     visitedAt: DateTime<Utc>,
-    friend: bool,
-    published: bool,
+    title: Option<String>,
+    sharedWithFriend: bool,
+    onRadar: bool,
     browseDiary: Option<Uuid>,
 }
 
 impl VisitRecord {
-    pub fn new(owner: Collector, visitedAt: DateTime<Utc>, (friend, published, browseDiary): (bool, bool, Option<Uuid>)) -> Self {
-        Self { owner, visitedAt, friend, published, browseDiary }
+    pub fn new(owner: Collector, visitedAt: DateTime<Utc>, title: Option<String>, (sharedWithFriend, onRadar, browseDiary): (bool, bool, Option<Uuid>)) -> Self {
+        Self { owner, visitedAt, title, sharedWithFriend, onRadar, browseDiary }
     }
 
     pub fn getOwner(&self) -> &Collector {
@@ -65,16 +66,16 @@ impl VisitRecord {
         self.visitedAt
     }
 
-    pub fn isFriend(&self) -> bool {
-        self.friend
+    pub fn getTitle(&self) -> Option<&str> {
+        self.title.as_deref()
     }
 
     pub fn getBrowseDiary(&self) -> Option<Uuid> {
         self.browseDiary
     }
 
-    pub fn isPublished(&self) -> bool {
-        self.published
+    pub fn isAvailable(&self, onRadarNearby: bool) -> bool {
+        self.browseDiary.is_some() || self.sharedWithFriend || (self.onRadar && onRadarNearby)
     }
 }
 
@@ -85,11 +86,12 @@ pub struct FriendRecord {
     friend: Collector,
     friendship: Friendship,
     published: bool,
+    browseDiary: Option<Uuid>,
 }
 
 impl FriendRecord {
-    pub fn new(friend: Collector, friendship: Friendship, published: bool) -> Self {
-        Self { friend, friendship, published }
+    pub fn new(friend: Collector, friendship: Friendship, published: bool, browseDiary: Option<Uuid>) -> Self {
+        Self { friend, friendship, published, browseDiary }
     }
 
     pub fn getFriend(&self) -> &Collector {
@@ -100,8 +102,12 @@ impl FriendRecord {
         &self.friendship
     }
 
+    pub fn getBrowseDiary(&self) -> Option<Uuid> {
+        self.browseDiary
+    }
+
     pub fn isPublished(&self) -> bool {
-        self.published
+        self.published || self.browseDiary.is_some()
     }
 }
 

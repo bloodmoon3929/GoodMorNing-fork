@@ -9,7 +9,7 @@ use crate::constant::{CallerKind, FriendshipStatus, PolicyVersion};
 use crate::model::{ChatMessage, Collector, FriendRecord, Friendship};
 
 type FriendshipRow = (Uuid, Uuid, Uuid, Uuid, String);
-type FriendRow = (Uuid, Uuid, Uuid, Uuid, String, Uuid, Uuid, String, bool);
+type FriendRow = (Uuid, Uuid, Uuid, Uuid, String, Uuid, Uuid, String, bool, Option<Uuid>);
 type MessageRow = (Uuid, Uuid, String, Option<String>, DateTime<Utc>);
 
 /// The other member must still be a collector (finished profile, current
@@ -17,7 +17,10 @@ type MessageRow = (Uuid, Uuid, String, Option<String>, DateTime<Utc>);
 const FRIENDS_QUERY: &str = "SELECT f.id, f.user_a, f.user_b, f.requested_by, f.status,
         u.id, u.public_id, COALESCE(u.display_name, ''),
         EXISTS(SELECT 1 FROM diaries d JOIN diary_shares s ON s.diary_id = d.id
-            WHERE d.owner_id = u.id AND s.snapshot IS NOT NULL AND (s.to_friends OR s.on_radar))
+            WHERE d.owner_id = u.id AND s.snapshot IS NOT NULL AND s.to_friends),
+        (SELECT d.id FROM diaries d JOIN diary_shares s ON s.diary_id = d.id
+            WHERE d.owner_id = u.id AND s.on_browse AND s.browse_snapshot IS NOT NULL
+            ORDER BY s.browse_updated_at DESC, d.id LIMIT 1)
     FROM friendships f JOIN users u ON u.id = CASE WHEN f.user_a = $1 THEN f.user_b ELSE f.user_a END
     WHERE $1 IN (f.user_a, f.user_b) AND f.status <> $2 AND u.kind = $3 AND NOT u.deleting
       AND u.profile_ready AND u.terms_version = $4 AND u.privacy_version = $4
@@ -165,7 +168,7 @@ fn convertFriendshipRow((friendshipId, userA, userB, requestedBy, status): Frien
 }
 
 fn convertFriendRow(row: FriendRow) -> FriendRecord {
-    let (friendshipId, userA, userB, requestedBy, status, userId, publicId, name, published) = row;
+    let (friendshipId, userA, userB, requestedBy, status, userId, publicId, name, published, browseDiary) = row;
     let friendship = Friendship::new(friendshipId, (userA, userB), requestedBy, status);
-    FriendRecord::new(Collector::new(userId, publicId, name), friendship, published)
+    FriendRecord::new(Collector::new(userId, publicId, name), friendship, published, browseDiary)
 }

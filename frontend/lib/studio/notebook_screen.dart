@@ -1,3 +1,4 @@
+import 'study_session.dart';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
@@ -64,6 +65,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
   /// Picks a photo, saves it to the treasure box as a polaroid and tapes it
   /// onto the page (entering edit mode when reading).
   Future<void> _addPhoto(BuildContext context) async {
+    StudySession.instance.action('polaroid_import');
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.image,
@@ -289,6 +291,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
         after: drawerOpen && widget.wide
             ? SizedBox(width: 236, child: drawer)
             : null,
+        footerLabel: !widget.wide && drawerOpen ? '보물함' : null,
         footer: !widget.open && !model.busy && model.error == null
             ? null
             : Column(
@@ -380,69 +383,132 @@ class _NotebookScreenState extends State<NotebookScreen> {
   );
 }
 
-class StudioBookLayout extends StatelessWidget {
+class StudioBookLayout extends StatefulWidget {
   const StudioBookLayout({
     super.key,
     required this.title,
     required this.wide,
     required this.board,
     this.footer,
+    this.footerLabel,
     this.subtitle,
     this.before,
     this.after,
   });
 
   final String title;
-  final String? subtitle;
+  final String? subtitle, footerLabel;
   final bool wide;
   final Widget board;
   final Widget? footer, before, after;
 
   @override
+  State<StudioBookLayout> createState() => _StudioBookLayoutState();
+}
+
+class _StudioBookLayoutState extends State<StudioBookLayout> {
+  final _footer = GlobalKey();
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      child: SizedBox(
-        width: constraints.maxWidth,
-        height: math.max(constraints.maxHeight, wide ? 505 : 570),
+    builder: (context, constraints) {
+      final panel = widget.footer == null
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: StudioPanel(key: _footer, child: widget.footer!),
+            );
+      return SingleChildScrollView(
         child: Padding(
-          padding: EdgeInsets.all(wide ? 22 : 12),
+          padding: EdgeInsets.all(widget.wide ? 22 : 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                title,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+              SizedBox(
+                height: math.max(
+                  constraints.maxHeight - (widget.wide ? 44 : 24),
+                  widget.wide ? 461 : 546,
                 ),
-              ),
-              if (subtitle != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text(
-                    subtitle!,
-                    style: const TextStyle(color: Color(0xff59697a)),
-                  ),
-                ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: Row(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (before != null) ...[before!, const SizedBox(width: 12)],
-                    Expanded(child: board),
-                    if (after != null) ...[const SizedBox(width: 12), after!],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (widget.footerLabel case final label?)
+                          TextButton.icon(
+                            onPressed: () {
+                              StudySession.instance.action('drawer_open');
+                              final target = _footer.currentContext;
+                              if (target != null) {
+                                Scrollable.ensureVisible(
+                                  target,
+                                  duration: const Duration(milliseconds: 280),
+                                );
+                              }
+                            },
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              minimumSize: const Size(0, 34),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(
+                              Icons.inventory_2_outlined,
+                              size: 17,
+                            ),
+                            label: Text(label),
+                          )
+                        else if (!widget.wide)
+                          const SizedBox(height: 34),
+                      ],
+                    ),
+                    if (widget.subtitle != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          widget.subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Color(0xff59697a)),
+                        ),
+                      )
+                    else if (!widget.wide)
+                      const SizedBox(height: 23),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (widget.before != null) ...[
+                            widget.before!,
+                            const SizedBox(width: 12),
+                          ],
+                          Expanded(child: widget.board),
+                          if (widget.after != null) ...[
+                            const SizedBox(width: 12),
+                            widget.after!,
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (widget.wide && panel != null) panel,
                   ],
                 ),
               ),
-              if (footer != null) ...[
-                const SizedBox(height: 12),
-                StudioPanel(child: footer!),
-              ],
+              if (!widget.wide && panel != null) panel,
             ],
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
