@@ -2,11 +2,13 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'studio_dialog.dart';
+import 'studio/book_board.dart';
 
 Future<bool> confirmAssetDeletion(
   BuildContext context,
-  Map<String, dynamic> asset,
-) async {
+  Map<String, dynamic> asset, {
+  bool permanent = false,
+}) async {
   final typed = TextEditingController();
   bool busy = false;
   String? error;
@@ -14,7 +16,7 @@ Future<bool> confirmAssetDeletion(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, update) => AlertDialog(
-        title: const Text('에셋을 삭제할까요?'),
+        title: Text(permanent ? '영구 삭제할까요?' : '휴지통으로 보낼까요?'),
         content: SizedBox(
           width: 360,
           child: SingleChildScrollView(
@@ -22,9 +24,11 @@ Future<bool> confirmAssetDeletion(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '삭제하면 휴지통으로 이동하며 언제든 복구할 수 있어요. 이미 다이어리에 붙인 스티커는 유지됩니다.',
-                  style: TextStyle(fontSize: 13, height: 1.6),
+                Text(
+                  permanent
+                      ? '이 보물을 영구 삭제하면 복구할 수 없고, 붙여 둔 다이어리에서도 사진이 사라질 수 있어요.'
+                      : '보물을 휴지통으로 옮겨요. 영구 삭제 전까지 복구할 수 있어요.',
+                  style: const TextStyle(fontSize: 13, height: 1.6),
                 ),
                 const SizedBox(height: 18),
                 Container(
@@ -91,9 +95,14 @@ Future<bool> confirmAssetDeletion(
                 : () async {
                     update(() => busy = true);
                     try {
-                      await Api.post('/api/assets/${asset['id']}/trash', {
-                        'name': typed.text,
-                      });
+                      final id = asset['id'];
+                      await Api.post(
+                        permanent
+                            ? '/api/trash/$id/purge'
+                            : '/api/assets/$id/trash',
+                        {'name': typed.text},
+                      );
+                      if (permanent) NotebookImage.forgetAsset(id as String);
                       if (ctx.mounted) Navigator.pop(ctx, true);
                     } catch (e) {
                       if (ctx.mounted) {
@@ -104,7 +113,13 @@ Future<bool> confirmAssetDeletion(
                       }
                     }
                   },
-            child: Text(busy ? '삭제 중…' : '확인하고 삭제'),
+            child: Text(
+              busy
+                  ? '삭제 중…'
+                  : permanent
+                  ? '영구 삭제'
+                  : '휴지통으로 이동',
+            ),
           ),
         ],
       ),
@@ -174,9 +189,17 @@ class _AssetTrashDialogState extends State<AssetTrashDialog> {
     }
   }
 
+  Future<void> purge(Map<String, dynamic> asset) async {
+    if (!await confirmAssetDeletion(context, asset, permanent: true)) return;
+    if (mounted) {
+      setState(() => rows.removeWhere((row) => row['id'] == asset['id']));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('휴지통 · 복구할 수 있어요'),
+    backgroundColor: const Color(0xfffffaf2),
+    title: const Text('보물함 휴지통'),
     content: SizedBox(
       width: 380,
       height: 360,
@@ -184,7 +207,9 @@ class _AssetTrashDialogState extends State<AssetTrashDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            '잘못 삭제한 에셋은 여기서 되돌릴 수 있어요. 자동으로 영구 삭제하지 않습니다.',
+            Api.demo
+                ? '이 브라우저에 보관 중인 보물을 복구하거나 영구 삭제할 수 있어요.'
+                : '휴지통에 넣은 보물은 7일이 지나면 자정에 자동으로 영구 삭제돼요.',
             style: TextStyle(fontSize: 13, height: 1.6),
           ),
           const SizedBox(height: 12),
@@ -203,28 +228,57 @@ class _AssetTrashDialogState extends State<AssetTrashDialog> {
                     separatorBuilder: (_, i) => const Divider(),
                     itemBuilder: (_, i) {
                       final asset = rows[i];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: SizedBox(
-                          width: 48,
-                          height: 56,
-                          child: FutureBuilder<Uint8List>(
-                            future: Api.image(asset['thumbnail']),
-                            builder: (_, s) => s.hasData
-                                ? Image.memory(s.data!, fit: BoxFit.contain)
-                                : const Icon(Icons.image_outlined),
-                          ),
-                        ),
-                        title: Text(
-                          asset['name'],
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                        trailing: TextButton(
-                          onPressed: restoring.contains(asset['id'])
-                              ? null
-                              : () => restore(asset['id']),
-                          child: Text(
-                            restoring.contains(asset['id']) ? '복구 중…' : '복구',
+                      final working = restoring.contains(asset['id']);
+                      return Card(
+                        color: Colors.white,
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  SizedBox(
+                                    width: 48,
+                                    height: 52,
+                                    child: FutureBuilder<Uint8List>(
+                                      future: Api.image(asset['thumbnail']),
+                                      builder: (_, snapshot) => snapshot.hasData
+                                          ? Image.memory(
+                                              snapshot.data!,
+                                              fit: BoxFit.contain,
+                                            )
+                                          : const Icon(Icons.image_outlined),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: Text(asset['name'])),
+                                ],
+                              ),
+                              Wrap(
+                                alignment: WrapAlignment.end,
+                                children: [
+                                  TextButton(
+                                    onPressed: working
+                                        ? null
+                                        : () => purge(asset),
+                                    child: const Text(
+                                      '영구 삭제',
+                                      style: TextStyle(
+                                        color: Color(0xffa9453c),
+                                      ),
+                                    ),
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: working
+                                        ? null
+                                        : () => restore(asset['id']),
+                                    child: Text(working ? '복구 중…' : '복구'),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
                       );

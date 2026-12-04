@@ -31,6 +31,7 @@ class BookMotion extends StatefulWidget {
     required this.onTurn,
     required this.canTurn,
     this.onClose,
+    this.onRename,
     this.atFirstPage = false,
     this.appendsPage = false,
     this.onItemLongPress,
@@ -51,7 +52,7 @@ class BookMotion extends StatefulWidget {
   final bool Function(int) canTurn;
 
   /// Closes the cover; reached by turning back from the first page.
-  final VoidCallback? onClose;
+  final VoidCallback? onClose, onRename;
   final bool atFirstPage;
 
   /// Turning forward from this page adds a new page instead of opening one.
@@ -158,15 +159,13 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     });
   }
 
-  Future<void> _open() async {
+  Future<void> _open({double from = 0}) async {
     if (_working) return;
     _working = true;
     _startOrientation();
     try {
-      // Read the first page while the cover swings open.
-      final loading = widget.onOpen();
-      await _play(_Motion.opening);
-      await loading;
+      await _play(_Motion.opening, from: from);
+      if (mounted) await widget.onOpen();
     } on TickerCanceled {
       return;
     } finally {
@@ -200,11 +199,16 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     }
   }
 
-  void _cancel() {
+  Future<void> _cancel() async {
     if (_working) return;
-    _turn.animateBack(0, duration: const Duration(milliseconds: 180)).then((_) {
+    try {
+      await _turn
+          .animateBack(0, duration: const Duration(milliseconds: 180))
+          .orCancel;
       if (mounted && !_working) setState(() => _motion = _Motion.none);
-    });
+    } on TickerCanceled {
+      return;
+    }
   }
 
   @override
@@ -223,20 +227,33 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  Widget _coverFront({bool tappable = false}) {
-    final cover = DiaryCover(title: widget.title, hint: '눌러서 펼치기');
-    if (!tappable) return cover;
-    return Semantics(
-      button: true,
-      excludeSemantics: true,
-      label: '다이어리 표지 열기',
-      onTap: _open,
-      child: GestureDetector(
-        onTap: _open,
-        child: MouseRegion(cursor: SystemMouseCursors.click, child: cover),
-      ),
-    );
-  }
+  Widget _coverFront() => DiaryCover(title: widget.title);
+
+  Widget _closedCover() =>
+      DiaryCover(title: widget.title, onTitleTap: widget.onRename);
+
+  bool get _openingEdge => !widget.open || _motion == _Motion.opening;
+  bool get _leftEdge =>
+      _motion == _Motion.backward ||
+      _motion == _Motion.closing ||
+      (_motion == _Motion.none && _can(-1));
+  bool get _rightEdge =>
+      _openingEdge ||
+      _motion == _Motion.forward ||
+      (_motion == _Motion.none && _can(1));
+
+  Widget _edgePosition({required bool left, required double pageW}) =>
+      Positioned(
+        key: ValueKey(left),
+        left: left ? 0 : null,
+        right: left ? null : 0,
+        top: 0,
+        bottom: 0,
+        width: _openingEdge
+            ? math.min(46, pageW * .22)
+            : math.min(70, pageW * .24),
+        child: _edge(left ? -1 : 1, pageW, opening: _openingEdge),
+      );
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -271,19 +288,19 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     final light = _editing
         ? const Offset(-.25, -.35)
         : turning
-        ? Offset((t * 2 - 1) * (motion == _Motion.forward ? 1 : -1), -.35)
+        ? Offset((t * 2 - 1) * (motion == _Motion.forward ? 1 : -1), -.24)
         : sweeping
         ? Offset(_shine.value * 2 - 1, -.18)
         : _hasOrientation
         ? _angle
         : _pointerLight ?? const Offset(-.25, -.35);
     final strength = turning
-        ? .25 + .66 * math.sin(t * math.pi)
+        ? .25 + .75 * math.pow(math.sin(t * math.pi), 2)
         : sweeping
-        ? .22 + .68 * math.sin(_shine.value * math.pi)
+        ? .16 + .84 * math.pow(math.sin(_shine.value * math.pi), 2)
         : _hasOrientation || _pointerLight != null
-        ? .52
-        : .3;
+        ? .74
+        : .18;
     Widget right(NotebookDocument? doc) => doc == null
         ? _blank(widget.document)
         : BookBoard(
@@ -360,7 +377,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
         );
       case _Motion.none:
         if (closed) {
-          rightBase = _coverFront(tappable: true);
+          rightBase = _closedCover();
         } else {
           leftBase = left(widget.previous, firstPage: previousFirst);
           rightBase = current;
@@ -400,14 +417,8 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
               height: pageH,
               child: IgnorePointer(child: sheet),
             ),
-          if (motion == _Motion.none && !closed && !_editing && _can(-1))
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: math.min(70, pageW * .24),
-              child: _edge(-1, pageW),
-            ),
+          if (_leftEdge) _edgePosition(left: true, pageW: pageW),
+          if (_rightEdge) _edgePosition(left: false, pageW: pageW),
           if (widget.overlay != null && !closed && motion == _Motion.none)
             Positioned(
               left: pageW,
@@ -448,7 +459,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
         base = current;
         sheet = _flap(right(widget.previous), 1 - t);
       case _Motion.none:
-        base = closed ? _coverFront(tappable: true) : current;
+        base = closed ? _closedCover() : current;
     }
     return Stack(
       fit: StackFit.expand,
@@ -459,14 +470,8 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
             ? base
             : _reading(base, pageW, pageH),
         if (sheet != null) IgnorePointer(child: sheet),
-        if (_motion == _Motion.none && !closed && !_editing && _can(-1))
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: math.min(64, pageW * .22),
-            child: _edge(-1, pageW),
-          ),
+        if (_leftEdge) _edgePosition(left: true, pageW: pageW),
+        if (_rightEdge) _edgePosition(left: false, pageW: pageW),
         if (widget.overlay != null && !closed && _motion == _Motion.none)
           widget.overlay!,
       ],
@@ -589,89 +594,99 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
         }
         return KeyEventResult.ignored;
       },
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          page,
-          if (_can(1))
-            Positioned(
-              right: 0,
-              top: 0,
-              bottom: 0,
-              width: math.min(70, pageW * .24),
-              child: _edge(1, pageW),
-            ),
-        ],
-      ),
+      child: page,
     ),
   );
 
-  Widget _edge(int direction, double pageW) => Semantics(
-    excludeSemantics: true,
-    label: direction < 0
-        ? widget.atFirstPage
-              ? '왼쪽 모서리, 표지 닫기'
-              : '왼쪽 모서리, 이전 장'
-        : widget.appendsPage
-        ? '오른쪽 모서리, 새 장 추가'
-        : '오른쪽 모서리, 다음 장',
-    hint: '모서리를 끌거나 눌러 넘기기. 키보드는 좌우 방향키를 사용하세요.',
-    button: true,
-    onTap: () => _next(direction),
-    child: MouseRegion(
-      cursor: SystemMouseCursors.grab,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _next(direction),
-        onHorizontalDragStart: (_) {
-          if (_working) return;
-          _dragDirection = direction;
-          _drag = 0;
-          setState(
-            () => _motion = direction > 0
-                ? _Motion.forward
-                : widget.atFirstPage
-                ? _Motion.closing
-                : _Motion.backward,
-          );
-        },
-        onHorizontalDragUpdate: (event) {
-          if (_working || _dragDirection != direction) return;
-          _drag -= event.delta.dx * direction;
-          _turn.value = (_drag / (pageW * 1.6)).clamp(0, .92);
-        },
-        onHorizontalDragEnd: (_) {
-          if (_working || _dragDirection != direction) return;
-          if (_turn.value >= .3) {
-            _next(direction, from: _turn.value);
-          } else {
-            _cancel();
-          }
-        },
-        onHorizontalDragCancel: _cancel,
-        child: Align(
-          alignment: direction > 0
-              ? Alignment.bottomRight
-              : Alignment.bottomLeft,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: direction > 0 && widget.appendsPage
-                ? const Tooltip(
-                    message: '넘기면 새 장이 추가돼요',
-                    child: Icon(
-                      Icons.note_add_outlined,
-                      size: 20,
-                      color: Color(0xff8b7358),
-                    ),
-                  )
-                : Icon(
-                    direction > 0 ? Icons.turn_left : Icons.turn_right,
-                    size: 16,
-                    color: const Color(0xff8b7358),
-                  ),
+  Widget _edge(int direction, double pageW, {bool opening = false}) =>
+      Semantics(
+        excludeSemantics: true,
+        label: opening
+            ? '오른쪽 모서리, 다이어리 펼치기'
+            : direction < 0
+            ? widget.atFirstPage
+                  ? '왼쪽 모서리, 표지 닫기'
+                  : '왼쪽 모서리, 이전 장'
+            : widget.appendsPage
+            ? '오른쪽 모서리, 새 장 추가'
+            : '오른쪽 모서리, 다음 장',
+        hint: '모서리를 끌어 넘기기',
+        button: true,
+        onTap: opening ? _open : () => _next(direction),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.grab,
+          child: Focus(
+            onKeyEvent: (_, event) {
+              if (!opening ||
+                  event is! KeyDownEvent ||
+                  (event.logicalKey != LogicalKeyboardKey.enter &&
+                      event.logicalKey != LogicalKeyboardKey.space)) {
+                return KeyEventResult.ignored;
+              }
+              _open();
+              return KeyEventResult.handled;
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: (_) {
+                if (_working) return;
+                _dragDirection = direction;
+                _drag = 0;
+                setState(
+                  () => _motion = opening
+                      ? _Motion.opening
+                      : direction > 0
+                      ? _Motion.forward
+                      : widget.atFirstPage
+                      ? _Motion.closing
+                      : _Motion.backward,
+                );
+              },
+              onHorizontalDragUpdate: (event) {
+                if (_working || _dragDirection != direction) return;
+                _drag -= event.delta.dx * direction;
+                _turn.value = (_drag / (pageW * 1.6)).clamp(0, .92);
+              },
+              onHorizontalDragEnd: (event) {
+                if (_working || _dragDirection != direction) return;
+                final forwardFling =
+                    _drag > 0 &&
+                    -(event.primaryVelocity ?? 0) * direction > 650;
+                if (_turn.value >= .22 || forwardFling) {
+                  if (opening) {
+                    _open(from: _turn.value);
+                  } else {
+                    _next(direction, from: _turn.value);
+                  }
+                } else {
+                  _cancel();
+                }
+              },
+              onHorizontalDragCancel: _cancel,
+              child: Align(
+                alignment: direction > 0
+                    ? Alignment.bottomRight
+                    : Alignment.bottomLeft,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: !opening && direction > 0 && widget.appendsPage
+                      ? const Tooltip(
+                          message: '넘기면 새 장이 추가돼요',
+                          child: Icon(
+                            Icons.note_add_outlined,
+                            size: 20,
+                            color: Color(0xff8b7358),
+                          ),
+                        )
+                      : Icon(
+                          direction > 0 ? Icons.turn_left : Icons.turn_right,
+                          size: 16,
+                          color: const Color(0xff8b7358),
+                        ),
+                ),
+              ),
+            ),
           ),
         ),
-      ),
-    ),
-  );
+      );
 }

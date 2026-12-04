@@ -549,3 +549,46 @@ async fn radarSharesOnlyBandsAndDirections() {
     assert_eq!(foreign.status, StatusCode::FORBIDDEN);
     server.stop().await;
 }
+
+#[tokio::test]
+async fn browseSharingIsIndependentOfRadarAndEnforcesItsAudience() {
+    let server = startServer!();
+    let owner = server.createMember("주인").await;
+    let viewer = server.createMember("방문자").await;
+    let visitor = server.send("POST", "/auth/guest", None, None).await.json()["token"].as_str().unwrap().to_owned();
+    let browse = "/api/collectors/browse";
+    let publication = "/api/collectors/publication";
+    assert_eq!(server.send("GET", browse, Some(&visitor), None).await.status, StatusCode::FORBIDDEN);
+
+    server.publishSamplePage(&owner, "story:chiikawa").await;
+    let radarPath = format!("/api/collectors/diaries/{}", owner.publicId);
+    let radarRevision = server.get(&radarPath, &owner).await.json()["revision"].clone();
+    let listed = server.post(browse, &owner, json!({"page": "story:chiikawa"})).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.detail());
+    assert_eq!(listed.json()[0]["own"], true);
+    let readerId = listed.json()[0]["reader_id"].as_str().unwrap().to_owned();
+    let readerPath = format!("/api/collectors/diaries/{readerId}");
+    let guestbook = format!("{readerPath}/guestbook");
+    let withdraw = format!("{browse}/{}/withdraw", readerId.strip_prefix("browse-").unwrap());
+
+    assert_eq!(server.get(browse, &viewer).await.json()[0]["reader_id"], readerId);
+    assert_eq!(server.get(&radarPath, &viewer).await.status, StatusCode::NOT_FOUND);
+    let diary = server.get(&readerPath, &viewer).await.json();
+    let image = diary["rows"][0]["image_path"].as_str().unwrap();
+    assert_eq!(server.get(image, &viewer).await.status, StatusCode::OK);
+    assert_ne!(diary["revision"], radarRevision);
+    assert_eq!(server.send("GET", image, Some(&visitor), None).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(server.get("/api/collectors/visits", &viewer).await.json()[0]["reader_id"], readerId);
+    assert_eq!(server.post(&guestbook, &viewer, json!({"note": "공개 인사"})).await.json()["own_note"], "공개 인사");
+    assert_eq!(server.get(&format!("{radarPath}/guestbook"), &owner).await.json()["entries"], json!([]));
+
+    assert_eq!(server.post(publication, &owner, json!({"page": null})).await.status, StatusCode::OK);
+    assert_eq!(server.get(&readerPath, &viewer).await.json()["revision"], diary["revision"]);
+    assert_eq!(server.post(&withdraw, &viewer, json!({})).await.status, StatusCode::OK);
+    assert_eq!(server.get(&readerPath, &viewer).await.status, StatusCode::OK);
+    assert_eq!(server.post(&withdraw, &owner, json!({})).await.json(), json!([]));
+    assert_eq!(server.get(&readerPath, &viewer).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(server.get(image, &viewer).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(server.get(&guestbook, &viewer).await.status, StatusCode::NOT_FOUND);
+    server.stop().await;
+}

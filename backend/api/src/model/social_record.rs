@@ -44,11 +44,12 @@ pub struct VisitRecord {
     visitedAt: DateTime<Utc>,
     friend: bool,
     published: bool,
+    browseDiary: Option<Uuid>,
 }
 
 impl VisitRecord {
-    pub fn new(owner: Collector, visitedAt: DateTime<Utc>, (friend, published): (bool, bool)) -> Self {
-        Self { owner, visitedAt, friend, published }
+    pub fn new(owner: Collector, visitedAt: DateTime<Utc>, (friend, published, browseDiary): (bool, bool, Option<Uuid>)) -> Self {
+        Self { owner, visitedAt, friend, published, browseDiary }
     }
 
     pub fn getOwner(&self) -> &Collector {
@@ -61,6 +62,10 @@ impl VisitRecord {
 
     pub fn isFriend(&self) -> bool {
         self.friend
+    }
+
+    pub fn getBrowseDiary(&self) -> Option<Uuid> {
+        self.browseDiary
     }
 
     pub fn isPublished(&self) -> bool {

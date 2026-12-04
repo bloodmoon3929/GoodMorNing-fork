@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'api.dart';
 import 'collectors/collector_screens.dart';
 import 'demo/demo_data_page.dart';
@@ -21,6 +23,7 @@ import 'studio/sample_notebooks.dart';
 import 'studio/studio_shell.dart';
 import 'studio/sticker_preview.dart';
 import 'studio/treasure.dart';
+
 import 'package:web/web.dart' as web;
 
 const ink = studioInk,
@@ -308,8 +311,9 @@ class _StudioState extends State<Studio> {
           assets = library;
         });
       }
-      if (completed)
+      if (completed) {
         notify(Api.demo ? '사진 스티커를 보물함에 저장했어요!' : '새 볼록 스티커가 내 보물함에 도착했어요!');
+      }
     } catch (e) {
       if (mounted) {
         setState(
@@ -363,8 +367,12 @@ class _StudioState extends State<Studio> {
     if (book != repository.bookId) {
       repository.bookId = book;
       notebook.reset();
-      bookOpen = false;
+      setState(() {
+        bookOpen = false;
+        tab = 2;
+      });
       await notebook.loadCover();
+      return;
     }
     if (mounted) setState(() => tab = 2);
   }
@@ -406,35 +414,6 @@ class _StudioState extends State<Studio> {
             ? '공유 서버가 아직 여러 다이어리를 지원하지 않아요. 서버를 최신 버전으로 다시 시작해야 해요.'
             : Api.errorMessage(error),
       );
-    }
-  }
-
-  Future<void> chooseBook() async {
-    if (notebook.busy || notebook.editing) return;
-    final list = await loadBooks();
-    if (!mounted) return;
-    final selection = await showStudioDialog<String>(
-      context: context,
-      builder: (dialog) => SimpleDialog(
-        title: const Text('내 다이어리'),
-        children: [
-          for (final book in list)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialog, book['id']),
-              child: Text(book['title']),
-            ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(dialog, 'new'),
-            child: const Text('+ 다이어리 만들기'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || selection == null) return;
-    if (selection == 'new') {
-      await newDiary();
-    } else {
-      await openDiary(selection);
     }
   }
 
@@ -625,7 +604,7 @@ class _StudioState extends State<Studio> {
       final account = await Api.get('/auth/me');
       if (!mounted) return;
       if (account['kind'] == 'member') {
-        await openCollectorsInbox(context);
+        await openCollectorFriends(context);
       } else {
         await showAccount();
       }
@@ -741,11 +720,19 @@ class _StudioState extends State<Studio> {
         wide: wide,
         open: bookOpen,
         onOpen: openBook,
-        onBooks: chooseBook,
+        books: books,
+        onSelectBook: openDiary,
+        onTitleChanged: (id, title) => setState(() {
+          books = [
+            for (final book in books)
+              if (book['id'] == id) {...book, 'title': title} else book,
+          ];
+        }),
+        onNewBook: newDiary,
         onClose: () => setState(() => bookOpen = false),
         onAssets: () => navigate(1),
       ),
-      _ => SampleNotebooks(wide: wide),
+      _ => BrowseNotebooks(wide: wide),
     },
   );
 
@@ -840,7 +827,7 @@ class _StudioState extends State<Studio> {
             children: [
               Expanded(
                 child: asset['kind'] == 'sticker'
-                    ? StickerPreview(child: thumbnail(asset))
+                    ? StickerPreview(image: {'__gmAsset': asset['id']})
                     : thumbnail(asset),
               ),
               if (asset['metadata']?['goods'] is Map) ...[

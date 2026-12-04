@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 import 'api.dart';
+import 'demo/demo_album.dart';
 
 @JS('readGoodmorningBarcode')
 external JSPromise<JSString?> _readBarcode();
@@ -75,7 +76,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
     query = TextEditingController(
       text: name == filename.split('.').first ? '' : name,
     );
-    if (widget.draft['demo_barcode'] case final String digits when Api.demo) {
+    if (widget.draft['demo_barcode'] case final String digits) {
       barcodeText.text = digits;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) findBarcode();
@@ -103,7 +104,9 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
       items = [];
       sources = [];
       searchId = null;
-      status = Api.demo ? '시연 상품 목록에서 이름을 찾아요.' : '저장된 상품과 판매처 후보를 찾아 사진을 비교하고 있어요. 처음에는 조금 걸릴 수 있어요.';
+      status = Api.demo
+          ? '시연 상품 목록에서 이름을 찾아요.'
+          : '저장된 상품과 판매처 후보를 찾아 사진을 비교하고 있어요. 처음에는 조금 걸릴 수 있어요.';
     });
     try {
       final fields = Map<String, String>.from(widget.draft['fields']);
@@ -113,7 +116,9 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         widget.draft['filename'],
         {
           'query': query.text.trim(),
-          'box': fields['background'] == 'keep' ? '[0,0,1,1]' : (fields['box'] ?? '[0,0,1,1]'),
+          'box': fields['background'] == 'keep'
+              ? '[0,0,1,1]'
+              : (fields['box'] ?? '[0,0,1,1]'),
         },
       );
       if (!mounted || token != generation) return;
@@ -250,9 +255,23 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
     };
   }
 
+  String? _albumProductPhoto(Map<String, dynamic>? item, String? code) {
+    if (item == null || code == null) return null;
+    if (item['product_image_asset'] case final String provided when Api.demo) {
+      return provided;
+    }
+    return demoAlbum
+        .where(
+          (entry) =>
+              entry['code']!.padLeft(14, '0') == code.padLeft(14, '0') &&
+              (Api.demo || item['url'] == entry['url']),
+        )
+        .firstOrNull?['product_image_asset'];
+  }
+
   Future<void> useBarcodeProduct(Map<String, dynamic> item, String code) async {
     final confirmationId = barcodeConfirmationId;
-    final samplePhoto = Api.demo ? item['product_image_asset'] as String? : null;
+    final samplePhoto = _albumProductPhoto(item, code);
     if (confirmationId == null && samplePhoto == null) {
       close({'goods_barcode': code});
       return;
@@ -270,7 +289,12 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           children: [
             Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
             if (samplePhoto != null)
-              Image.asset(samplePhoto, width: 260, height: 180, fit: BoxFit.contain),
+              Image.asset(
+                samplePhoto,
+                width: 260,
+                height: 180,
+                fit: BoxFit.contain,
+              ),
             if (photo != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -289,11 +313,14 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
               const Text('상품 이름과 출처로 확인해 주세요.'),
             if (item['url'] is String)
               TextButton.icon(
-              icon: const Icon(Icons.open_in_new, size: 16),
-              label: const Text('상품 출처 보기'),
-              onPressed: () =>
-                  web.window.open(item['url'], '_blank', 'noopener,noreferrer'),
-            ),
+                icon: const Icon(Icons.open_in_new, size: 16),
+                label: const Text('상품 출처 보기'),
+                onPressed: () => web.window.open(
+                  item['url'],
+                  '_blank',
+                  'noopener,noreferrer',
+                ),
+              ),
           ],
         ),
         actions: [
@@ -314,7 +341,8 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
         if (confirmationId != null) ...{
           'goods_search_id': confirmationId,
           'goods_candidate_id': item['id'] as String,
-        } else 'goods_barcode': code,
+        } else
+          'goods_barcode': code,
       });
     } else if (confirmed == false) {
       setState(() {
@@ -426,7 +454,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
 
   Widget barcodeSearch() {
     final item = barcodeItem;
-    final samplePhoto = Api.demo ? (item?['product_image_asset'] as String?) : null;
+    final samplePhoto = _albumProductPhoto(item, barcodeCode);
     final photo = _productPhotoUri(item?['product_image_url']);
     final code = barcodeCode;
     final loading = barcodeBusy || readingText;
@@ -494,7 +522,12 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
           Card(
             child: ListTile(
               leading: samplePhoto != null
-                  ? Image.asset(samplePhoto, width: 55, height: 55, fit: BoxFit.contain)
+                  ? Image.asset(
+                      samplePhoto,
+                      width: 55,
+                      height: 55,
+                      fit: BoxFit.contain,
+                    )
                   : photo == null
                   ? null
                   : Image.network(
@@ -523,15 +556,17 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                   ProductPhotoLink(item['product_image_url']),
                 ],
               ),
-              trailing: item['url'] == null ? null : IconButton(
-                tooltip: '상품 출처 보기',
-                icon: const Icon(Icons.open_in_new),
-                onPressed: () => web.window.open(
-                  item['url'],
-                  '_blank',
-                  'noopener,noreferrer',
-                ),
-              ),
+              trailing: item['url'] == null
+                  ? null
+                  : IconButton(
+                      tooltip: '상품 출처 보기',
+                      icon: const Icon(Icons.open_in_new),
+                      onPressed: () => web.window.open(
+                        item['url'],
+                        '_blank',
+                        'noopener,noreferrer',
+                      ),
+                    ),
             ),
           ),
         if (code != null && item != null)
@@ -577,7 +612,10 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                 width: 64,
                 height: 72,
                 child: item['product_image_asset'] is String
-                    ? Image.asset(item['product_image_asset'], fit: BoxFit.contain)
+                    ? Image.asset(
+                        item['product_image_asset'],
+                        fit: BoxFit.contain,
+                      )
                     : item['image_data'] is String
                     ? Image.memory(
                         base64Decode(item['image_data']),
@@ -607,7 +645,11 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                       style: const TextStyle(fontSize: 11),
                     ),
                     Text(
-                      Api.demo ? '시연 목록에서 이름이 일치한 후보' : item['basis'] == 'image' ? '사진을 비교한 후보' : '상품 설명을 비교한 후보',
+                      Api.demo
+                          ? '시연 목록에서 이름이 일치한 후보'
+                          : item['basis'] == 'image'
+                          ? '사진을 비교한 후보'
+                          : '상품 설명을 비교한 후보',
                       style: const TextStyle(
                         fontSize: 10,
                         color: Color(0xff6b8088),
@@ -621,17 +663,18 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                           color: Color(0xff6b8088),
                         ),
                       ),
-                    if (item['url'] is String) TextButton(
-                      onPressed: () => web.window.open(
-                        item['url'],
-                        '_blank',
-                        'noopener,noreferrer',
+                    if (item['url'] is String)
+                      TextButton(
+                        onPressed: () => web.window.open(
+                          item['url'],
+                          '_blank',
+                          'noopener,noreferrer',
+                        ),
+                        child: const Text(
+                          '상품 페이지 확인',
+                          style: TextStyle(fontSize: 11),
+                        ),
                       ),
-                      child: const Text(
-                        '상품 페이지 확인',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                    ),
                   ],
                 ),
               ),

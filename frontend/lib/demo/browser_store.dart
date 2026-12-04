@@ -70,6 +70,7 @@ class BrowserStore {
     required bool write,
     String? imageId,
     Uint8List? image,
+    String? removeImageId,
   }) => _transaction(write, (store, complete) {
     final request = store.get('state'.toJS);
     request.onsuccess = ((web.Event _) {
@@ -81,6 +82,7 @@ class BrowserStore {
         final value = action(state);
         if (write) {
           store.put(jsonEncode(state).toJS, 'state'.toJS);
+          if (removeImageId != null) store.delete('image/$removeImageId'.toJS);
           if (imageId != null && image != null) {
             store.put(image.toJS, 'image/$imageId'.toJS);
           }
@@ -99,7 +101,14 @@ class BrowserStore {
     T Function(DemoData) action, {
     String? imageId,
     Uint8List? image,
-  }) => _state(action, write: true, imageId: imageId, image: image);
+    String? removeImageId,
+  }) => _state(
+    action,
+    write: true,
+    imageId: imageId,
+    image: image,
+    removeImageId: removeImageId,
+  );
 
   Future<Uint8List?> image(String id) => _transaction(false, (store, complete) {
     final request = store.get('image/$id'.toJS);

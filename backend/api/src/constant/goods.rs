@@ -253,9 +253,9 @@ impl GoodsLimit {
 }
 
 /// Shops a collector may link goods to directly (and their subdomains).
-pub const PRODUCT_HOSTS: [&str; 12] = [
+pub const PRODUCT_HOSTS: [&str; 14] = [
     "naver.com", "coupang.com", "coupa.ng", "pokemonstore.co.kr", "daewonshop.com", "apppokemon.com", "amiami.com",
-    "goodsmile.com", "suruga-ya.jp", "pokemoncenter-online.com", "gashapon.jp", "koreannet.or.kr",
+    "goodsmile.com", "suruga-ya.jp", "pokemoncenter-online.com", "gashapon.jp", "koreannet.or.kr", "chiikawamarket.jp", "bandainamco-am.co.jp",
 ];
 
 /// Hosts a UPCitemdb product photo may come from.

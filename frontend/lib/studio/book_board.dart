@@ -20,6 +20,12 @@ class NotebookImage extends StatefulWidget {
   final Object? ref;
   final BoxFit fit;
 
+  static void forgetAsset(String id) {
+    final path = '/files/${Uri.encodeComponent(id)}/sticker.png';
+    Api.forgetImage(path);
+    _NotebookImageState._ready.remove(path);
+  }
+
   @override
   State<NotebookImage> createState() => _NotebookImageState();
 }
@@ -304,7 +310,7 @@ class GlossySticker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gloss = math.max(strength, .3);
+    final gloss = strength.clamp(.0, 1.0);
     final lx = light.dx.clamp(-1.0, 1.0), ly = light.dy.clamp(-1.0, 1.0);
     Widget tinted(Color color) => ColorFiltered(
       colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
@@ -323,20 +329,20 @@ class GlossySticker extends StatelessWidget {
         ),
         // Edge of the vinyl: a pale rim peeking out below the face.
         Transform.translate(
-          offset: const Offset(.6, 1.8),
+          offset: const Offset(.9, 2.4),
           child: tinted(const Color(0xffd9d2c6)),
         ),
         // Dome shading: lit toward the light, shaded at the far rim.
         ShaderMask(
           blendMode: BlendMode.srcATop,
           shaderCallback: (rect) => RadialGradient(
-            center: Alignment(lx * .55 - .2, ly * .55 - .25),
+            center: Alignment(lx * .52 - .22, ly * .52 - .3),
             radius: .95,
             colors: const [
-              Color(0x40ffffff),
+              Color(0x58ffffff),
               Color(0x00ffffff),
               Color(0x00000000),
-              Color(0x33000000),
+              Color(0x50000000),
             ],
             stops: const [0, .42, .7, 1],
           ).createShader(rect),
@@ -347,16 +353,16 @@ class GlossySticker extends StatelessWidget {
           child: ShaderMask(
             blendMode: BlendMode.srcIn,
             shaderCallback: (rect) => LinearGradient(
-              begin: Alignment(lx - 1.1, ly - .65),
-              end: Alignment(lx + 1.1, ly + .7),
+              begin: Alignment(lx * .9 - 1, ly * .52 - .65),
+              end: Alignment(lx * .9 + 1, ly * .52 + .65),
               colors: [
                 Colors.transparent,
-                const Color(0xfffbe5ba).withValues(alpha: gloss * .3),
-                Colors.white.withValues(alpha: gloss * .9),
-                const Color(0xfffbe5ba).withValues(alpha: gloss * .26),
+                const Color(0xfffbe5ba).withValues(alpha: gloss * .28),
+                Colors.white.withValues(alpha: gloss * .94),
+                Colors.white.withValues(alpha: gloss * .58),
                 Colors.transparent,
               ],
-              stops: const [.31, .45, .5, .54, .66],
+              stops: const [.32, .45, .495, .52, .63],
             ).createShader(rect),
             child: NotebookImage(ref: image),
           ),

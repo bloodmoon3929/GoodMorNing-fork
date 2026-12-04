@@ -315,7 +315,7 @@ class _AccountPageState extends State<AccountPage> {
                       alignment: WrapAlignment.center,
                       children: [
                         TextButton(
-                          onPressed: () => openCollectorsInbox(context),
+                          onPressed: () => openCollectorFriends(context),
                           child: const Text('친구 목록'),
                         ),
                         TextButton(

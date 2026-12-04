@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
@@ -38,7 +39,13 @@ class _StickerDialogState extends State<StickerDialog> {
     try {
       await pick();
     } catch (failure) {
-      if (mounted) setState(() => error = Api.errorMessage(failure));
+      if (mounted) {
+        setState(
+          () => error = failure is FormatException
+              ? failure.message
+              : Api.errorMessage(failure),
+        );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -49,12 +56,26 @@ class _StickerDialogState extends State<StickerDialog> {
     String file, {
     String? sampleCode,
   }) async {
-    if (bytes.length > 16 * 1024 * 1024 || !isPng(bytes)) {
-      throw Exception('16MB 이하의 정지 PNG를 골라 주세요.');
+    if (bytes.length > 16 * 1024 * 1024) {
+      throw const FormatException('16MB 이하의 사진을 골라 주세요.');
     }
-    final codec = await ui.instantiateImageCodec(bytes);
+    if (isGif(bytes)) {
+      throw const FormatException(
+        'GIF는 폴라로이드에서 사용할 수 있어요. 스티커에는 정지 사진을 골라 주세요.',
+      );
+    }
+    final ui.Codec codec;
     try {
-      if (codec.frameCount != 1) throw Exception('정지 PNG를 골라 주세요.');
+      codec = await ui.instantiateImageCodec(bytes);
+    } catch (_) {
+      throw const FormatException(
+        '이 사진 형식을 열 수 없어요. JPEG, PNG, WebP 같은 정지 사진을 골라 주세요.',
+      );
+    }
+    try {
+      if (codec.frameCount != 1) {
+        throw const FormatException('움직이지 않는 사진을 골라 주세요.');
+      }
       final frame = await codec.getNextFrame();
       try {
         if (frame.image.width * frame.image.height > 24000000 ||
@@ -62,16 +83,18 @@ class _StickerDialogState extends State<StickerDialog> {
             frame.image.height < 32) {
           throw Exception('가로·세로 32px 이상, 2,400만 화소 이하의 사진을 골라 주세요.');
         }
+        final png = isPng(bytes) ? bytes : await _encodePng(frame.image);
+        if (png == null || png.length > 16 * 1024 * 1024) {
+          throw const FormatException('변환한 사진이 16MB를 넘어요. 해상도가 작은 사진을 골라 주세요.');
+        }
         if (!mounted) return;
+        final stem = file.replaceFirst(RegExp(r'\.[^.]+$'), '');
         setState(() {
-          photo = bytes;
+          photo = png;
           preview = null;
-          filename = file;
+          filename = '$stem.png';
           barcode = sampleCode;
-          name.text = file.replaceFirst(
-            RegExp(r'\.png$', caseSensitive: false),
-            '',
-          );
+          name.text = stem;
           box = null;
           wholeImage = true;
           ratio = frame.image.width / frame.image.height;
@@ -85,10 +108,40 @@ class _StickerDialogState extends State<StickerDialog> {
     }
   }
 
+  Future<Uint8List?> _encodePng(ui.Image image) async {
+    final scale = math.min(1.0, 1600 / math.max(image.width, image.height));
+    final width = math.max(32, (image.width * scale).round());
+    final height = math.max(32, (image.height * scale).round());
+    if (scale == 1 || width == 32 || height == 32) {
+      return (await image.toByteData(
+        format: ui.ImageByteFormat.png,
+      ))?.buffer.asUint8List();
+    }
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawImageRect(
+      image,
+      ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      ui.Paint()..filterQuality = ui.FilterQuality.medium,
+    );
+    final picture = recorder.endRecording();
+    try {
+      final resized = await picture.toImage(width, height);
+      try {
+        return (await resized.toByteData(
+          format: ui.ImageByteFormat.png,
+        ))?.buffer.asUint8List();
+      } finally {
+        resized.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  }
+
   Future<void> pick() => select(() async {
     final chosen = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['png'],
+      type: FileType.image,
       withData: true,
     );
     final file = chosen?.files.single;
@@ -102,7 +155,7 @@ class _StickerDialogState extends State<StickerDialog> {
     final data = await rootBundle.load(sample['photo']!);
     await openPhoto(
       data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-      '${sample['title']}.png',
+      sample['title']!,
       sampleCode: sample['code'],
     );
   });
@@ -187,7 +240,7 @@ class _StickerDialogState extends State<StickerDialog> {
             if (photo == null)
               const Padding(
                 padding: EdgeInsets.only(bottom: 12),
-                child: Text('PNG 사진 한 장을 골라 주세요. 분리 결과를 보고 상품을 연결할 수 있어요.'),
+                child: Text('JPEG·PNG·WebP 등 정지 사진을 골라 굿즈의 분리 결과를 확인해요.'),
               ),
             if (photo != null) ...[
               PhotoSelection(
@@ -223,11 +276,11 @@ class _StickerDialogState extends State<StickerDialog> {
               OutlinedButton.icon(
                 onPressed: busy ? null : pick,
                 icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: Text(photo == null ? '사진 선택' : '다른 사진 선택'),
+                label: const Text('내 사진첩에서 선택'),
               ),
-            if (Api.demo && photo == null) ...[
+            if (photo == null) ...[
               const SizedBox(height: 14),
-              const Text('시연 사진첩'),
+              const Text('더미 사진첩'),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,

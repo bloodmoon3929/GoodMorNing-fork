@@ -8,6 +8,7 @@ import '../studio_dialog.dart';
 import 'asset_drawer.dart';
 import 'book_board.dart';
 import 'book_motion.dart';
+import 'diary_shelf.dart';
 import 'notebook_model.dart';
 import 'notebook_repository.dart';
 import 'notebook_view_model.dart';
@@ -16,7 +17,7 @@ import 'studio_shell.dart';
 
 final _dropTarget = GlobalKey(debugLabel: 'notebook-drop-target');
 
-class NotebookScreen extends StatelessWidget {
+class NotebookScreen extends StatefulWidget {
   const NotebookScreen({
     super.key,
     required this.model,
@@ -26,7 +27,10 @@ class NotebookScreen extends StatelessWidget {
     required this.open,
     required this.onOpen,
     required this.onClose,
-    required this.onBooks,
+    required this.books,
+    required this.onSelectBook,
+    required this.onTitleChanged,
+    required this.onNewBook,
     required this.onAssets,
     this.polaroids = const [],
     this.onPolaroidCreated,
@@ -43,7 +47,19 @@ class NotebookScreen extends StatelessWidget {
   final ValueChanged<Map<String, dynamic>>? onPolaroidCreated;
   final bool wide, open;
   final Future<bool> Function() onOpen;
-  final VoidCallback onClose, onAssets, onBooks;
+  final VoidCallback onClose, onAssets, onNewBook;
+  final List<Map<String, dynamic>> books;
+  final ValueChanged<String> onSelectBook;
+  final void Function(String id, String title) onTitleChanged;
+
+  @override
+  State<NotebookScreen> createState() => _NotebookScreenState();
+}
+
+class _NotebookScreenState extends State<NotebookScreen> {
+  final _bookKey = GlobalKey();
+  NotebookViewModel get model => widget.model;
+  NotebookRepository get repository => widget.repository;
 
   /// Picks a photo, saves it to the treasure box as a polaroid and tapes it
   /// onto the page (entering edit mode when reading).
@@ -57,7 +73,7 @@ class NotebookScreen extends StatelessWidget {
       final bytes = file?.bytes;
       if (file == null || bytes == null || !context.mounted) return;
       final asset = await repository.uploadPolaroid(bytes, file.name);
-      onPolaroidCreated?.call(asset);
+      widget.onPolaroidCreated?.call(asset);
       if (context.mounted) _addTreasure(context, asset);
     } catch (error) {
       if (context.mounted) {
@@ -104,16 +120,19 @@ class NotebookScreen extends StatelessWidget {
   }
 
   Future<void> _renameCover(BuildContext context) async {
-    final controller = TextEditingController(text: model.coverTitle);
+    final bookId = repository.bookId;
+    var draft = model.coverTitle;
     try {
       final title = await showStudioDialog<String>(
         context: context,
         builder: (dialog) => AlertDialog(
           title: const Text('다이어리 이름'),
-          content: TextField(
-            controller: controller,
+          content: TextFormField(
+            initialValue: draft,
+            decoration: const InputDecoration(labelText: '표지 이름'),
             maxLength: 24,
             autofocus: true,
+            onChanged: (value) => draft = value,
           ),
           actions: [
             TextButton(
@@ -121,13 +140,19 @@ class NotebookScreen extends StatelessWidget {
               child: const Text('취소'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(dialog, controller.text.trim()),
+              onPressed: () => Navigator.pop(dialog, draft.trim()),
               child: const Text('저장'),
             ),
           ],
         ),
       );
-      if (title != null && context.mounted) await model.renameCover(title);
+      if (title == null || !context.mounted || bookId != repository.bookId) {
+        return;
+      }
+      await model.renameCover(title);
+      if (context.mounted && bookId == repository.bookId) {
+        widget.onTitleChanged(bookId, model.coverTitle);
+      }
     } catch (failure) {
       if (context.mounted) {
         final message = Api.errorMessage(failure);
@@ -141,8 +166,6 @@ class NotebookScreen extends StatelessWidget {
           ),
         );
       }
-    } finally {
-      controller.dispose();
     }
   }
 
@@ -152,20 +175,22 @@ class NotebookScreen extends StatelessWidget {
     builder: (context, _) {
       final doc = model.visible ?? NotebookDocument(firstNotebookPage, null);
       final editing = model.editing;
-      final drawerOpen = editing || (open && model.document != null);
+      final drawerOpen = editing || (widget.open && model.document != null);
       final atLastPage =
           model.document != null &&
           model.pages.isNotEmpty &&
           model.document!.key == model.pages.last;
       final page = BookMotion(
+        key: _bookKey,
+        onRename: model.busy ? null : () => _renameCover(context),
         document: doc,
         previous: model.neighbour(-1),
         next: model.neighbour(1),
         before: model.neighbour(-2),
         title: model.coverTitle,
-        open: open,
-        onOpen: onOpen,
-        onClose: model.busy ? null : onClose,
+        open: widget.open,
+        onOpen: widget.onOpen,
+        onClose: model.busy ? null : widget.onClose,
         atFirstPage: model.atFirstPage || model.document == null,
         appendsPage: atLastPage,
         onItemLongPress: (item, photo, at) {
@@ -186,8 +211,8 @@ class NotebookScreen extends StatelessWidget {
               )
             : null,
         overlay: editing
-            ? _EditTools(model: model, wide: wide)
-            : open && model.document != null
+            ? _EditTools(model: model, wide: widget.wide)
+            : widget.open && model.document != null
             ? _EditTab(onEdit: model.busy ? null : model.edit)
             : null,
       );
@@ -226,116 +251,130 @@ class NotebookScreen extends StatelessWidget {
             )
           : page;
       final drawer = NotebookAssetDrawer(
-        stickers: assets,
-        polaroids: polaroids,
+        stickers: widget.assets,
+        polaroids: widget.polaroids,
         onNewPolaroid: model.busy ? null : () => _addPhoto(context),
-        onAssets: onAssets,
+        onAssets: widget.onAssets,
         onAdd: (asset) => _addTreasure(context, asset),
         header: editing ? _PhotoMemo(model: model) : null,
       );
       final selection = _SelectionTools(model: model);
       final pagePicker = _PagePicker(model: model);
       return StudioBookLayout(
-        title: editing ? '${model.coverTitle} · 편집' : model.coverTitle,
-        subtitle: open && !editing
-            ? '모서리를 끌거나 눌러 장을 넘겨요. 첫 장에서 왼쪽으로 넘기면 표지가 닫혀요.'
+        title: !widget.open
+            ? '내 다이어리'
+            : editing
+            ? '${model.coverTitle} · 편집'
+            : model.coverTitle,
+        subtitle: widget.open && !editing
+            ? '모서리를 끌어 장을 넘겨요. 첫 장의 왼쪽 모서리를 오른쪽으로 끌면 표지가 닫혀요.'
+            : !widget.open
+            ? '좌우로 넘겨 다이어리를 고르고 표지 오른쪽을 왼쪽으로 끌어 펼쳐요.'
             : null,
-        wide: wide,
-        board: book,
-        before: drawerOpen && wide
+        wide: widget.wide,
+        board: widget.open
+            ? book
+            : DiaryShelf(
+                key: ValueKey(widget.wide),
+                viewportFraction: widget.wide ? .39 : .64,
+                books: widget.books,
+                selectedId: repository.bookId,
+                selectedCover: book,
+                onSelect: widget.onSelectBook,
+                onNew: widget.onNewBook,
+              ),
+        before: drawerOpen && widget.wide
             ? SizedBox(width: 145, child: pagePicker)
             : null,
-        after: drawerOpen && wide ? SizedBox(width: 236, child: drawer) : null,
-        footer: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (model.busy) const LinearProgressIndicator(),
-            if (model.error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  Api.errorMessage(model.error!),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            if (!wide && drawerOpen)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: NotebookAssetDrawer(
-                  stickers: assets,
-                  polaroids: polaroids,
-                  onNewPolaroid: model.busy ? null : () => _addPhoto(context),
-                  onAssets: onAssets,
-                  onAdd: (asset) => _addTreasure(context, asset),
-                  horizontal: true,
-                ),
-              ),
-            if (editing) ...[
-              if (!wide && model.selected != null && model.photoSelected)
-                TextButton.icon(
-                  onPressed: model.busy
-                      ? null
-                      : () => showStudioDialog<void>(
-                          context: context,
-                          builder: (_) => AlertDialog(
-                            title: const Text('선택한 항목'),
-                            content: SizedBox(width: 330, child: selection),
-                          ),
-                        ),
-                  icon: const Icon(Icons.tune),
-                  label: const Text('폴라로이드 메모'),
-                )
-              else
-                const Text(
-                  '보물함에서 스티커나 폴라로이드를 눌러 붙이고, 끌어서 옮겨요.',
-                  style: TextStyle(color: Color(0xff59697a)),
-                ),
-            ] else if (open) ...[
-              Text(
-                doc.pageLabel,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 5,
+        after: drawerOpen && widget.wide
+            ? SizedBox(width: 236, child: drawer)
+            : null,
+        footer: !widget.open && !model.busy && model.error == null
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (!wide)
-                    OutlinedButton(
-                      onPressed: model.busy
-                          ? null
-                          : () => showStudioDialog<void>(
-                              context: context,
-                              builder: (_) => AlertDialog(
-                                title: const Text('장 선택'),
-                                content: SizedBox(
-                                  width: 320,
-                                  child: pagePicker,
+                  if (model.busy) const LinearProgressIndicator(),
+                  if (model.error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        Api.errorMessage(model.error!),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  if (!widget.wide && drawerOpen)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: NotebookAssetDrawer(
+                        stickers: widget.assets,
+                        polaroids: widget.polaroids,
+                        onNewPolaroid: model.busy
+                            ? null
+                            : () => _addPhoto(context),
+                        onAssets: widget.onAssets,
+                        onAdd: (asset) => _addTreasure(context, asset),
+                        horizontal: true,
+                      ),
+                    ),
+                  if (editing) ...[
+                    if (!widget.wide &&
+                        model.selected != null &&
+                        model.photoSelected)
+                      TextButton.icon(
+                        onPressed: model.busy
+                            ? null
+                            : () => showStudioDialog<void>(
+                                context: context,
+                                builder: (_) => AlertDialog(
+                                  title: const Text('선택한 항목'),
+                                  content: SizedBox(
+                                    width: 330,
+                                    child: selection,
+                                  ),
                                 ),
                               ),
-                            ),
-                      child: const Text('장 선택'),
+                        icon: const Icon(Icons.tune),
+                        label: const Text('폴라로이드 메모'),
+                      )
+                    else
+                      const Text(
+                        '보물함에서 스티커나 폴라로이드를 눌러 붙이고, 끌어서 옮겨요.',
+                        style: TextStyle(color: Color(0xff59697a)),
+                      ),
+                  ] else if (widget.open) ...[
+                    Text(
+                      doc.pageLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 5,
+                      children: [
+                        if (!widget.wide)
+                          OutlinedButton(
+                            onPressed: model.busy
+                                ? null
+                                : () => showStudioDialog<void>(
+                                    context: context,
+                                    builder: (_) => AlertDialog(
+                                      title: const Text('장 선택'),
+                                      content: SizedBox(
+                                        width: 320,
+                                        child: pagePicker,
+                                      ),
+                                    ),
+                                  ),
+                            child: const Text('장 선택'),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
-            ] else ...[
-              TextButton.icon(
-                onPressed: onBooks,
-                icon: const Icon(Icons.library_books_outlined),
-                label: const Text('다이어리 목록'),
-              ),
-              TextButton(
-                onPressed: () => _renameCover(context),
-                child: const Text('다이어리 이름 바꾸기'),
-              ),
-              Text(
-                model.document == null
-                    ? '표지를 열어 첫 장을 보세요.'
-                    : '최근에 보던 장 · ${doc.pageLabel}',
-              ),
-            ],
-          ],
-        ),
       );
     },
   );

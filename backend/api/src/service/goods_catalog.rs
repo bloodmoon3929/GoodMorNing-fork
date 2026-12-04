@@ -39,7 +39,7 @@ mod tests {
     fn shippedSeedProductsAllLoad() {
         let seedPath = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../server/goods/barcode_products.json");
         let seedCatalog = prepareSeedCatalog(&seedPath);
-        assert_eq!(seedCatalog.getProducts().len(), 21);
+        assert_eq!(seedCatalog.getProducts().len(), 23);
         let pikachu = seedCatalog.findProduct("04521329188485").unwrap();
         assert_eq!(pikachu.getTitle(), "등신대 피카츄 인형 스마일");
         assert!(prepareSeedCatalog(Path::new("missing.json")).getProducts().is_empty());
