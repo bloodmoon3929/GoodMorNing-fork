@@ -29,7 +29,7 @@ class _BrowseNotebooksState extends State<BrowseNotebooks> {
   var _session = Api.token;
   bool _choosing = false;
   bool get _canBrowse =>
-      !Api.demo && Api.token.isNotEmpty && !Api.token.startsWith('guest.');
+      Api.demo || (Api.token.isNotEmpty && !Api.token.startsWith('guest.'));
 
   @override
   void initState() {
@@ -68,25 +68,29 @@ class _BrowseNotebooksState extends State<BrowseNotebooks> {
         ),
       );
 
-  Future<String?> _pickPage(List<String> pages) => showStudioDialog<String>(
-    context: context,
-    builder: (dialog) => SimpleDialog(
-      title: const Text('훔쳐보기에 공개할 장'),
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(24, 0, 24, 12),
-          child: Text(
-            '선택한 장의 사진·스티커·메모와 닉네임이 모든 회원에게 보여요. 위치 공유를 꺼도 이곳에서 공개를 끌 때까지 유지돼요.',
+  Future<bool> _confirmShare(String title) async =>
+      await showStudioDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text('$title 전체 공개'),
+          content: Text(
+            Api.demo
+                ? '현재 게시한 모든 장을 이 브라우저의 훔쳐보기에 표시해요. 새로 편집한 내용은 다시 공개할 때 반영돼요.'
+                : '현재 게시한 모든 장의 사진·스티커·메모와 닉네임이 훔쳐보기에서 회원에게 보여요. 새로 편집한 내용은 다시 공개할 때 반영돼요.',
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('다이어리 전체 공개'),
+            ),
+          ],
         ),
-        for (final page in pages)
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(dialog, page),
-            child: Text('${NotebookDocument(page, null).pageLabel} 공개하기'),
-          ),
-      ],
-    ),
-  );
+      ) ??
+      false;
 
   Future<void> _publish() async {
     if (_choosing) return;
@@ -98,18 +102,10 @@ class _BrowseNotebooksState extends State<BrowseNotebooks> {
       if (!mounted) return;
       final id = await _pickBook(books);
       if (id == null || !mounted) return;
-      repository.bookId = id;
-      final pages = await repository.keys();
-      if (!mounted) return;
-      if (pages.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('먼저 공개할 장에 스티커나 사진을 붙여 게시해 주세요.')),
-        );
-        return;
-      }
-      final page = await _pickPage(pages);
-      if (page != null && mounted && session == _session) {
-        await _model.publish(repository.storageKey(page));
+      final title =
+          books.firstWhere((book) => book['id'] == id)['title'] as String;
+      if (await _confirmShare(title) && mounted && session == _session) {
+        await _model.publish(id);
       }
     } catch (error) {
       if (mounted) {

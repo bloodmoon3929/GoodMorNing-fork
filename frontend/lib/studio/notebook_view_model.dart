@@ -63,20 +63,21 @@ class NotebookViewModel extends ChangeNotifier {
     final epoch = _diaryEpoch;
     final index = pages.indexOf(document?.key ?? '');
     if (index < 0) return;
-    for (final offset in const [-1, 1, -2]) {
-      final position = index + offset;
-      if (position < 0 || position >= pages.length) continue;
-      final key = pages[position];
-      if (_pagesRead.containsKey(key)) continue;
-      try {
-        final page = await store.read(key);
-        if (_disposed || epoch != _diaryEpoch) return;
-        _pagesRead[key] = page;
-        notifyListeners();
-      } catch (_) {
-        // Neighbours are decoration; a turn reads the page again.
-      }
-    }
+    final nearbyKeys = [
+      for (final offset in const [-1, 1, -2])
+        if (index + offset >= 0 && index + offset < pages.length)
+          pages[index + offset],
+    ].where((key) => !_pagesRead.containsKey(key));
+    await Future.wait(
+      nearbyKeys.map((key) async {
+        try {
+          final page = await store.read(key);
+          if (!_disposed && epoch == _diaryEpoch) _pagesRead[key] = page;
+        } catch (_) {
+          // The ordinary page load can retry a missing preview.
+        }
+      }),
+    );
   }
 
   bool photoSelected = false;
@@ -131,8 +132,8 @@ class NotebookViewModel extends ChangeNotifier {
       ];
       document = result;
       _pagesRead[key] = result;
-      _readNeighbours();
-      return true;
+      await _readNeighbours();
+      return !_disposed && operation == _operation;
     } catch (failure) {
       if (!_disposed && operation == _operation) error = failure;
       return false;
@@ -198,8 +199,8 @@ class NotebookViewModel extends ChangeNotifier {
       if (value.key != cabinetPage && !pages.contains(value.key)) {
         pages = [...pages, value.key];
       }
-      if (value.key != cabinetPage) _readNeighbours();
-      return true;
+      if (value.key != cabinetPage) await _readNeighbours();
+      return !_disposed && operation == _operation;
     } catch (failure) {
       if (!_disposed && operation == _operation) error = failure;
       return false;

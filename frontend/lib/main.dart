@@ -374,7 +374,12 @@ class _StudioState extends State<Studio> {
       await notebook.loadCover();
       return;
     }
-    if (mounted) setState(() => tab = 2);
+    if (mounted) {
+      setState(() {
+        if (tab == 0) bookOpen = false;
+        tab = 2;
+      });
+    }
   }
 
   Future<void> newDiary() async {

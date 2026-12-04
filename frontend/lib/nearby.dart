@@ -9,6 +9,7 @@ import 'package:web/web.dart' as web;
 import 'api.dart';
 import 'studio/studio_shell.dart';
 import 'collectors/collector_repository.dart';
+import 'collectors/collector_records.dart';
 import 'collectors/collector_screens.dart';
 
 import 'studio/sample_notebooks.dart';
@@ -681,6 +682,101 @@ class _NearbyPageState extends State<NearbyPage> {
     });
   }
 
+  final _pendingRequests = <String>{};
+  final _friendResults = <String, String>{};
+  String _etriNote = '';
+
+  Future<void> _addRadarFriend(CollectorCard card) async {
+    if (card.id == etriDemoCollector.id) {
+      setState(() => _friendResults[card.id] = '더미 친구 추가됨');
+      return;
+    }
+    if (_pendingRequests.contains(card.id)) return;
+    setState(() => _pendingRequests.add(card.id));
+    try {
+      const repository = CollectorRepository();
+      final request = await repository.requestFriend(card);
+      if (!mounted) return;
+      final received =
+          request['state'] == 'received' && request['id'] is String;
+      if (received) await repository.respond(request['id'] as String, true);
+      if (!mounted) return;
+      final label = received || request['state'] == 'accepted'
+          ? '친구 추가됨'
+          : '친구 요청 보냄';
+      setState(() => _friendResults[card.id] = label);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(label)));
+    } catch (failure) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(Api.errorMessage(failure))));
+      }
+    } finally {
+      if (mounted) setState(() => _pendingRequests.remove(card.id));
+    }
+  }
+
+  Map<String, dynamic> _etriGuestbook(String? value) {
+    if (value != null) _etriNote = value;
+    return {
+      'own_note': _etriNote,
+      'entries': [
+        if (_etriNote.isNotEmpty)
+          {'name': '시연 방문자', 'note': _etriNote, 'own': true},
+      ],
+    };
+  }
+
+  Widget _radarCollector(CollectorCard card) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      CollectorCover(
+        card: card,
+        onOpen: () => card.id == etriDemoCollector.id
+            ? openEtriDemoNotebook(context)
+            : openCollectorDiary(context, card),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(left: 8, bottom: 8),
+        child: Wrap(
+          spacing: 10,
+          children: [
+            TextButton.icon(
+              onPressed:
+                  _pendingRequests.contains(card.id) ||
+                      _friendResults.containsKey(card.id)
+                  ? null
+                  : () => _addRadarFriend(card),
+              icon: const Icon(Icons.person_add_alt_outlined, size: 18),
+              label: Text(
+                _friendResults[card.id] ??
+                    (card.id == etriDemoCollector.id ? '더미 친구 추가' : '친구 추가'),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => GuestbookPage(
+                    card: card,
+                    localNotes: card.id == etriDemoCollector.id
+                        ? _etriGuestbook
+                        : null,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.sticky_note_2_outlined, size: 18),
+              label: const Text('방명록'),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
   void listGroups() {
     showModalBottomSheet<void>(
       context: context,
@@ -910,15 +1006,8 @@ class _NearbyPageState extends State<NearbyPage> {
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 if (controller.etriGroup != null)
-                  CollectorCover(
-                    card: etriDemoCollector,
-                    onOpen: () => openEtriDemoNotebook(context),
-                  ),
-                for (final card in controller.collectors)
-                  CollectorCover(
-                    card: card,
-                    onOpen: () => openCollectorDiary(context, card),
-                  ),
+                  _radarCollector(etriDemoCollector),
+                for (final card in controller.collectors) _radarCollector(card),
                 const SizedBox(height: 12),
               ],
             ];

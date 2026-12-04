@@ -8,7 +8,7 @@ use crate::constant::{AssetFile, SERVED_ASSET_FILES};
 const ASSET_IDENTIFIER_MAXIMUM: usize = 80;
 const ATTACHMENT_IDENTIFIER_LENGTH: usize = 64;
 
-/// One of the six files `/files/{id}/{file}` serves; anything else is 404.
+/// One of the allowed files `/files/{id}/{file}` serves; anything else is 404.
 pub fn parseServedAssetFile(fileName: &str) -> Option<AssetFile> {
     SERVED_ASSET_FILES.into_iter().find(|assetFile| assetFile.getText() == fileName)
 }
@@ -40,7 +40,7 @@ mod tests {
 
     #[test]
     fn onlyWhitelistedFilesAreServed() {
-        for fileName in ["sticker.glb", "sticker.png", "sticker.json", "sticker.ply", "sticker.splat", "process.jpg"] {
+        for fileName in ["sticker.glb", "sticker.png", "normal.png", "sticker.json", "sticker.ply", "sticker.splat", "process.jpg"] {
             assert_eq!(parseServedAssetFile(fileName).map(AssetFile::getText), Some(fileName));
         }
         for fileName in ["source.png", "photo.gif", "../access.key", "sticker.PNG", ""] {

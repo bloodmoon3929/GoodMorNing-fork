@@ -68,6 +68,30 @@ impl<'state> CollectorService<'state> {
         self.listBrowse().await
     }
 
+    pub async fn publishBrowseBook(&self, bookId: &str) -> ApiResult<Value> {
+        let reference = BookReference::parseBookIdentifier(bookId)
+            .ok_or(ApiError::rejectInput(ErrorMessage::InvalidPageAddress))?;
+        let diary = self.findOwnDiary(reference).await?
+            .ok_or(ApiError::reportMissing(ErrorMessage::PublicationPageMissing))?;
+        let snapshot = self.snapshotBook(reference, &diary).await?;
+        self.shares().publishBrowse(diary.getDiaryId(), &snapshot).await?;
+        self.listBrowse().await
+    }
+
+    async fn snapshotBook(&self, reference: BookReference, diary: &Diary) -> ApiResult<DiarySnapshot> {
+        let pages = PageRepository::new(self.appState.getDatabasePool()).listPageBodies(diary.getDiaryId()).await?;
+        let firstPage = PageAddress::makeDiaryPage(reference, 1).formatPageKey();
+        let mut snapshot = DiarySnapshot::new(firstPage.clone(), diary.getDiaryTitle().to_owned(), Vec::new());
+        if !pages.first().is_some_and(|(number, _)| *number == 1) {
+            snapshot.addPage(firstPage, Value::Null, Vec::new());
+        }
+        for (number, body) in pages {
+            let page = PageAddress::makeDiaryPage(reference, number).formatPageKey();
+            snapshot.addPage(page, publicPaperStyle(&body), self.buildSnapshotRows(&body).await?);
+        }
+        Ok(snapshot)
+    }
+
     pub async fn withdrawBrowse(&self, diaryId: Uuid) -> ApiResult<Value> {
         self.shares().withdrawBrowse(diaryId, self.getUserId()).await?;
         self.listBrowse().await
@@ -229,6 +253,17 @@ impl<'state> CollectorService<'state> {
     fn collectors(&self) -> CollectorRepository<'state> {
         CollectorRepository::new(self.appState.getDatabasePool())
     }
+}
+
+fn publicPaperStyle(body: &Value) -> Value {
+    let style = &body["paperStyle"];
+    let mut paper = serde_json::Map::new();
+    for key in ["color", "pattern"] {
+        if let Some(value) = style[key].as_str().filter(|value| value.len() <= 16) {
+            paper.insert(key.to_owned(), json!(value));
+        }
+    }
+    Value::Object(paper)
 }
 
 /// `story:chiikawa`, `page:N` or `book:<id>:page:N`; covers and the safe

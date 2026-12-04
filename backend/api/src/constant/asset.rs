@@ -22,6 +22,7 @@ impl AssetKind {
 pub enum AssetFile {
     StickerModel,
     StickerImage,
+    StickerNormals,
     StickerInfo,
     StickerPointCloud,
     StickerSplat,
@@ -31,9 +32,10 @@ pub enum AssetFile {
 }
 
 /// The files `/files/{id}/{file}` may serve, in the Python API's order.
-pub const SERVED_ASSET_FILES: [AssetFile; 6] = [
+pub const SERVED_ASSET_FILES: [AssetFile; 7] = [
     AssetFile::StickerModel,
     AssetFile::StickerImage,
+    AssetFile::StickerNormals,
     AssetFile::StickerInfo,
     AssetFile::StickerPointCloud,
     AssetFile::StickerSplat,
@@ -45,6 +47,7 @@ impl AssetFile {
         match self {
             AssetFile::StickerModel => "sticker.glb",
             AssetFile::StickerImage => "sticker.png",
+            AssetFile::StickerNormals => "normal.png",
             AssetFile::StickerInfo => "sticker.json",
             AssetFile::StickerPointCloud => "sticker.ply",
             AssetFile::StickerSplat => "sticker.splat",
@@ -57,7 +60,7 @@ impl AssetFile {
     pub const fn getContentType(self) -> ContentType {
         match self {
             AssetFile::StickerModel => ContentType::GlbModel,
-            AssetFile::StickerImage | AssetFile::SourceImage => ContentType::Png,
+            AssetFile::StickerImage | AssetFile::StickerNormals | AssetFile::SourceImage => ContentType::Png,
             AssetFile::StickerInfo => ContentType::Json,
             AssetFile::StickerPointCloud | AssetFile::StickerSplat => ContentType::Binary,
             AssetFile::ProcessImage => ContentType::Jpeg,

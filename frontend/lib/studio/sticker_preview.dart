@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'book_board.dart';
+import 'sticker_surface.dart';
 
 /// Interactive lighting preview for the sticker's transparent thumbnail.
 class StickerPreview extends StatefulWidget {
