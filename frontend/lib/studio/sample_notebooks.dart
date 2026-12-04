@@ -1,7 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
+import '../collectors/collector_repository.dart';
+import '../collectors/collector_screens.dart';
+import '../collectors/collector_view_models.dart';
+import '../studio_dialog.dart';
 import 'book_motion.dart';
 import 'notebook_model.dart';
+import 'notebook_repository.dart';
 import 'notebook_screen.dart';
 import 'sticker_memo.dart';
 
@@ -10,13 +16,120 @@ const _samples = [
   (title: '디무의 다이어리', asset: 'dimoo'),
 ];
 
-class SampleNotebooks extends StatelessWidget {
-  const SampleNotebooks({super.key, required this.wide});
+class BrowseNotebooks extends StatefulWidget {
+  const BrowseNotebooks({super.key, required this.wide});
   final bool wide;
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: EdgeInsets.all(wide ? 24 : 12),
+  State<BrowseNotebooks> createState() => _BrowseNotebooksState();
+}
+
+class _BrowseNotebooksState extends State<BrowseNotebooks> {
+  var _model = BrowseViewModel(const CollectorRepository());
+  var _session = Api.token;
+  bool _choosing = false;
+  bool get _canBrowse =>
+      !Api.demo && Api.token.isNotEmpty && !Api.token.startsWith('guest.');
+
+  @override
+  void initState() {
+    super.initState();
+    if (_canBrowse) _model.load();
+  }
+
+  @override
+  void didUpdateWidget(BrowseNotebooks oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_session == Api.token) return;
+    _session = Api.token;
+    _model.dispose();
+    _model = BrowseViewModel(const CollectorRepository());
+    if (_canBrowse) _model.load();
+  }
+
+  @override
+  void dispose() {
+    _model.dispose();
+    super.dispose();
+  }
+
+  Future<String?> _pickBook(List<Map<String, dynamic>> books) =>
+      showStudioDialog<String>(
+        context: context,
+        builder: (dialog) => SimpleDialog(
+          title: const Text('공개할 다이어리'),
+          children: [
+            for (final book in books)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, book['id'] as String),
+                child: Text(book['title'] as String),
+              ),
+          ],
+        ),
+      );
+
+  Future<String?> _pickPage(List<String> pages) => showStudioDialog<String>(
+    context: context,
+    builder: (dialog) => SimpleDialog(
+      title: const Text('훔쳐보기에 공개할 장'),
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 0, 24, 12),
+          child: Text(
+            '선택한 장의 사진·스티커·메모와 닉네임이 모든 회원에게 보여요. 위치 공유를 꺼도 이곳에서 공개를 끌 때까지 유지돼요.',
+          ),
+        ),
+        for (final page in pages)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialog, page),
+            child: Text('${NotebookDocument(page, null).pageLabel} 공개하기'),
+          ),
+      ],
+    ),
+  );
+
+  Future<void> _publish() async {
+    if (_choosing) return;
+    setState(() => _choosing = true);
+    final session = _session;
+    final repository = NotebookRepository();
+    try {
+      final books = await repository.books();
+      if (!mounted) return;
+      final id = await _pickBook(books);
+      if (id == null || !mounted) return;
+      repository.bookId = id;
+      final pages = await repository.keys();
+      if (!mounted) return;
+      if (pages.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('먼저 공개할 장에 스티커나 사진을 붙여 게시해 주세요.')),
+        );
+        return;
+      }
+      final page = await _pickPage(pages);
+      if (page != null && mounted && session == _session) {
+        await _model.publish(repository.storageKey(page));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(Api.errorMessage(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _choosing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _model,
+    builder: (context, _) => _listing(context),
+  );
+
+  Widget _listing(BuildContext context) => ListView(
+    padding: EdgeInsets.all(widget.wide ? 24 : 12),
     children: [
       Text(
         '훔쳐보기',
@@ -25,6 +138,48 @@ class SampleNotebooks extends StatelessWidget {
         ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
       ),
       const SizedBox(height: 6),
+      if (_canBrowse) ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(
+            onPressed: _model.busy || _choosing ? null : _publish,
+            icon: const Icon(Icons.auto_stories_outlined),
+            label: const Text('내 다이어리 공개하기'),
+          ),
+        ),
+        if (_model.busy) const LinearProgressIndicator(),
+        if (_model.error != null)
+          ListTile(
+            title: Text(Api.errorMessage(_model.error!)),
+            trailing: TextButton(
+              onPressed: _model.load,
+              child: const Text('다시 시도'),
+            ),
+          ),
+        for (final entry in _model.cards)
+          Row(
+            children: [
+              Expanded(
+                child: CollectorCover(
+                  card: entry.card,
+                  onOpen: () => openCollectorDiary(context, entry.card),
+                ),
+              ),
+              if (entry.own)
+                TextButton(
+                  onPressed: _model.busy
+                      ? null
+                      : () => _model.withdraw(entry.card),
+                  child: const Text('공개 끄기'),
+                ),
+            ],
+          ),
+        const SizedBox(height: 18),
+      ] else if (!Api.demo)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 12),
+          child: Text('회원으로 로그인하면 공개 다이어리를 보거나 내 다이어리를 공유할 수 있어요.'),
+        ),
       const Text('공개 샘플 다이어리'),
       const SizedBox(height: 16),
       Wrap(
@@ -33,7 +188,7 @@ class SampleNotebooks extends StatelessWidget {
         children: [
           for (final (index, sample) in _samples.indexed)
             SizedBox(
-              width: wide ? 252 : double.infinity,
+              width: widget.wide ? 252 : double.infinity,
               child: StudioPanel(
                 child: InkWell(
                   onTap: () => Navigator.push<void>(

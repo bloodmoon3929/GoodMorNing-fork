@@ -123,6 +123,8 @@ fn buildUploadRoutes() -> Router<AppState> {
 /// public id for `request`, a thread id for `respond`.
 fn buildCollectorRoutes() -> Router<AppState> {
     Router::new()
+        .route("/api/collectors/browse", get(collector_controller::listBrowse).post(collector_controller::publishBrowse))
+        .route("/api/collectors/browse/{diary_id}/withdraw", post(collector_controller::withdrawBrowse))
         .route("/api/collectors/publication", get(collector_controller::readPublication).post(collector_controller::publishPage))
         .route("/api/collectors/diaries/{publicId}", get(collector_controller::openDiary))
         .route("/api/collectors/diaries/{publicId}/image/{slot}", get(collector_controller::serveDiaryImage))

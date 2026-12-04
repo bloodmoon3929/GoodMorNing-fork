@@ -1,12 +1,17 @@
 import '../api.dart';
 
 class CollectorCard {
-  const CollectorCard(this.id, this.name, [this.title]);
-  factory CollectorCard.fromJson(Map row) =>
-      CollectorCard(row['id'], row['name'], row['title'] as String?);
+  const CollectorCard(this.id, this.name, [this.title, this.browseReaderId]);
+  factory CollectorCard.fromJson(Map row) => CollectorCard(
+    row['id'],
+    row['name'],
+    row['title'] as String?,
+    row['reader_id'] as String?,
+  );
 
   final String id, name;
-  final String? title;
+  final String? title, browseReaderId;
+  String get readerId => browseReaderId ?? id;
 }
 
 class CollectorRepository {
@@ -20,6 +25,27 @@ class CollectorRepository {
         .toList();
   }
 
+  Future<List<({CollectorCard card, bool own})>> browse() async =>
+      _browseCards(await Api.get('/api/collectors/browse'));
+
+  Future<List<({CollectorCard card, bool own})>> publishBrowse(
+    String page,
+  ) async =>
+      _browseCards(await Api.post('/api/collectors/browse', {'page': page}));
+
+  Future<List<({CollectorCard card, bool own})>> withdrawBrowse(
+    CollectorCard card,
+  ) async => _browseCards(
+    await Api.post(
+      '/api/collectors/browse/${card.readerId.substring('browse-'.length)}/withdraw',
+    ),
+  );
+
+  List<({CollectorCard card, bool own})> _browseCards(dynamic rows) => [
+    for (final row in rows as List)
+      (card: CollectorCard.fromJson(row as Map), own: row['own'] == true),
+  ];
+
   Future<String?> publishedPage() async =>
       (await Api.get('/api/collectors/publication'))['page'] as String?;
 
@@ -29,7 +55,7 @@ class CollectorRepository {
 
   Future<Map<String, dynamic>> diary(CollectorCard card) async =>
       Map<String, dynamic>.from(
-        await Api.get('/api/collectors/diaries/${card.id}'),
+        await Api.get('/api/collectors/diaries/${card.readerId}'),
       );
 
   Future<void> requestFriend(CollectorCard card) async {

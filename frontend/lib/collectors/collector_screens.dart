@@ -112,6 +112,10 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
       final rows = List<Map>.from(data?['rows'] ?? []);
       final goods = rows.where((row) => row['goods_title'] is String).toList();
       final state = data?['state'];
+      final ownDiary = data?['self'] == true;
+      final guestbookCard = ownDiary && widget.card.browseReaderId == null
+          ? null
+          : widget.card;
       final document = NotebookDocument('public', {
         'items': [
           for (final row in rows.where((row) => row['kind'] == 'sticker'))
@@ -164,7 +168,8 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                             child: StudioPanel(
                               child: GuestbookPage(
                                 embedded: true,
-                                card: data['self'] == true ? null : widget.card,
+                                card: guestbookCard,
+                                readOnly: ownDiary,
                               ),
                             ),
                           )
@@ -189,9 +194,8 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                                   context,
                                   MaterialPageRoute<void>(
                                     builder: (_) => GuestbookPage(
-                                      card: data['self'] == true
-                                          ? null
-                                          : widget.card,
+                                      card: guestbookCard,
+                                      readOnly: ownDiary,
                                     ),
                                   ),
                                 ),
@@ -223,7 +227,8 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                                 ),
                                 child: const Text('대화'),
                               ),
-                              if (goods.isNotEmpty)
+                              if (goods.isNotEmpty &&
+                                  widget.card.browseReaderId == null)
                                 FilledButton(
                                   onPressed: () =>
                                       _chooseGoods(context, goods, data),

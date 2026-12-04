@@ -5,10 +5,15 @@ import 'collector_repository.dart';
 import 'collector_screens.dart';
 
 class GuestbookPage extends StatefulWidget {
-  const GuestbookPage({super.key, this.card, this.embedded = false});
+  const GuestbookPage({
+    super.key,
+    this.card,
+    this.embedded = false,
+    this.readOnly = false,
+  });
 
   /// Drawn as a panel beside a diary instead of its own screen.
-  final bool embedded;
+  final bool embedded, readOnly;
 
   /// An omitted card opens the signed-in collector's own guestbook.
   final CollectorCard? card;
@@ -25,7 +30,7 @@ class _GuestbookPageState extends State<GuestbookPage> {
   bool hasOwnNote = false;
   String get path => widget.card == null
       ? '/api/collectors/guestbook'
-      : '/api/collectors/diaries/${widget.card!.id}/guestbook';
+      : '/api/collectors/diaries/${widget.card!.readerId}/guestbook';
 
   @override
   void initState() {
@@ -85,7 +90,7 @@ class _GuestbookPageState extends State<GuestbookPage> {
               child: const Text('다시 시도'),
             ),
         ],
-        if (widget.card != null && entries != null) ...[
+        if (widget.card != null && !widget.readOnly && entries != null) ...[
           const SizedBox(height: 10),
           TextField(
             controller: note,

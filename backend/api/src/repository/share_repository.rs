@@ -5,10 +5,11 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::constant::{ContentType, StickerEngine};
-use crate::model::{DiaryShare, DiarySnapshot};
+use crate::constant::{CallerKind, ContentType, PolicyVersion, StickerEngine};
+use crate::model::{Collector, DiaryShare, DiarySnapshot};
 
 type ShareRow = (Uuid, Uuid, bool, bool, Value);
+type BrowseShareRow = (Uuid, Uuid, String, Uuid, Uuid, Value);
 
 pub struct ShareRepository<'pool> {
     databasePool: &'pool PgPool,
@@ -32,6 +33,53 @@ impl<'pool> ShareRepository<'pool> {
         .fetch_optional(self.databasePool)
         .await?;
         Ok(row.and_then(convertShareRow))
+    }
+
+    pub async fn findBrowseShare(&self, diaryId: Uuid) -> Result<Option<(Collector, DiaryShare)>, sqlx::Error> {
+        let row: Option<BrowseShareRow> = sqlx::query_as(
+            "SELECT u.id, u.public_id, COALESCE(u.display_name, ''), s.diary_id, s.browse_revision, s.browse_snapshot
+             FROM diary_shares s JOIN diaries d ON d.id = s.diary_id JOIN users u ON u.id = d.owner_id
+             WHERE s.diary_id = $1 AND s.on_browse AND s.browse_snapshot IS NOT NULL
+             AND u.kind = $2 AND NOT u.deleting AND u.profile_ready
+             AND u.terms_version = $3 AND u.privacy_version = $3",
+        )
+        .bind(diaryId).bind(CallerKind::Member.getStoredText()).bind(PolicyVersion::Current.getText())
+        .fetch_optional(self.databasePool).await?;
+        Ok(row.and_then(convertBrowseShare))
+    }
+
+    pub async fn listBrowseShares(&self, viewerId: Uuid, limit: i64) -> Result<Vec<(Collector, DiaryShare)>, sqlx::Error> {
+        let rows: Vec<BrowseShareRow> = sqlx::query_as(
+            "SELECT u.id, u.public_id, COALESCE(u.display_name, ''), s.diary_id, s.browse_revision, s.browse_snapshot
+             FROM diary_shares s JOIN diaries d ON d.id = s.diary_id JOIN users u ON u.id = d.owner_id
+             WHERE s.on_browse AND s.browse_snapshot IS NOT NULL AND u.kind = $2 AND NOT u.deleting AND u.profile_ready
+             AND u.terms_version = $3 AND u.privacy_version = $3
+             ORDER BY (d.owner_id = $1) DESC, s.browse_updated_at DESC, s.diary_id LIMIT $4",
+        )
+        .bind(viewerId).bind(CallerKind::Member.getStoredText()).bind(PolicyVersion::Current.getText()).bind(limit)
+        .fetch_all(self.databasePool).await?;
+        Ok(rows.into_iter().filter_map(convertBrowseShare).collect())
+    }
+
+    pub async fn publishBrowse(&self, diaryId: Uuid, snapshot: &DiarySnapshot) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO diary_shares(diary_id, on_browse, browse_snapshot, browse_revision, browse_updated_at)
+             VALUES($1, true, $2, gen_random_uuid(), now())
+             ON CONFLICT (diary_id) DO UPDATE SET on_browse = true, browse_snapshot = excluded.browse_snapshot,
+                 browse_revision = excluded.browse_revision, browse_updated_at = excluded.browse_updated_at",
+        )
+        .bind(diaryId).bind(sqlx::types::Json(snapshot)).execute(self.databasePool).await?;
+        Ok(())
+    }
+
+    pub async fn withdrawBrowse(&self, diaryId: Uuid, ownerId: Uuid) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE diary_shares s SET on_browse = false, browse_snapshot = NULL, browse_revision = NULL,
+                 browse_updated_at = NULL
+             FROM diaries d WHERE d.id = s.diary_id AND d.id = $1 AND d.owner_id = $2",
+        )
+        .bind(diaryId).bind(ownerId).execute(self.databasePool).await?;
+        Ok(())
     }
 
     /// Publishes one diary to friends and the radar with a new revision and
@@ -89,8 +137,7 @@ impl<'pool> ShareRepository<'pool> {
 async fn withdrawShares(transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>, ownerId: Uuid, keptDiary: Option<Uuid>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE diary_shares s SET to_friends = false, on_radar = false,
-             snapshot = CASE WHEN s.on_browse THEN s.snapshot END,
-             page_no = CASE WHEN s.on_browse THEN s.page_no END, updated_at = now()
+             snapshot = NULL, page_no = NULL, updated_at = now()
          FROM diaries d
          WHERE d.id = s.diary_id AND d.owner_id = $1 AND ($2::uuid IS NULL OR s.diary_id <> $2)
            AND (s.to_friends OR s.on_radar)",
@@ -105,4 +152,10 @@ async fn withdrawShares(transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 fn convertShareRow((diaryId, revision, toFriends, onRadar, snapshot): ShareRow) -> Option<DiaryShare> {
     let snapshot: DiarySnapshot = serde_json::from_value(snapshot).ok()?;
     Some(DiaryShare::new(diaryId, revision, (toFriends, onRadar), snapshot))
+}
+
+fn convertBrowseShare((userId, publicId, name, diaryId, revision, snapshot): BrowseShareRow) -> Option<(Collector, DiaryShare)> {
+    let collector = Collector::new(userId, publicId, name);
+    let share = convertShareRow((diaryId, revision, false, false, snapshot))?;
+    Some((collector, share))
 }

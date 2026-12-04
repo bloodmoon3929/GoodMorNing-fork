@@ -46,6 +46,21 @@ pub async fn publishPage(State(appState): State<AppState>, caller: CollectorMemb
     Ok(Json(published))
 }
 
+pub async fn listBrowse(State(appState): State<AppState>, caller: CollectorMember) -> ApiResult<Json<Value>> {
+    Ok(Json(CollectorService::new(&appState, caller.getMember()).listBrowse().await?))
+}
+
+pub async fn publishBrowse(State(appState): State<AppState>, caller: CollectorMember, rawBody: Bytes) -> ApiResult<Json<Value>> {
+    let request: PublicationRequest = parseJsonBody(&rawBody, ErrorMessage::InvalidPageAddress)?;
+    let page = request.page.as_deref().ok_or(ApiError::rejectInput(ErrorMessage::InvalidPageAddress))?;
+    Ok(Json(CollectorService::new(&appState, caller.getMember()).publishBrowse(page).await?))
+}
+
+pub async fn withdrawBrowse(State(appState): State<AppState>, caller: CollectorMember, Path(diaryId): Path<String>) -> ApiResult<Json<Value>> {
+    let diaryId = parseIdentifier(&diaryId)?;
+    Ok(Json(CollectorService::new(&appState, caller.getMember()).withdrawBrowse(diaryId).await?))
+}
+
 pub async fn openDiary(State(appState): State<AppState>, caller: CollectorMember, Path(publicId): Path<String>) -> ApiResult<Json<Value>> {
     Ok(Json(CollectorService::new(&appState, caller.getMember()).openDiary(&publicId).await?))
 }
