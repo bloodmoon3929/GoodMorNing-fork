@@ -294,14 +294,23 @@ class _Shelves extends StatelessWidget {
     final current = page.clamp(0, pages - 1);
     final visible = slots.skip(current * perPage).take(perPage).toList();
     final s = scale;
+    var swipeDistance = 0.0;
+    final swipeEnabled = pages > 1 && onOpenBook != null;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragEnd: pages < 2
+      onHorizontalDragStart: swipeEnabled ? (_) => swipeDistance = 0 : null,
+      onHorizontalDragUpdate: swipeEnabled
+          ? (details) => swipeDistance += details.delta.dx
+          : null,
+      onHorizontalDragEnd: !swipeEnabled
           ? null
           : (details) {
               final speed = details.primaryVelocity ?? 0;
-              if (speed.abs() < 120) return;
-              final next = current + (speed < 0 ? 1 : -1);
+              if (swipeDistance.abs() < 28 && speed.abs() < 150) return;
+              final direction = swipeDistance.abs() >= 28
+                  ? swipeDistance
+                  : speed;
+              final next = current + (direction < 0 ? 1 : -1);
               if (next >= 0 && next < pages) onPage(next);
             },
       child: Stack(

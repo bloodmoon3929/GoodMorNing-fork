@@ -14,6 +14,8 @@ import 'notebook_repository.dart';
 import 'notebook_view_model.dart';
 import 'sticker_memo.dart';
 import 'studio_shell.dart';
+import 'studio_art.dart';
+import 'study_session.dart';
 
 final _dropTarget = GlobalKey(debugLabel: 'notebook-drop-target');
 
@@ -58,12 +60,42 @@ class NotebookScreen extends StatefulWidget {
 
 class _NotebookScreenState extends State<NotebookScreen> {
   final _bookKey = GlobalKey();
+  Future<bool>? _openingPermission;
+  bool _loadingCover = false;
+
+  Future<void> _openCover() async {
+    if (_loadingCover || model.busy) return;
+    _loadingCover = true;
+    _openingPermission = requestBookOrientation();
+    try {
+      if (await widget.onOpen()) {
+        StudySession.instance.action('diary_open');
+      } else {
+        _openingPermission = null;
+      }
+    } finally {
+      _loadingCover = false;
+    }
+  }
+
+  void _closeCover() {
+    _openingPermission = null;
+    widget.onClose();
+  }
+
+  Future<void> _returnToShelf(BuildContext context) =>
+      _leaveDiaryEdit(context, model, () async {
+        StudySession.instance.action('diary_list');
+        _closeCover();
+      });
+
   NotebookViewModel get model => widget.model;
   NotebookRepository get repository => widget.repository;
 
   /// Picks a photo, saves it to the treasure box as a polaroid and tapes it
   /// onto the page (entering edit mode when reading).
   Future<void> _addPhoto(BuildContext context) async {
+    StudySession.instance.action('polaroid_import');
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.image,
@@ -190,7 +222,8 @@ class _NotebookScreenState extends State<NotebookScreen> {
         title: model.coverTitle,
         open: widget.open,
         onOpen: widget.onOpen,
-        onClose: model.busy ? null : widget.onClose,
+        onClose: model.busy ? null : _closeCover,
+        openingPermission: _openingPermission,
         atFirstPage: model.atFirstPage || model.document == null,
         appendsPage: atLastPage,
         onItemLongPress: (item, photo, at) {
@@ -259,7 +292,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
         header: editing ? _PhotoMemo(model: model) : null,
       );
       final selection = _SelectionTools(model: model);
-      final pagePicker = _PagePicker(model: model);
+      final pagePicker = _PagePicker(model: model, notebookContext: context);
       return StudioBookLayout(
         title: !widget.open
             ? '내 다이어리'
@@ -267,11 +300,24 @@ class _NotebookScreenState extends State<NotebookScreen> {
             ? '${model.coverTitle} · 편집'
             : model.coverTitle,
         subtitle: widget.open && !editing
-            ? '모서리를 끌어 장을 넘겨요. 첫 장의 왼쪽 모서리를 오른쪽으로 끌면 표지가 닫혀요.'
+            ? widget.wide
+                  ? '모서리를 끌어 장을 넘겨요.'
+                  : '책 위를 좌우로 밀어 장을 넘겨요.'
             : !widget.open
-            ? '좌우로 넘겨 다이어리를 고르고 표지 오른쪽을 왼쪽으로 끌어 펼쳐요.'
+            ? '좌우로 책을 고르고 가운데 표지를 눌러 펼쳐요.'
             : null,
         wide: widget.wide,
+        headerAction: widget.open
+            ? TextButton(
+                onPressed: model.busy ? null : () => _returnToShelf(context),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('다이어리 목록'),
+              )
+            : null,
         board: widget.open
             ? book
             : DiaryShelf(
@@ -279,7 +325,15 @@ class _NotebookScreenState extends State<NotebookScreen> {
                 viewportFraction: widget.wide ? .39 : .64,
                 books: widget.books,
                 selectedId: repository.bookId,
-                selectedCover: book,
+                selectedCover: InkWell(
+                  excludeFromSemantics: true,
+                  onTap: model.busy ? null : _openCover,
+                  child: DiaryCover(
+                    title: model.coverTitle,
+                    onOpen: model.busy ? null : _openCover,
+                    onTitleTap: model.busy ? null : () => _renameCover(context),
+                  ),
+                ),
                 onSelect: widget.onSelectBook,
                 onNew: widget.onNewBook,
               ),
@@ -289,6 +343,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
         after: drawerOpen && widget.wide
             ? SizedBox(width: 236, child: drawer)
             : null,
+        footerLabel: !widget.wide && drawerOpen ? '보물함' : null,
         footer: !widget.open && !model.busy && model.error == null
             ? null
             : Column(
@@ -380,69 +435,134 @@ class _NotebookScreenState extends State<NotebookScreen> {
   );
 }
 
-class StudioBookLayout extends StatelessWidget {
+class StudioBookLayout extends StatefulWidget {
   const StudioBookLayout({
     super.key,
     required this.title,
     required this.wide,
     required this.board,
     this.footer,
+    this.footerLabel,
+    this.headerAction,
     this.subtitle,
     this.before,
     this.after,
   });
 
   final String title;
-  final String? subtitle;
+  final String? subtitle, footerLabel;
   final bool wide;
   final Widget board;
-  final Widget? footer, before, after;
+  final Widget? footer, before, after, headerAction;
+
+  @override
+  State<StudioBookLayout> createState() => _StudioBookLayoutState();
+}
+
+class _StudioBookLayoutState extends State<StudioBookLayout> {
+  final _footer = GlobalKey();
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      child: SizedBox(
-        width: constraints.maxWidth,
-        height: math.max(constraints.maxHeight, wide ? 505 : 570),
+    builder: (context, constraints) {
+      final panel = widget.footer == null
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: StudioPanel(key: _footer, child: widget.footer!),
+            );
+      return SingleChildScrollView(
         child: Padding(
-          padding: EdgeInsets.all(wide ? 22 : 12),
+          padding: EdgeInsets.all(widget.wide ? 22 : 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                title,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+              SizedBox(
+                height: math.max(
+                  constraints.maxHeight - (widget.wide ? 44 : 24),
+                  widget.wide ? 461 : 546,
                 ),
-              ),
-              if (subtitle != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text(
-                    subtitle!,
-                    style: const TextStyle(color: Color(0xff59697a)),
-                  ),
-                ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: Row(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (before != null) ...[before!, const SizedBox(width: 12)],
-                    Expanded(child: board),
-                    if (after != null) ...[const SizedBox(width: 12), after!],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        ?widget.headerAction,
+                        if (widget.footerLabel case final label?)
+                          TextButton.icon(
+                            onPressed: () {
+                              StudySession.instance.action('drawer_open');
+                              final target = _footer.currentContext;
+                              if (target != null) {
+                                Scrollable.ensureVisible(
+                                  target,
+                                  duration: const Duration(milliseconds: 280),
+                                );
+                              }
+                            },
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              minimumSize: const Size(0, 34),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(
+                              Icons.inventory_2_outlined,
+                              size: 17,
+                            ),
+                            label: Text(label),
+                          )
+                        else if (!widget.wide)
+                          const SizedBox(height: 34),
+                      ],
+                    ),
+                    if (widget.subtitle != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          widget.subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Color(0xff59697a)),
+                        ),
+                      )
+                    else if (!widget.wide)
+                      const SizedBox(height: 23),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (widget.before != null) ...[
+                            widget.before!,
+                            const SizedBox(width: 12),
+                          ],
+                          Expanded(child: widget.board),
+                          if (widget.after != null) ...[
+                            const SizedBox(width: 12),
+                            widget.after!,
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (widget.wide && panel != null) panel,
                   ],
                 ),
               ),
-              if (footer != null) ...[
-                const SizedBox(height: 12),
-                StudioPanel(child: footer!),
-              ],
+              if (!widget.wide && panel != null) panel,
             ],
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -462,51 +582,61 @@ class StudioPanel extends StatelessWidget {
   );
 }
 
-class _PagePicker extends StatelessWidget {
-  const _PagePicker({required this.model});
-  final NotebookViewModel model;
-
-  /// Leaves the current edit (saving or discarding changes after asking)
-  /// and then runs [action]. Returns early if the user cancels.
-  Future<void> _leaveEditThen(
-    BuildContext context,
-    Future<void> Function() action,
-  ) async {
-    if (ModalRoute.of(context) is RawDialogRoute) Navigator.pop(context);
-    if (model.editing) {
-      if (model.dirty) {
-        final choice = await showStudioDialog<String>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            title: const Text('저장하지 않은 변경이 있어요'),
-            content: const Text('이 장을 게시하고 이동할까요, 변경을 버리고 이동할까요?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: const Text('취소'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(dialog, 'discard'),
-                child: const Text('버리고 이동'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialog, 'publish'),
-                child: const Text('게시하고 이동'),
-              ),
-            ],
-          ),
-        );
-        if (choice == null) return;
-        if (choice == 'publish') {
-          if (!await model.publish()) return;
-        } else {
-          model.cancel();
-        }
+/// Saves or discards changes before switching pages or returning to the shelf.
+Future<void> _leaveDiaryEdit(
+  BuildContext context,
+  NotebookViewModel model,
+  Future<void> Function() action,
+) async {
+  if (model.editing) {
+    if (model.dirty) {
+      final choice = await showStudioDialog<String>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('저장하지 않은 변경이 있어요'),
+          content: const Text('이 장을 게시하고 이동할까요, 변경을 버리고 이동할까요?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('취소'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, 'discard'),
+              child: const Text('버리고 이동'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, 'publish'),
+              child: const Text('게시하고 이동'),
+            ),
+          ],
+        ),
+      );
+      if (choice == null) return;
+      if (choice == 'publish') {
+        if (!await model.publish()) return;
       } else {
         model.cancel();
       }
+    } else {
+      model.cancel();
     }
-    await action();
+  }
+  if (context.mounted) await action();
+}
+
+class _PagePicker extends StatelessWidget {
+  const _PagePicker({required this.model, required this.notebookContext});
+  final NotebookViewModel model;
+  final BuildContext notebookContext;
+
+  Future<void> _leaveEditThen(
+    BuildContext context,
+    Future<void> Function() action,
+  ) {
+    if (ModalRoute.of(context) is RawDialogRoute) {
+      Navigator.pop(context);
+    }
+    return _leaveDiaryEdit(notebookContext, model, action);
   }
 
   @override

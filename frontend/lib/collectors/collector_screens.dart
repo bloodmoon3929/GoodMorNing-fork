@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../studio/study_session.dart';
 import '../studio/book_motion.dart';
 import '../studio/notebook_model.dart';
 import '../studio/notebook_screen.dart';
@@ -8,6 +9,7 @@ import '../studio/studio_art.dart';
 import '../studio/sticker_memo.dart';
 import '../studio_dialog.dart';
 import 'collector_repository.dart';
+import 'etri_demo.dart';
 import 'collector_records.dart';
 import 'collector_view_models.dart';
 
@@ -47,11 +49,23 @@ class CollectorCover extends StatelessWidget {
   );
 }
 
-Future<void> openCollectorDiary(BuildContext context, CollectorCard card) =>
-    Navigator.push<void>(
-      context,
-      MaterialPageRoute(builder: (_) => _CollectorDiary(card: card)),
-    );
+Future<void> openCollectorDiary(
+  BuildContext context,
+  CollectorCard card,
+) async {
+  if (card.id == etriDemoCollector.id) {
+    final etri = await EtriDemo.forAccount();
+    if (context.mounted) await etri.openDiary(context);
+    return;
+  }
+  await Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      settings: const RouteSettings(name: 'public_diary'),
+      builder: (_) => _CollectorDiary(card: card),
+    ),
+  );
+}
 
 class _CollectorDiary extends StatefulWidget {
   const _CollectorDiary({required this.card});
@@ -71,6 +85,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
   }
 
   int _readingIndex = 0;
+  bool _openedCover = false;
 
   NotebookDocument _readPage(Map<String, dynamic> page) {
     if (Api.demo && page['document'] is Map) {
@@ -80,7 +95,10 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
         Map<String, dynamic>.from(page['document']),
       );
     }
-    final rows = List<Map>.from(page['rows'] ?? []);
+    final rows = [
+      for (final raw in (page['rows'] as List? ?? const []).whereType<Map>())
+        Map<String, dynamic>.from(raw),
+    ];
     final key = page['page'] as String? ?? firstNotebookPage;
     return NotebookDocument(key.endsWith(':page:1') ? firstNotebookPage : key, {
       'paperStyle': page['paper_style'],
@@ -88,6 +106,9 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
         for (final row in rows.where((row) => row['kind'] == 'sticker'))
           {
             ...row,
+            'name':
+                row['goods_title'] ??
+                (row['caption'] == '' ? '스티커' : row['caption']),
             'preview': {'public_image': row['image_path']},
           },
       ],
@@ -96,7 +117,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
           {
             ...row,
             'file': {'public_image': row['image_path']},
-            'tape': 'none',
+            'tape': row['tape'] ?? 'none',
           },
       ],
     });
@@ -119,6 +140,8 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
       final guestbookCard = ownDiary && widget.card.browseReaderId == null
           ? null
           : widget.card;
+      final browse = widget.card.browseReaderId != null;
+      final open = !browse || _openedCover;
       final document = pageAt(0) ?? NotebookDocument(firstNotebookPage, null);
       final title = data?['title'] as String? ?? '${data?['name']}의 다이어리';
       return Scaffold(
@@ -141,6 +164,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                       : const CircularProgressIndicator()
                 : StudioBookLayout(
                     title: title,
+                    subtitle: open ? null : '표지 오른쪽을 왼쪽으로 끌어 펼쳐요.',
                     board: BookMotion(
                       title: title,
                       document: document,
@@ -148,10 +172,19 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                       next: pageAt(1),
                       before: pageAt(-2),
                       atFirstPage: _readingIndex == 0,
-                      open: true,
-                      onOpen: () async => false,
+                      open: open,
+                      onOpen: () async {
+                        setState(() => _openedCover = true);
+                        return true;
+                      },
+                      onClose: browse
+                          ? () => setState(() => _openedCover = false)
+                          : null,
                       canTurn: (direction) => pageAt(direction) != null,
                       onTurn: (direction) async {
+                        StudySession.instance.action(
+                          direction > 0 ? 'page_next' : 'page_previous',
+                        );
                         if (pageAt(direction) == null) return false;
                         setState(() => _readingIndex += direction);
                         return true;
@@ -179,7 +212,7 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                       children: [
                         if (_model.error != null)
                           Text(Api.errorMessage(_model.error!)),
-                        if (pages.length > 1) Text(document.pageLabel),
+                        if (pages.length > 1 && open) Text(document.pageLabel),
                         Wrap(
                           spacing: 8,
                           runSpacing: 6,
@@ -193,6 +226,9 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
                                 onPressed: () => Navigator.push(
                                   context,
                                   MaterialPageRoute<void>(
+                                    settings: const RouteSettings(
+                                      name: 'guestbook',
+                                    ),
                                     builder: (_) => GuestbookPage(
                                       card: guestbookCard,
                                       readOnly: ownDiary,
@@ -232,7 +268,10 @@ class _CollectorDiaryState extends State<_CollectorDiary> {
 
 Future<void> openCollectorFriends(BuildContext context) => Navigator.push<void>(
   context,
-  MaterialPageRoute(builder: (_) => const _CollectorFriends()),
+  MaterialPageRoute(
+    settings: const RouteSettings(name: 'friends'),
+    builder: (_) => const _CollectorFriends(),
+  ),
 );
 
 class _CollectorFriends extends StatefulWidget {
@@ -243,16 +282,28 @@ class _CollectorFriends extends StatefulWidget {
 }
 
 class _CollectorFriendsState extends State<_CollectorFriends> {
-  late Future<List<Map<String, dynamic>>> _list = _repository.friends();
+  late Future<List<Map<String, dynamic>>> _list = _load();
+  late final _etri = EtriDemo.forAccount();
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final etri = await _etri;
+    return [?etri.friend, ...await _repository.friends()];
+  }
+
   bool _updating = false;
 
-  void _refresh() => setState(() => _list = _repository.friends());
+  void _refresh() => setState(() => _list = _load());
 
   Future<void> _respond(String thread, bool accept) async {
     if (_updating) return;
     setState(() => _updating = true);
     try {
-      await _repository.respond(thread, accept);
+      if (thread == etriDemoCollector.id) {
+        StudySession.instance.action('friend_remove_or_decline');
+        (await _etri).setFriend(false);
+      } else {
+        await _repository.respond(thread, accept);
+      }
       if (mounted) _refresh();
     } catch (failure) {
       if (mounted) {

@@ -22,6 +22,7 @@ pub struct SnapshotCandidate {
     sampleName: Option<String>,
     placement: SnapshotPlacement,
     caption: String,
+    tape: Option<String>,
 }
 
 impl SnapshotCandidate {
@@ -45,6 +46,10 @@ impl SnapshotCandidate {
         &self.placement
     }
 
+    pub fn getTape(&self) -> Option<&str> {
+        self.tape.as_deref()
+    }
+
     pub fn getCaption(&self) -> &str {
         &self.caption
     }
@@ -62,10 +67,7 @@ pub fn readSnapshotCandidates(pageBody: &Value) -> Vec<SnapshotCandidate> {
 }
 
 fn readCandidate(kind: AssetKind, item: &Value) -> Option<SnapshotCandidate> {
-    let fields = item.as_object()?;
-    if isTruthy(fields.get(PageItemField::Removed.getText())) {
-        return None;
-    }
+    let fields = item.as_object().filter(|fields| !isTruthy(fields.get(PageItemField::Removed.getText())))?;
     let reference = readReference(kind, fields);
     let assetText = firstTruthy(reference.get(PageField::AssetReference.getText()), fields.get(PageItemField::BackendAssetId.getText()));
     Some(SnapshotCandidate {
@@ -75,6 +77,7 @@ fn readCandidate(kind: AssetKind, item: &Value) -> Option<SnapshotCandidate> {
         sampleName: readSampleName(kind, fields),
         placement: readPlacement(fields),
         caption: readCaption(fields),
+        tape: readTape(kind, fields),
     })
 }
 
@@ -86,6 +89,12 @@ fn readReference(kind: AssetKind, fields: &Map<String, Value>) -> Map<String, Va
         reference = preview;
     }
     reference.and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+fn readTape(kind: AssetKind, fields: &Map<String, Value>) -> Option<String> {
+    let tape = fields.get("tape").and_then(Value::as_str)?;
+    (kind == AssetKind::Photo && ["kraft", "mint", "rose", "sky-ticket", "none"].contains(&tape))
+        .then(|| tape.to_owned())
 }
 
 fn readSampleName(kind: AssetKind, fields: &Map<String, Value>) -> Option<String> {

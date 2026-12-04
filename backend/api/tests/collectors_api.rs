@@ -197,7 +197,7 @@ fn samplePage() -> Value {
             {"file": {"__gmAsset": "pochita", "part": "thumbnail"}, "x": 150, "y": 40, "size": 30, "rotation": 12, "caption": "포치타"},
             {"file": {"__gmAsset": "2026_11_24_08_15", "part": "model"}, "removed": true},
         ],
-        "diaryLayout": [{"source": "theater", "x": 20, "y": 30, "size": 5, "caption": "극장"}],
+        "diaryLayout": [{"source": "theater", "x": 20, "y": 30, "size": 5, "caption": "극장", "tape": "mint"}],
     })
 }
 
@@ -269,6 +269,7 @@ async fn publicationFreezesOnePageAndServesItsPictures() {
     assert_eq!(rows.len(), 2, "the removed sticker is left out");
     assert_eq!((rows[0]["kind"].as_str(), rows[0]["x"].clone(), rows[0]["rotation"].clone()), (Some("sticker"), json!(100), json!(12)));
     assert_eq!((rows[1]["kind"].as_str(), rows[1]["size"].clone(), rows[1]["caption"].as_str()), (Some("photo"), json!(10), Some("극장")));
+    assert_eq!(rows[1]["tape"], "mint");
     assert!(rows[0].get("media").is_none());
     let revision = diary["revision"].as_str().unwrap().to_owned();
     assert_eq!(rows[1]["image_path"], format!("/api/collectors/diaries/{}/image/1?revision={revision}", owner.publicId));
@@ -394,7 +395,7 @@ async fn guestbookNotesBelongToOneDiary() {
     let written = server.post(&guestbookPath, &friend, json!({"note": "  잘 보고 가요  "})).await;
     assert_eq!(written.status, StatusCode::OK, "{}", written.detail());
     assert_eq!(written.json(), json!({
-        "entries": [{"name": "친구", "note": "잘 보고 가요", "own": true, "diary_title": "나의 수집 다이어리"}],
+        "entries": [{"author_id": friend.publicId, "name": "친구", "note": "잘 보고 가요", "own": true, "diary_title": "나의 수집 다이어리"}],
         "own_note": "잘 보고 가요",
     }));
     let own = server.post(&guestbookPath, &owner, json!({"note": "나도"})).await;
@@ -580,9 +581,43 @@ async fn browseSharingIsIndependentOfRadarAndEnforcesItsAudience() {
     assert_eq!(server.send("GET", image, Some(&visitor), None).await.status, StatusCode::FORBIDDEN);
     assert_eq!(server.get("/api/collectors/visits", &viewer).await.json()[0]["reader_id"], readerId);
     assert_eq!(server.post(&guestbook, &viewer, json!({"note": "공개 인사"})).await.json()["own_note"], "공개 인사");
+    let profilePath = format!("/api/collectors/profiles/{}", viewer.publicId);
+    let ownerNotes = server.get(&guestbook, &owner).await.json();
+    assert_eq!(ownerNotes["entries"][0]["author_id"], viewer.publicId);
+    assert_eq!(ownerNotes["entries"][0]["name"], "방문자");
+    let profile = server.get(&profilePath, &owner).await.json();
+    assert_eq!(profile["name"], "방문자");
+    assert_eq!(profile["diaries"], json!([]));
+    assert_eq!(server.send("GET", &profilePath, Some(&visitor), None).await.status, StatusCode::FORBIDDEN);
+    let ownerProfile = server.get(&format!("/api/collectors/profiles/{}", owner.publicId), &viewer).await.json();
+    assert_eq!(ownerProfile["diaries"][0]["reader_id"], readerId);
+    let request = server.post(&format!("/api/collectors/friends/{readerId}/request"), &viewer, json!({})).await;
+    assert_eq!(request.json()["state"], "sent");
+    let thread = request.json()["id"].as_str().unwrap().to_owned();
+    assert_eq!(server.post(&format!("/api/collectors/friends/{thread}/respond"), &owner, json!({"accept": true})).await.status, StatusCode::OK);
+
+    let second = server.post("/api/notebook/books", &owner, json!({"title": "두 번째 공개 다이어리"})).await.json();
+    let secondBook = second["id"].as_str().unwrap();
+    let published = server.post(browse, &owner, json!({"book": secondBook})).await.json();
+    let secondReader = published.as_array().unwrap().iter().find(|entry| entry["reader_id"] != readerId).unwrap()["reader_id"].as_str().unwrap();
+    assert_eq!(server.get(&format!("/api/collectors/diaries/{secondReader}"), &viewer).await.status, StatusCode::OK);
+    let visits = server.get("/api/collectors/visits", &viewer).await.json();
+    assert_eq!(visits.as_array().unwrap().len(), 2);
+    assert_eq!(visits[0]["reader_id"], secondReader);
+    assert_eq!(visits[0]["title"], "두 번째 공개 다이어리");
+    assert_eq!(visits[1]["reader_id"], readerId);
     assert_eq!(server.get(&format!("{radarPath}/guestbook"), &owner).await.json()["entries"], json!([]));
+    let secondWithdraw = format!("{browse}/{}/withdraw", secondReader.strip_prefix("browse-").unwrap());
+    assert_eq!(server.post(&secondWithdraw, &owner, json!({})).await.status, StatusCode::OK);
+    let visits = server.get("/api/collectors/visits", &viewer).await.json();
+    assert_eq!(visits[0]["available"], false);
+    assert!(visits[0]["reader_id"].is_null());
 
     assert_eq!(server.post(publication, &owner, json!({"page": null})).await.status, StatusCode::OK);
+    let friends = server.get("/api/collectors/friends", &viewer).await.json();
+    assert_eq!(friends[0]["state"], "accepted");
+    assert_eq!(friends[0]["published"], true);
+    assert_eq!(friends[0]["reader_id"], readerId);
     assert_eq!(server.get(&readerPath, &viewer).await.json()["revision"], diary["revision"]);
     assert_eq!(server.post(&withdraw, &viewer, json!({})).await.status, StatusCode::OK);
     assert_eq!(server.get(&readerPath, &viewer).await.status, StatusCode::OK);
@@ -620,5 +655,23 @@ async fn browsingSharesEverySavedPageAndKeepsARevisionScopedSnapshot() {
     assert_eq!(server.post(browse, &owner, json!({"book": ""})).await.status, StatusCode::OK);
     assert_eq!(server.get(&reader, &visitor).await.json()["pages"][2]["rows"], json!([]));
     assert_eq!(server.get(oldImage, &visitor).await.status, StatusCode::NOT_FOUND);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_new_collectors_starter_diary_shares_its_sample_media() {
+    let server = startServer!();
+    let owner = server.createMember("새 수집가").await;
+    let viewer = server.createMember("독자").await;
+    let listed = server.post("/api/collectors/browse", &owner, json!({"book": ""})).await;
+    assert_eq!(listed.status, StatusCode::OK);
+    let reader = listed.json()[0]["reader_id"].as_str().unwrap().to_owned();
+    let book = server.get(&format!("/api/collectors/diaries/{reader}"), &viewer).await.json();
+    let rows = book["pages"][0]["rows"].as_array().unwrap();
+    assert_eq!(rows[0]["kind"], "sticker");
+    assert_eq!(rows[1]["kind"], "photo");
+    for row in rows {
+        assert_eq!(server.get(row["image_path"].as_str().unwrap(), &viewer).await.status, StatusCode::OK);
+    }
     server.stop().await;
 }

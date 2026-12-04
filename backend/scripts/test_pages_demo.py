@@ -1,5 +1,6 @@
 """Exercise the finalized Pages demo in Chrome with backend requests blocked."""
 import functools
+import json
 import re
 import sys
 import tempfile
@@ -51,6 +52,23 @@ with tempfile.TemporaryDirectory() as temp:
             page.goto(base + path)
             accessible(page)
 
+        def enter_guestbook_note(note):
+            entry = page.get_by_role('textbox', name='방문 인사')
+            entry.click()
+            expect(entry).to_be_focused()
+            # Flutter may focus the browser field before its text input is ready.
+            # Confirm the app received the text before clicking save.
+            remaining = page.locator('flt-semantics').get_by_text(f'{300 - len(note)} characters remaining', exact=True).first
+            for attempt in range(3):
+                entry.press('Control+A')
+                entry.press_sequentially(note, delay=35)
+                try:
+                    expect(remaining).to_be_visible(timeout=1800)
+                    break
+                except AssertionError:
+                    if attempt == 2:
+                        raise
+
         open_url('')
         expect(page.get_by_text('내 금고')).to_be_visible()
         page.get_by_role('button', name='시연 레이더', exact=True).click()
@@ -63,35 +81,70 @@ with tempfile.TemporaryDirectory() as temp:
         expect(page.get_by_text('구름 수집가의 다이어리')).to_be_visible()
         # Wide screens show this diary's guestbook beside the diary.
         expect(page.get_by_text('이 다이어리의 방명록')).to_be_visible()
-        entry = page.get_by_role('textbox', name='방문 인사')
-        entry.click()
-        expect(entry).to_be_focused()
-        note = '시연 방명록 인사'
-        # Flutter may focus the browser field before its text input is ready.
-        # Confirm the app received the text before clicking save.
-        remaining = page.get_by_text(f'{300 - len(note)} characters remaining', exact=True)
-        for attempt in range(3):
-            entry.press('Control+A')
-            entry.press_sequentially(note, delay=35)
-            try:
-                expect(remaining).to_be_visible(timeout=1800)
-                break
-            except AssertionError:
-                if attempt == 2:
-                    raise
+        enter_guestbook_note('시연 방명록 인사')
         page.get_by_role('button', name='인사 남기기').click()
         expect(page.get_by_role('button', name='인사 수정')).to_be_visible()
         expect(page.get_by_role('button', name='친구 요청', exact=True)).to_have_count(0)
         expect(page.get_by_role('button', name='대화', exact=True)).to_have_count(0)
         expect(page.get_by_role('button', name='굿즈 질문', exact=True)).to_have_count(0)
-        expect(page.get_by_text('시연 방명록 인사', exact=False).last).to_be_visible()
+        expect(page.get_by_role('group', name='시연 방명록 인사', exact=True)).to_be_visible()
+        page.get_by_role('button', name='시연 수집가 · 내 인사').click()
+        expect(page.get_by_role('heading', name='수집가 소개')).to_be_visible()
         print('Radar, diary guestbook and friend request passed.', flush=True)
         open_url('')
+        assert page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('gm-study-v1:')).length") == 0
+        page.get_by_role('button', name='측정 시작', exact=True).click()
+        page.get_by_role('button', name='취소', exact=True).click()
+        assert page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('gm-study-v1:')).length") == 0
+        page.get_by_role('button', name='측정 시작', exact=True).click()
+        page.get_by_role('button', name='측정 시작', exact=True).last.click()
+        expect(page.get_by_role('button', name='측정 종료')).to_be_visible()
         page.get_by_role('button', name='시연 레이더', exact=True).click()
         page.get_by_role('button', name='ETRI 더미 레이더 보기').click()
         expect(page.get_by_role('button', name=re.compile('ETRI 더미 수집가 ·'))).to_be_visible()
         page.get_by_role('button', name=re.compile('ETRI 더미 다이어리')).click()
         expect(page.get_by_text('ETRI 더미 다이어리', exact=True)).to_be_visible()
+        page.get_by_role('button', name='방명록', exact=True).click()
+        enter_guestbook_note('ETRI 방문 인사')
+        expect(page.get_by_role('button', name='인사 남기기')).to_be_enabled()
+        page.get_by_role('button', name='인사 남기기').click()
+        expect(page.get_by_role('button', name='시연 수집가 · 내 인사')).to_be_visible()
+        open_url('')
+        page.get_by_role('button', name='시연 레이더', exact=True).click()
+        page.get_by_role('button', name='ETRI 더미 레이더 보기').click()
+        expect(page.get_by_role('button', name='친구 추가', exact=True)).to_be_visible()
+        page.get_by_role('button', name='친구 추가', exact=True).click()
+        page.get_by_role('button', name='방명록', exact=True).click()
+        expect(page.get_by_role('group', name='ETRI 방문 인사', exact=True)).to_be_visible()
+        open_url('')
+        page.get_by_role('button', name='친구', exact=True).click()
+        expect(page.get_by_role('group', name='ETRI 더미 수집가', exact=True)).to_be_visible()
+        page.get_by_role('button', name='공개 다이어리', exact=True).first.click()
+        expect(page.get_by_text('ETRI 더미 다이어리', exact=True)).to_be_visible()
+        open_url('')
+        page.get_by_role('button', name='시연 저장소', exact=True).click()
+        page.get_by_role('button', name='방문한 다이어리', exact=True).click()
+        page.get_by_role('button', name=re.compile('ETRI 더미 다이어리')).click()
+        expect(page.get_by_text('ETRI 더미 다이어리', exact=True)).to_be_visible()
+        open_url('')
+        page.get_by_role('button', name='측정 종료').click()
+        page.get_by_role('button', name='측정 기록', exact=True).click()
+        with page.expect_download() as downloaded:
+            page.get_by_role('button', name=re.compile(r'\d{4}-\d{2}-\d{2}')).click()
+        document = json.loads(downloaded.value.path().read_text())
+        events = document['events']
+        assert document['ended_at'] and not document['storage_incomplete']
+        assert events[0]['event'] == 'session_start' and events[-1]['event'] == 'session_end'
+        assert [event['seq'] for event in events] == list(range(1, len(events) + 1))
+        assert any(event['event'] == 'session_resumed' for event in events)
+        assert {'safe', 'radar', 'sample_diary', 'guestbook', 'friends', 'diary_visits'} <= {
+            event['screen'] for event in events if event['event'] == 'screen_view'
+        }
+        assert {'friend_request', 'guestbook_save'} <= {event.get('target') for event in events}
+        assert any(event['event'] == 'pointer' and 0 <= event['data']['x_pct'] <= 100 for event in events)
+        assert 'ETRI 방문 인사' not in json.dumps(document, ensure_ascii=False)
+        assert '시연 수집가' not in json.dumps(document, ensure_ascii=False)
+        print('ETRI visits, desktop friends and consented study export passed.', flush=True)
         open_url('admin/')
         expect(page.get_by_text('이 브라우저의 시연 저장소')).to_be_visible()
         expect(page.get_by_role('group', name=re.compile('방명록 인사 1개'))).to_be_visible()
@@ -162,6 +215,35 @@ with tempfile.TemporaryDirectory() as temp:
         open_url('')
         page.get_by_role('button', name='내 보물함', exact=True).first.click()
         page.get_by_role('button', name=re.compile('브라우저 곰인형 스티커')).click()
+        page.get_by_role('button', name='금고에 붙이기').click()
+        page.get_by_role('button', name='저장', exact=True).click()
+        expect(page.get_by_role('button', name='금고 꾸미기')).to_be_visible()
+        page.get_by_role('button', name='금고 꾸미기').click()
+        page.get_by_role('button', name=re.compile(r'폴라로이드 \d+')).click()
+        with page.expect_file_chooser() as photo:
+            page.get_by_role('button', name='사진을 폴라로이드로 올리기').click()
+        photo.value.set_files(artifact / 'assets/assets/samples/photozone.jpg')
+        expect(page.get_by_role('button', name=re.compile('폴라로이드 붙이기'))).to_be_visible()
+        page.get_by_role('button', name='저장', exact=True).click()
+        expect(page.get_by_role('button', name='금고 꾸미기')).to_be_visible()
+        open_url('')
+        safe = page.evaluate("""async () => {
+            const database = await new Promise((resolve, reject) => {
+              const request = indexedDB.open('goodmorning-pages-demo');
+              request.onsuccess = () => resolve(request.result);
+              request.onerror = reject;
+            });
+            const request = database.transaction('collection', 'readonly').objectStore('collection').get('state');
+            return new Promise((resolve, reject) => {
+              request.onsuccess = () => resolve(JSON.parse(request.result).pages['home-note']);
+              request.onerror = reject;
+            });
+        }""")
+        assert any(item['name'] == '브라우저 곰인형 스티커' for item in safe['items'])
+        assert len(safe['diaryLayout']) == 1 and safe['diaryLayout'][0]['file']['__gmAsset'], safe['diaryLayout']
+        print('Sticker and polaroid placement survived a reload in the safe.', flush=True)
+        page.get_by_role('button', name='내 보물함', exact=True).first.click()
+        page.get_by_role('button', name=re.compile('브라우저 곰인형 스티커')).click()
         page.get_by_role('button', name='삭제', exact=True).click()
 
         def confirm_trash(button):
@@ -214,21 +296,25 @@ with tempfile.TemporaryDirectory() as temp:
         page.get_by_role('button', name='저장', exact=True).click()
         renamed = page.get_by_role('button', name='새로운 수집 기록 이름 바꾸기')
         expect(renamed).to_be_visible()
-        edge = page.get_by_role('button', name='오른쪽 모서리, 다이어리 펼치기')
-        drag_from(edge, -175)
+        cover = page.get_by_role('button', name='새로운 수집 기록 펼치기', exact=True)
+        cover.click()
         first_edge = page.get_by_role('button', name='왼쪽 모서리, 표지 닫기')
         drag_from(first_edge, 185)
         expect(renamed).to_be_visible()
-        drag_from(edge, -175)
+        cover.click()
         page.get_by_role('button', name='새 장', exact=True).click()
         expect(page.get_by_text('2번째 장', exact=True).last).to_be_visible()
         expect(page.get_by_role('button', name='이 장 편집', exact=True)).to_be_visible()
         expect(page.get_by_role('button', name='게시', exact=True)).to_have_count(0)
+        page.get_by_role('button', name='다이어리 목록', exact=True).click()
+        expect(cover).to_be_visible()
+        cover.click()
+        expect(page.get_by_text('2번째 장', exact=True).last).to_be_visible()
         page.get_by_role('button', name='홈', exact=True).click()
         page.get_by_role('button', name='금고 열기', exact=True).first.click()
         page.get_by_role('button', name='새로운 수집 기록 꺼내기', exact=True).click()
         expect(renamed).to_be_visible()
-        drag_from(edge, -175)
+        cover.click()
         expect(page.get_by_text('2번째 장', exact=True).last).to_be_visible()
         drag_from(page.get_by_role('button', name='왼쪽 모서리, 이전 장', exact=True), 185)
         expect(page.get_by_text('1번째 장', exact=True).last).to_be_visible()
@@ -237,6 +323,7 @@ with tempfile.TemporaryDirectory() as temp:
         page.get_by_text('새로운 수집 기록', exact=True).click()
         page.get_by_role('button', name='다이어리 전체 공개', exact=True).click()
         page.get_by_role('button', name=re.compile('새로운 수집 기록.*시연 수집가')).click()
+        drag_from(page.get_by_role('button', name='오른쪽 모서리, 다이어리 펼치기', exact=True), -175)
         expect(page.get_by_text('1번째 장', exact=True)).to_be_visible()
         drag_from(page.get_by_role('button', name='오른쪽 모서리, 다음 장', exact=True), -175)
         expect(page.get_by_text('2번째 장', exact=True)).to_be_visible()
@@ -251,6 +338,7 @@ with tempfile.TemporaryDirectory() as temp:
         )
         fresh.route('**/*', serve_static_only)
         page = fresh.new_page()
+        page.set_default_timeout(7000)
         open_url('admin/')
         expect(page.get_by_role('group', name=re.compile('방명록 인사 0개'))).to_be_visible()
         open_url('')
@@ -259,6 +347,46 @@ with tempfile.TemporaryDirectory() as temp:
         page.get_by_role('button', name='시연 레이더 켜기').click()
         page.get_by_role('button', name='방명록', exact=True).first.click()
         expect(page.get_by_role('textbox', name='방문 인사')).to_be_visible()
+        open_url('')
+        page.get_by_role('tab', name='친구', exact=True).click()
+        expect(page.get_by_role('heading', name='친구 목록')).to_be_visible()
+        open_url('')
+        page.get_by_role('tab', name='다이어리', exact=True).click()
+        page.get_by_role('button', name='나의 수집 다이어리 펼치기', exact=True).tap()
+        expect(page.get_by_role('button', name='보물함', exact=True)).to_be_visible()
+        expect(page.get_by_role('button', name='이 장 편집', exact=True)).to_be_visible()
+        reading_area = page.get_by_role('group', name='다이어리 본문', exact=True)
+        # Use real touch for a short swipe starting inside the page.
+        box = reading_area.bounding_box()
+        cdp = fresh.new_cdp_session(page)
+        x = round(box['x'] + box['width'] * .56)
+        y = round(box['y'] + box['height'] * .52)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+        for delta in range(10, 61, 10):
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x - delta, 'y': y}]})
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        expect(page.get_by_role('button', name='왼쪽 모서리, 이전 장')).to_be_visible()
+        page.get_by_role('button', name='다이어리 목록', exact=True).tap()
+        page.get_by_role('button', name='나의 수집 다이어리 펼치기', exact=True).tap()
+        expect(page.get_by_role('button', name='왼쪽 모서리, 이전 장')).to_be_visible()
+        before = reading_area.bounding_box()
+        page.get_by_role('button', name='이 장 편집', exact=True).tap()
+        expect(page.get_by_role('button', name='보물함', exact=True)).to_be_visible()
+        after = reading_area.bounding_box()
+        assert abs(before['height'] - after['height']) <= 2, (before, after)
+        assert abs(before['width'] - after['width']) <= 2, (before, after)
+        page.get_by_role('button', name='보물함', exact=True).tap()
+        expect(page.get_by_role('button', name=re.compile(r'폴라로이드 \d+'))).to_be_in_viewport()
         assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
-        print('Mobile layout and browser isolation passed.', flush=True)
+        open_url('')
+        page.get_by_role('button', name='측정 시작', exact=True).tap()
+        page.get_by_role('button', name='측정 시작', exact=True).last.tap()
+        expect(page.get_by_role('button', name='측정 종료')).to_be_visible()
+        page.get_by_role('button', name='시연 레이더', exact=True).tap()
+        expect(page.get_by_role('button', name='시연 레이더 켜기')).to_be_visible()
+        mobile_events = page.evaluate("""() => Object.entries(localStorage)
+          .filter(([key]) => /^gm-study-v1:[^:]+:[0-9]+$/.test(key))
+          .map(([, value]) => JSON.parse(value))""")
+        assert any(row['event'] == 'pointer' and row['data']['kind'] == 'touch' for row in mobile_events)
+        print('Mobile book dimensions, touch measurement and browser isolation passed.', flush=True)
         browser.close()

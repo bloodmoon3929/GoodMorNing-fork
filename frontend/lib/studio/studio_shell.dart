@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import 'study_session.dart';
 
 const studioInk = Color(0xff172842);
 const studioAccent = Color(0xffae470a);
@@ -92,6 +93,14 @@ class StudioShell extends StatelessWidget {
                             ),
                           ),
                         ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: ListTile(
+                          leading: const Icon(Icons.people_outline),
+                          title: const Text('친구'),
+                          onTap: onFriends,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -111,18 +120,26 @@ class StudioShell extends StatelessWidget {
                           height: wide ? 60 : 52,
                           child: Row(
                             children: [
-                              if (!wide) _logo(),
+                              if (!wide) Flexible(child: _logo()),
                               const Spacer(),
-                              if (Api.demo && connected)
+                              if (wide && Api.demo && connected)
                                 const Tooltip(
                                   message: '이 브라우저에만 저장돼요.',
                                   child: Text('시연용'),
                                 ),
                               if (!connected)
-                                TextButton(
-                                  onPressed: loading ? null : onReconnect,
-                                  child: Text(loading ? '연결 중' : '다시 연결'),
-                                ),
+                                if (wide || constraints.maxWidth >= 385)
+                                  TextButton(
+                                    onPressed: loading ? null : onReconnect,
+                                    child: Text(loading ? '연결 중' : '다시 연결'),
+                                  )
+                                else
+                                  IconButton(
+                                    onPressed: loading ? null : onReconnect,
+                                    tooltip: loading ? '연결 중' : '다시 연결',
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.refresh, size: 20),
+                                  ),
                               IconButton(
                                 tooltip: Api.demo
                                     ? '시연 레이더'
@@ -138,6 +155,7 @@ class StudioShell extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                              const StudyControl(),
                               IconButton(
                                 tooltip: accountLabel,
                                 onPressed: onAccount,

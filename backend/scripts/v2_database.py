@@ -4,17 +4,20 @@
             and AI worker) and goodmorning_search (isolated search), pgvector
   grant     apply backend/db/grants.sql (run after every `goodmorning-api migrate`)
   backup    pg_dump -Fc into data/backups and verify it with pg_restore --list
+  export-studies    export consented evaluation sessions into data/study-exports
 
 Passwords live in ignored data/*.key files and are never printed.
 """
 import argparse
 from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 
 import psycopg
 from psycopg import sql
@@ -104,17 +107,41 @@ def backup(database):
     print(path)
 
 
+def export_studies():
+    folder = DATA / 'study-exports'
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    path = folder / f'study-{stamp}.jsonl'
+    draft = None
+    try:
+        with admin_connection(V2_DATABASE) as con, con.transaction():
+            with con.cursor(name='study_export') as rows, tempfile.NamedTemporaryFile(
+                dir=folder, mode='w', encoding='utf-8', delete=False
+            ) as output:
+                draft = Path(output.name)
+                rows.execute('SELECT payload FROM study_sessions ORDER BY received_at, session_id')
+                for (session,) in rows:
+                    output.write(json.dumps(session, ensure_ascii=False) + '\n')
+        draft.replace(path)
+    finally:
+        if draft is not None:
+            draft.unlink(missing_ok=True)
+    print(path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('action', choices=['prepare', 'grant', 'backup'])
+    parser.add_argument('action', choices=['prepare', 'grant', 'backup', 'export-studies'])
     parser.add_argument('--database', choices=sorted(MARKERS), default=V2_DATABASE)
     args = parser.parse_args()
     if args.action == 'prepare':
         prepare()
     elif args.action == 'grant':
         grant()
-    else:
+    elif args.action == 'backup':
         backup(args.database)
+    else:
+        export_studies()
 
 
 if __name__ == '__main__':

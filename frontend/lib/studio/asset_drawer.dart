@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'book_board.dart';
 import 'studio_shell.dart';
+import 'study_session.dart';
 
 /// The treasure box (내 보물함) kept open beside the diary. Switch between
 /// stickers and polaroids; tap one to stick it on the page, or drag it onto
@@ -55,7 +56,12 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
       ),
     ],
     selected: {polaroids},
-    onSelectionChanged: (value) => setState(() => polaroids = value.first),
+    onSelectionChanged: (value) {
+      StudySession.instance.action(
+        value.first ? 'drawer_polaroids' : 'drawer_stickers',
+      );
+      setState(() => polaroids = value.first);
+    },
   );
 
   Widget _empty() => Center(

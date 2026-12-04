@@ -75,6 +75,7 @@ fn presentSnapshotRow(row: &SnapshotRow, slot: usize, imagePath: &str) -> Value 
         PageItemField::Size.getText(): size,
         PageItemField::Rotation.getText(): rotation,
         PageItemField::Caption.getText(): row.getCaption(),
+        "tape": row.getTape(),
         SocialField::GoodsTitle.getText(): row.getGoodsTitle(),
         SocialField::Slot.getText(): slot,
         SocialField::ImagePath.getText(): imagePath,
@@ -84,6 +85,7 @@ fn presentSnapshotRow(row: &SnapshotRow, slot: usize, imagePath: &str) -> Value 
 /// `{entries: [{name, note, own, diary_title}], own_note}`.
 pub fn presentGuestbook(entries: &[GuestbookEntry], ownNote: &str) -> Value {
     let entries: Vec<Value> = entries.iter().map(|entry| json!({
+        "author_id": entry.getVisitorPublicId(),
         ResponseField::Name.getText(): entry.getVisitorName(),
         SocialField::Note.getText(): entry.getNote(),
         SocialField::Own.getText(): entry.isOwnNote(),
@@ -94,12 +96,13 @@ pub fn presentGuestbook(entries: &[GuestbookEntry], ownNote: &str) -> Value {
 
 /// `{id, name, visited_at, available}`.
 pub fn presentVisit(visit: &VisitRecord, onRadarNearby: bool) -> Value {
-    let mut card = presentCard(visit.getOwner(), None);
+    let available = visit.isAvailable(onRadarNearby);
+    let title = visit.getTitle().filter(|_| available);
+    let mut card = presentCard(visit.getOwner(), title);
     let browse = visit.getBrowseDiary();
     if let Some(diaryId) = browse {
         card.insert("reader_id".to_owned(), json!(browseReaderId(diaryId)));
     }
-    let available = browse.is_some() || visit.isPublished() && (visit.isFriend() || onRadarNearby);
     card.insert(SocialField::VisitedAt.getText().to_owned(), Value::from(formatTimestamp(visit.getVisitedAt())));
     card.insert(SocialField::Available.getText().to_owned(), Value::from(available));
     Value::Object(card)
@@ -109,6 +112,9 @@ pub fn presentVisit(visit: &VisitRecord, onRadarNearby: bool) -> Value {
 pub fn presentFriend(friendRecord: &FriendRecord, viewerId: Uuid) -> Value {
     let friendship = friendRecord.getFriendship();
     let mut card = presentCard(friendRecord.getFriend(), None);
+    if let Some(diaryId) = friendRecord.getBrowseDiary() {
+        card.insert("reader_id".to_owned(), json!(browseReaderId(diaryId)));
+    }
     card.insert(SocialField::Thread.getText().to_owned(), Value::from(friendship.getFriendshipId().to_string()));
     card.insert(ResponseField::State.getText().to_owned(), Value::from(friendship.describeStateFor(viewerId).getText()));
     card.insert(SocialField::Published.getText().to_owned(), Value::from(friendRecord.isPublished()));

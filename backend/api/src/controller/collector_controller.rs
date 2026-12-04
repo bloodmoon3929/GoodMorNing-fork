@@ -53,6 +53,10 @@ pub async fn publishPage(State(appState): State<AppState>, caller: CollectorMemb
     Ok(Json(published))
 }
 
+pub async fn readCollectorProfile(State(appState): State<AppState>, caller: CollectorMember, Path(publicId): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(CollectorService::new(&appState, caller.getMember()).readCollectorProfile(&publicId).await?))
+}
+
 pub async fn listBrowse(State(appState): State<AppState>, caller: CollectorMember) -> ApiResult<Json<Value>> {
     Ok(Json(CollectorService::new(&appState, caller.getMember()).listBrowse().await?))
 }

@@ -319,11 +319,27 @@ class _AccountPageState extends State<AccountPage> {
                           child: const Text('친구 목록'),
                         ),
                         TextButton(
-                          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DiaryVisitsPage())),
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              settings: const RouteSettings(
+                                name: 'diary_visits',
+                              ),
+                              builder: (_) => DiaryVisitsPage(),
+                            ),
+                          ),
                           child: const Text('방문한 다이어리'),
                         ),
                         TextButton(
-                          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const GuestbookPage())),
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              settings: const RouteSettings(
+                                name: 'own_guestbook',
+                              ),
+                              builder: (_) => const GuestbookPage(),
+                            ),
+                          ),
                           child: const Text('내 방명록'),
                         ),
                       ],
