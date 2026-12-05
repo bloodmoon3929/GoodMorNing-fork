@@ -1,18 +1,17 @@
 # 측정 기록 분석
 
-앱의 **측정 시작 → 측정 종료**로 서버에 저장된 자유 사용 기록을 받아 페이지(화면)별로 분석합니다.
+평가 기록은 공개 API로 제공하지 않습니다. 운영자는 서버 PC에서 로컬 JSONL로 내보낸 뒤 분석합니다. 브라우저에서 내려받은 본인 기록 JSON도 사용할 수 있습니다.
 
 ```powershell
-pip install matplotlib                      # 위치 그림용 (없어도 표·CSV는 만듦)
-python analysis/analyze.py                  # 공유 서버에서 받아 전체 분석
-python analysis/analyze.py --page diary     # 다이어리 페이지만 상세 보고
-python analysis/analyze.py --device mobile  # 휴대폰(폭 600px 미만) 세션만
-python analysis/analyze.py --since 2026-12-05 --until 2026-12-06
+.\GoodMorning-Server.cmd export-studies
+# 출력된 data/study-exports/ 아래 파일 경로를 --input에 전달합니다.
 python analysis/analyze.py --input 내보낸파일.jsonl
-python analysis/analyze.py --api http://127.0.0.1:8790 --out analysis/results/local
+python analysis/analyze.py --input 내보낸파일.jsonl --page diary
+python analysis/analyze.py --input 내보낸파일.jsonl --device mobile
+python analysis/analyze.py --input 내보낸파일.jsonl --since 2026-12-05 --until 2026-12-06
 ```
 
-결과는 `analysis/results/<시각>/`에 생깁니다 (Git 제외). **`report.html`** 하나를 브라우저로 열면 표와 그림을 모두 볼 수 있고, 같은 내용이 `overview.md`와 `pages/<화면>/report.md`에도 있습니다.
+위치 그림은 matplotlib이 설치되어 있을 때 생성합니다. 없으면 표·CSV를 생성합니다. 결과는 `analysis/results/<시각>/`(Git 제외)에 생기며 **`report.html`**에서 전체 보고서를 볼 수 있습니다. 실제 참가자 기록·내보낸 파일·분석 결과는 Git에 올리지 않습니다.
 
 ## 예시 결과 (`example/`)
 

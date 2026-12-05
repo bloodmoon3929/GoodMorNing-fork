@@ -1,20 +1,10 @@
-"""자유 사용 측정 기록을 받아 페이지(화면)별로 분석합니다.
+"""서버 PC에서 내보낸 JSONL 또는 브라우저에서 받은 JSON을 로컬로 분석합니다.
 
-    python analysis/analyze.py                       공유 서버에서 받아 전체 분석
-    python analysis/analyze.py --page diary          다이어리 화면만 상세 보고
-    python analysis/analyze.py --device mobile       휴대폰(폭 600px 미만) 세션만
-    python analysis/analyze.py --since 2026-12-05    이 날짜(UTC) 이후 시작한 세션만
-    python analysis/analyze.py --input 파일          서버 대신 파일 분석
-                                                     (.jsonl 내보내기, 브라우저에서 받은 .json)
-    python analysis/analyze.py --api 주소            다른 서버
+    python analysis/analyze.py --input 파일.jsonl
+    python analysis/analyze.py --input 파일.jsonl --page diary --device mobile
 
-화면·기능·작업의 한글 이름, 묶음, 이탈 단계(funnels), 첫 도달 시간(milestones)은
-analysis/pages.json 에서 관리합니다. 결과는 analysis/results/<시각>/ 에 저장합니다
-(Git 제외). report.html 을 브라우저로 열면 전체 보고서를 한 번에 볼 수 있습니다.
-
-측정 기록에는 화면·기능 이름, 시각, 화면 대비 % 좌표, 스크롤 방향, 다이어리 장 번호,
-누른 컨트롤의 종류와 앱 고정 문구, 서버 요청의 경로·결과만 있고 계정·입력한 글·사진·
-GPS는 없습니다.
+서버 PC: GoodMorning-Server.cmd export-studies
+결과는 analysis/results/<시각>/에 저장됩니다(Git 제외).
 """
 import argparse
 import base64
@@ -25,18 +15,12 @@ import math
 import re
 import statistics
 import sys
-import urllib.parse
-import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CATALOGUE = HERE / 'pages.json'
-PAGES_CONFIG = 'https://niraaah.github.io/GoodMorNing/runtime-config.json'
-STUDY_PATH = '/api/study/sessions'
-PAGE_LIMIT = 50
-USER_AGENT = 'goodmorning-study-analysis'
 MOBILE_WIDTH = 600          # px: 이보다 좁으면 휴대폰
 QUICK_EXIT_SECONDS = 3      # 이보다 짧게 머물면 "바로 나감"
 DEAD_TAP_MS = 1000          # 탭 뒤 이 시간 안에 아무 반응이 없으면 "반응 없는 탭"
@@ -51,31 +35,6 @@ NO_LABEL = '(이름 없음)'
 
 
 # ================================================================ 불러오기
-
-def read_json(url):
-    request = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
-
-
-def find_api():
-    api = read_json(PAGES_CONFIG).get('apiBase', '').rstrip('/')
-    if not api:
-        raise SystemExit('runtime-config.json 에 apiBase 가 없습니다. --api 로 주소를 주세요.')
-    return api
-
-
-def download(api):
-    rows, cursor = [], None
-    while True:
-        query = {'limit': PAGE_LIMIT, **({'after': cursor} if cursor else {})}
-        page = read_json(f'{api}{STUDY_PATH}?{urllib.parse.urlencode(query)}')
-        rows.extend(page['sessions'])
-        print(f'  {len(rows)}개 받음', file=sys.stderr)
-        cursor = page.get('next')
-        if not cursor:
-            return rows
-
 
 def load_file(path):
     text = Path(path).read_text(encoding='utf-8').strip()
@@ -789,8 +748,7 @@ def day(text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--api', help='서버 주소 (기본: 배포된 앱의 apiBase)')
-    parser.add_argument('--input', help='서버 대신 분석할 .jsonl/.json 파일')
+    parser.add_argument('--input', required=True, help='로컬에서 분석할 .jsonl/.json 파일')
     parser.add_argument('--page', action='append', help='이 페이지만 상세 보고 (여러 번 가능)')
     parser.add_argument('--device', choices=['mobile', 'desktop'], help=f'화면 폭 {MOBILE_WIDTH}px 기준 기기 거르기')
     parser.add_argument('--since', type=day, help='이 날짜(UTC, YYYY-MM-DD) 이후 시작한 세션만')
@@ -803,11 +761,7 @@ def main():
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     out = Path(args.out) if args.out else HERE / 'results' / stamp
     (out / 'raw').mkdir(parents=True, exist_ok=True)
-    if args.input:
-        rows = load_file(args.input)
-    else:
-        print('서버에서 측정 기록을 받는 중…', file=sys.stderr)
-        rows = download(args.api.rstrip('/') if args.api else find_api())
+    rows = load_file(args.input)
     with (out / 'raw' / 'sessions.jsonl').open('w', encoding='utf-8') as raw:
         for row in rows:
             raw.write(json.dumps(row, ensure_ascii=False) + '\n')

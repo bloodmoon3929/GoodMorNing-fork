@@ -51,7 +51,7 @@ pub fn buildRouter(appState: AppState) -> Router {
 
 fn buildStudyRoutes() -> Router<AppState> {
     Router::new()
-        .route("/api/study/sessions", put(study_controller::saveStudy).get(study_controller::listStudies))
+        .route("/api/study/sessions", put(study_controller::saveStudy))
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
 }
 
