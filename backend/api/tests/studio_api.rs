@@ -203,7 +203,7 @@ async fn assetsIncludeSamplesAndTrashNeedsTheExactName() {
     assert_eq!((reply.status, reply.detail().as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "스티커 이름을 정확히 입력해야 삭제할 수 있어요."));
     let reply = server.send("POST", &trashPath, Some(&token), None).await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let reply = server.send("POST", "/api/assets/pochita/trash", Some(&token), Some(json!({"name": "포치타"}))).await;
+    let reply = server.send("POST", "/api/assets/pochita/trash", Some(&token), Some(json!({"name": "김입덕"}))).await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
     let reply = server.send("POST", "/api/assets/unknown-id/trash", Some(&token), Some(json!({"name": "x"}))).await;
     assert_eq!((reply.status, reply.detail().as_str()), (StatusCode::NOT_FOUND, "에셋을 찾지 못했어요."));
@@ -226,6 +226,20 @@ async fn assetsIncludeSamplesAndTrashNeedsTheExactName() {
     assert_eq!(server.send("GET", "/api/trash", Some(&token), None).await.json(), json!([]));
     assert_eq!(server.send("GET", "/api/assets", Some(&stranger), None).await.json().as_array().unwrap().len(), 3);
     server.stop().await;
+}
+
+#[tokio::test]
+async fn restartingReplacesEarlierSampleStickers() {
+    let server = startServer!(TestServer::start());
+    sqlx::query("UPDATE stickers SET name = '포치타' WHERE id = 'pochita'").execute(server.pool()).await.unwrap();
+    let sampleFolder = server.dataPath().join("assets/pochita");
+    std::fs::write(sampleFolder.join("sticker.png"), b"earlier sample").unwrap();
+    std::fs::write(sampleFolder.join("sticker.glb"), b"earlier model").unwrap();
+    seedSampleStickers(&server.appState).await.unwrap();
+    let name: String = sqlx::query_scalar("SELECT name FROM stickers WHERE id = 'pochita'").fetch_one(server.pool()).await.unwrap();
+    let expected = std::fs::read(repositoryRoot().join("frontend/assets/samples/ipduk.png")).unwrap();
+    assert_eq!((name.as_str(), std::fs::read(sampleFolder.join("sticker.png")).unwrap()), ("김입덕", expected));
+    assert!(!sampleFolder.join("sticker.glb").exists());
 }
 
 #[tokio::test]

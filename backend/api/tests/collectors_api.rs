@@ -194,7 +194,7 @@ fn repositoryRoot() -> PathBuf {
 fn samplePage() -> Value {
     json!({
         "items": [
-            {"file": {"__gmAsset": "pochita", "part": "thumbnail"}, "x": 150, "y": 40, "size": 30, "rotation": 12, "caption": "포치타"},
+            {"file": {"__gmAsset": "pochita", "part": "thumbnail"}, "x": 150, "y": 40, "size": 30, "rotation": 12, "caption": "김입덕"},
             {"file": {"__gmAsset": "2026_11_24_08_15", "part": "model"}, "removed": true},
         ],
         "diaryLayout": [{"source": "theater", "x": 20, "y": 30, "size": 5, "caption": "극장", "tape": "mint"}],

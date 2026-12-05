@@ -41,12 +41,15 @@ impl<'config> FileStore<'config> {
         tokio::fs::write(assetDirectory.join(assetFile.getText()), fileBytes).await
     }
 
-    /// Copies a sample image into place unless it is already there.
+    /// Puts the sample image in place. A different image already there (an
+    /// earlier sample) is replaced together with any files made from it.
     pub async fn copySampleImage(&self, sourceImage: &Path, sampleId: &str) -> std::io::Result<()> {
-        if self.hasAssetFile(sampleId, AssetFile::StickerImage).await {
+        let imageBytes = tokio::fs::read(sourceImage).await?;
+        let currentBytes = self.readAssetFile(sampleId, AssetFile::StickerImage).await?;
+        if currentBytes.as_deref() == Some(imageBytes.as_slice()) {
             return Ok(());
         }
-        let imageBytes = tokio::fs::read(sourceImage).await?;
+        self.removeAssetDirectory(sampleId).await?;
         self.writeAssetFile(sampleId, AssetFile::StickerImage, &imageBytes).await
     }
 

@@ -17,7 +17,16 @@ class DemoApi {
   late final Future<List<DemoData>> _catalog = _loadCatalog();
   final _searches = <String, List<DemoData>>{};
 
-  static const _samples = {'pochita': '포치타', 'dimoo': '디무', 'rabbit': '토끼인형'};
+  static const _samples = {
+    'pochita': '김입덕',
+    'dimoo': '김입덕의 친구',
+    'rabbit': '전타쿠',
+  };
+  static const _sampleImages = {
+    'pochita': 'ipduk',
+    'dimoo': 'ipduk-friend',
+    'rabbit': 'jeontaku',
+  };
   static const _peers = {'dimoo': '구름 수집가', 'rabbit': '토끼 우체국'};
   static const _account = {
     'id': 'demo-self',
@@ -37,7 +46,7 @@ class DemoApi {
         'items': [
           {
             'id': 'cabinet-rabbit',
-            'name': '토끼인형',
+            'name': '전타쿠',
             'backendAssetId': 'rabbit',
             'preview': {'__gmAsset': 'rabbit', 'part': 'thumbnail'},
             'finish': 'sticker',
@@ -52,7 +61,7 @@ class DemoApi {
         'items': [
           {
             'id': 'sample-rabbit',
-            'name': '토끼인형',
+            'name': '전타쿠',
             'backendAssetId': 'rabbit',
             'preview': {'__gmAsset': 'rabbit', 'part': 'thumbnail'},
             'finish': 'sticker',
@@ -552,7 +561,7 @@ class DemoApi {
     };
     final sample = _samples.containsKey(id);
     final data = sample
-        ? (await rootBundle.load('assets/samples/$id.png')).buffer.asUint8List()
+        ? (await rootBundle.load('assets/samples/${_sampleImages[id]}.png')).buffer.asUint8List()
         : await _store.image(id);
     if (data == null) throw StateError('이미지를 불러오지 못했어요.');
     return data;
