@@ -19,7 +19,7 @@ $apiExe = Update-RustBinary
 $running = $null
 try { $running = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 2 } catch { $running = $null }
 if ($running) {
-  if ($running.engine -eq 'sam2-gaussian') { Write-Output "Already running: http://127.0.0.1:$Port"; exit 0 }
+  if ($running.engine -eq 'goodmorning-rust-v2') { Write-Output "Already running: http://127.0.0.1:$Port"; exit 0 }
   throw "Port $Port is occupied by another service."
 }
 

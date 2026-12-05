@@ -177,4 +177,4 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
   - `result`: `target`이 작업(`sticker_upload`, `sticker_job`, `goods_search`), `data.result`와 선택 `reason`.
   - `error.data.error_type`: 오류 종류 이름만.
   - 형식에 맞지 않는 값은 422입니다.
-- `GET` (로그인 불필요): 저장된 세션을 받은 순서대로 돌려줍니다. `?limit=`(1~50, 기본 50), `?after=`(이전 응답의 `next`). 응답은 `{"sessions": [{"session_id", "received_at", "session"}], "next": 커서 또는 null}`이고 잘못된 커서는 422입니다. 분석은 루트의 `analysis/analyze.py`로 합니다 (`analysis/README.md`).
+- `GET`: 제공하지 않으며 405로 거절합니다. 인증된 방문자·회원도 전체 평가 기록을 조회할 수 없습니다. 운영자는 서버 PC의 `GoodMorning-Server.cmd export-studies`로 로컬 JSONL 파일을 내보내고 `analysis/analyze.py --input <파일>`로 분석합니다.

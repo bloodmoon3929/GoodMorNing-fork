@@ -233,6 +233,34 @@ fn checkReport(importReport: &ImportReport) {
     assert_eq!(importReport.getLedgerRecords(), 1);
 }
 
+#[tokio::test]
+async fn importFromBeforeGuestbookAndVisitsWereAdded() {
+    let server = startServer!();
+    let legacy = match LegacyDatabase::create().await {
+        Some(legacy) => legacy,
+        None => return,
+    };
+    sqlx::raw_sql("DROP TABLE collector_guestbook; DROP TABLE collector_visits")
+        .execute(&legacy.pool).await.unwrap();
+    let people = makePeople();
+    for rows in [buildAccountRows(&people), buildStudioRows()] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(rows)).execute(&legacy.pool).await.unwrap();
+    }
+    let mut options = ImportOptions::new(legacy.url.clone(), server.dataPath());
+    let dry = importLegacyDatabase(&legacy.pool, server.pool(), &options).await.unwrap();
+    assert!(dry.isConsistent() && !dry.isCommitted());
+    assert_eq!(countUsers(&server).await, 0);
+    options.enableApply();
+    let applied = importLegacyDatabase(&legacy.pool, server.pool(), &options).await.unwrap();
+    assert!(applied.isConsistent() && applied.isCommitted());
+    assert!(countUsers(&server).await > 0);
+    let missing: bool = sqlx::query_scalar("SELECT to_regclass('public.collector_guestbook') IS NULL AND to_regclass('public.collector_visits') IS NULL")
+        .fetch_one(&legacy.pool).await.unwrap();
+    assert!(missing, "the source database must not be changed");
+    legacy.drop().await;
+    server.stop().await;
+}
+
 async fn checkRows(server: &TestServer, people: &LegacyPeople) {
     let counts: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM diaries), (SELECT count(*) FROM diary_pages), (SELECT count(*) FROM safes),

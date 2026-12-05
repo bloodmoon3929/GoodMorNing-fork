@@ -213,18 +213,14 @@ b"})), (3, "element", json!({"role": "window"})),
     second["session_id"] = json!("1796367600001-42");
     second["events"][1]["data"]["x_pct"] = json!(12);
     assert_eq!(server.send("PUT", path, Some(&token), Some(second)).await.0, StatusCode::OK);
-    let (status, firstPage) = server.send("GET", &format!("{path}?limit=1"), None, None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(firstPage["sessions"].as_array().unwrap().len(), 1);
-    assert_eq!(firstPage["sessions"][0]["session_id"], "1796367600000-123456789");
-    assert_eq!(firstPage["sessions"][0]["session"]["events"][1]["data"]["x_pct"], 12);
-    let cursor = firstPage["next"].as_str().unwrap().to_owned();
-    let (_, secondPage) = server.send("GET", &format!("{path}?limit=1&after={cursor}"), None, None).await;
-    assert_eq!(secondPage["sessions"][0]["session_id"], "1796367600001-42");
-    let (_, lastPage) = server.send("GET", &format!("{path}?after={cursor}"), None, None).await;
-    assert_eq!(lastPage["sessions"].as_array().unwrap().len(), 1);
-    assert_eq!(lastPage["next"], Value::Null);
-    assert_eq!(server.send("GET", &format!("{path}?after=bad"), None, None).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    // Stored records cannot be listed, even with a valid visitor token.
+    for query in [path.to_owned(), format!("{path}?limit=1"), format!("{path}?after=bad")] {
+        for credential in [None, Some(token.as_str())] {
+            let (status, body) = server.send("GET", &query, credential, None).await;
+            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+            assert!(body.get("sessions").is_none());
+        }
+    }
     let database = replaceDatabaseName(&server.adminUrl, &server.databaseName);
     let mut connection = PgConnection::connect(&database).await.unwrap();
     let stored: Vec<Value> = sqlx::query_scalar("SELECT payload FROM study_sessions").fetch_all(&mut connection).await.unwrap();
