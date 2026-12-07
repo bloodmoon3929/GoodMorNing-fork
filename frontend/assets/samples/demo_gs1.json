@@ -1,18 +1,26 @@
 [
   {
     "code": "2000000000015",
-    "title": "토끼인형",
+    "title": "김입덕 봉제인형",
     "company": "굿모닝 시연 공방",
     "source": "더미 GS1",
     "registry_status": "fixture",
-    "product_image_asset": "assets/samples/rabbit.png"
+    "product_image_asset": "assets/samples/ipduk.png"
   },
   {
     "code": "2000000000022",
-    "title": "시연용 수집 피규어",
+    "title": "김입덕의 친구 봉제인형",
     "company": "굿모닝 시연 공방",
     "source": "더미 GS1",
     "registry_status": "fixture",
-    "product_image_asset": "assets/samples/dimoo.png"
+    "product_image_asset": "assets/samples/ipduk-friend.png"
+  },
+  {
+    "code": "2000000000039",
+    "title": "전타쿠 봉제인형",
+    "company": "굿모닝 시연 공방",
+    "source": "더미 GS1",
+    "registry_status": "fixture",
+    "product_image_asset": "assets/samples/jeontaku.png"
   }
 ]

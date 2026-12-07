@@ -13,8 +13,8 @@ import 'notebook_screen.dart';
 import 'sticker_memo.dart';
 
 const _samples = [
-  (title: '포치타의 다이어리', asset: 'pochita'),
-  (title: '디무의 다이어리', asset: 'dimoo'),
+  (title: '김입덕의 다이어리', asset: 'ipduk', name: '김입덕'),
+  (title: '김입덕 친구의 다이어리', asset: 'ipduk-friend', name: '김입덕의 친구'),
 ];
 
 class BrowseNotebooks extends StatefulWidget {
@@ -270,9 +270,9 @@ class _SampleReaderState extends State<_SampleReader> {
         NotebookDocument(index == 0 ? firstNotebookPage : 'page:${index + 1}', {
           'items': [
             {
-              'name': index == 0 ? sample.title.split('의').first : '토끼인형',
+              'name': index == 0 ? sample.name : '전타쿠',
               'preview':
-                  'assets/samples/${index == 0 ? sample.asset : 'rabbit'}.png',
+                  'assets/samples/${index == 0 ? sample.asset : 'jeontaku'}.png',
               'x': 56,
               'y': 50,
               'size': 34,

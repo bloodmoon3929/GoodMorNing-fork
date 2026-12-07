@@ -106,7 +106,7 @@ class NotebookRepository implements NotebookStore {
   };
 
   static Map<String, dynamic> _sampleSticker(int x, int y, int size) => {
-    ...sticker({'id': '2026_11_24_08_16', 'name': '토끼인형'}),
+    ...sticker({'id': '2026_11_24_08_16', 'name': '전타쿠'}),
     'id': 'sample-rabbit',
     'x': x,
     'y': y,

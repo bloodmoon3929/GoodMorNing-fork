@@ -1,5 +1,7 @@
 Static reference images already used by GoodMorNing.
-pochita.png, dimoo.png, rabbit.png: sticker-engine commit 81a739fe91b9bbc378519e8f9826a094e71ba61d.
+ipduk.png, ipduk-friend.png, jeontaku.png: default stickers cut out from the front views of the
+project's own plush characters (김입덕, 김입덕의 친구, 전타쿠). *-photo.jpg are their front shots,
+resized for the demo album. These replace the earlier character stickers.
 theater.jpg, photozone.jpg: prototype commit f1b5e6e446fec37681a5ac60e94f2543193e3d70.
 See THIRD_PARTY.md for the original artwork provenance and notices.
 

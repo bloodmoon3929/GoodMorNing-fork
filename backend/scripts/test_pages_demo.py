@@ -158,7 +158,7 @@ with tempfile.TemporaryDirectory() as temp:
         expect(page.get_by_text('잠만보 봉제 인형', exact=False)).to_have_count(0)
         catalog_input.press('Control+A')
         catalog_input.press_sequentially('2000000000022', delay=20)
-        expect(page.get_by_role('img', name=re.compile('시연용 수집 피규어.*더미 GS1'))).to_be_visible()
+        expect(page.get_by_role('img', name=re.compile('김입덕의 친구 봉제인형.*더미 GS1'))).to_be_visible()
         open_url('')
         page.get_by_role('button', name='내 보물함', exact=True).first.click()
         page.get_by_role('button', name='스티커 만들기').click()
@@ -322,7 +322,7 @@ with tempfile.TemporaryDirectory() as temp:
         drag_from(page.get_by_role('button', name='왼쪽 모서리, 이전 장', exact=True), 185)
         expect(page.get_by_text('1번째 장', exact=True).last).to_be_visible()
         # A desktop drag still works immediately from the sidebar onto the right page.
-        desktop_tile = page.get_by_role('button', name=re.compile('포치타 붙이기')).first
+        desktop_tile = page.get_by_role('button', name=re.compile('김입덕 붙이기')).first
         expect(desktop_tile).to_be_in_viewport()
         tile_box = desktop_tile.bounding_box()
         desktop_book = page.get_by_role('group', name='다이어리 본문', exact=True)
@@ -331,7 +331,7 @@ with tempfile.TemporaryDirectory() as temp:
         page.mouse.down()
         page.mouse.move(book_box['x'] + book_box['width'] * .78, book_box['y'] + book_box['height'] * .65, steps=20)
         page.mouse.up()
-        expect(desktop_book.get_by_role('button', name='포치타', exact=True)).to_be_visible()
+        expect(desktop_book.get_by_role('button', name='김입덕', exact=True)).to_be_visible()
         page.get_by_role('button', name='게시', exact=True).click()
         expect(page.get_by_role('button', name='이 장 편집', exact=True)).to_be_visible()
         page.get_by_role('button', name='훔쳐보기', exact=True).click()
@@ -414,7 +414,7 @@ with tempfile.TemporaryDirectory() as temp:
         expect(page.get_by_role('button', name=re.compile(r'폴라로이드 \d+'))).to_be_in_viewport()
         after = reading_area.bounding_box()
         assert all(abs(before[k] - after[k]) <= 2 for k in ('x', 'y', 'width', 'height')), (before, after)
-        sticker = page.get_by_role('button', name=re.compile('디무 붙이기')).first
+        sticker = page.get_by_role('button', name=re.compile('김입덕의 친구 붙이기')).first
         expect(sticker).to_be_in_viewport()
         tile = sticker.bounding_box()
         x = round(tile['x'] + tile['width'] / 2)
@@ -428,15 +428,15 @@ with tempfile.TemporaryDirectory() as temp:
         assert target_y > tile['y'] - 115, (tile, target_y)
         touch_drag(x, y, target_x - x, target_y - y, hold=True)
         expect(page.get_by_role('button', name='보물함 닫기', exact=True)).to_have_count(0)
-        expect(reading_area.get_by_role('button', name='디무', exact=True)).to_be_visible()
+        expect(reading_area.get_by_role('button', name='김입덕의 친구', exact=True)).to_be_visible()
         page.get_by_role('button', name='게시', exact=True).tap()
         expect(page.get_by_role('button', name='이 장 편집', exact=True)).to_be_visible()
-        placed = [item for item in saved_page('page:2')['items'] if item['name'] == '디무']
+        placed = [item for item in saved_page('page:2')['items'] if item['name'] == '김입덕의 친구']
         assert len(placed) == 1 and 59 <= placed[0]['x'] <= 64 and 80 <= placed[0]['y'] <= 86, placed
 
         drawer.tap()
-        page.get_by_role('button', name=re.compile('포치타 붙이기')).first.tap()
-        expect(reading_area.get_by_role('button', name='포치타', exact=True)).to_be_visible()
+        page.get_by_role('button', name=re.compile('김입덕 붙이기')).first.tap()
+        expect(reading_area.get_by_role('button', name='김입덕', exact=True)).to_be_visible()
         expect(page.get_by_role('button', name='보물함 닫기', exact=True)).to_have_count(0)
         print('Mobile diagonal scroll, tap-to-place and long-press drag at a specific point passed.', flush=True)
         assert page.evaluate('document.documentElement.scrollWidth === innerWidth')

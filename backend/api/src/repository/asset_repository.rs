@@ -103,7 +103,10 @@ impl<'pool> AssetRepository<'pool> {
 
     /// Adds a sample sticker once; later starts leave it untouched.
     pub async fn seedSampleSticker(&self, sampleId: &str, sampleTitle: &str) -> Result<(), sqlx::Error> {
-        sqlx::query("INSERT INTO stickers(id, kind, name, engine, metadata) VALUES($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING")
+        sqlx::query(
+            "INSERT INTO stickers(id, kind, name, engine, metadata) VALUES($1, $2, $3, $4, $5)
+             ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name WHERE stickers.engine = EXCLUDED.engine",
+        )
             .bind(sampleId)
             .bind(AssetKind::Sticker.getText())
             .bind(sampleTitle)

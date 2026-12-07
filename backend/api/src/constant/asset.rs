@@ -212,10 +212,12 @@ impl BackgroundMode {
 }
 
 /// The three stickers everyone sees: id, title, image in the sample folder.
+/// The ids predate the current characters and stay so placed stickers keep
+/// working; the server renames the rows and replaces the image on start.
 pub const SAMPLE_STICKERS: [(&str, &str, &str); 3] = [
-    ("pochita", "포치타", "pochita.png"),
-    ("2026_11_24_08_15", "디무", "dimoo.png"),
-    ("2026_11_24_08_16", "토끼 인형", "rabbit.png"),
+    ("pochita", "김입덕", "ipduk.png"),
+    ("2026_11_24_08_15", "김입덕의 친구", "ipduk-friend.png"),
+    ("2026_11_24_08_16", "전타쿠", "jeontaku.png"),
 ];
 
 /// JSON keys in `stickers.metadata` and `ml_jobs.input`.
