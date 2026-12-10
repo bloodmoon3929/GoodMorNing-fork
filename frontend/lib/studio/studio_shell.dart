@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
-import 'study_session.dart';
 
 const studioInk = Color(0xff172842);
 const studioAccent = Color(0xffae470a);
@@ -32,13 +31,21 @@ class StudioShell extends StatelessWidget {
     required this.connected,
     required this.loading,
     required this.nearbyActive,
+    this.onHelp,
+    this.friendAlerts = 0,
     required this.body,
   });
 
   final int tab;
   final ValueChanged<int> onNavigate;
   final VoidCallback onNearby, onAccount, onReconnect, onFriends;
+
+  /// Replays the current screen's first-visit guide.
+  final VoidCallback? onHelp;
   final bool nearbyActive, connected, loading;
+
+  /// New friend requests and guestbook notes, shown as a badge on 친구.
+  final int friendAlerts;
   final String accountLabel;
   final Widget Function(bool wide) body;
 
@@ -51,16 +58,7 @@ class StudioShell extends StatelessWidget {
     ),
   );
 
-  Widget _toolbar(
-    BuildContext context, {
-    required bool wide,
-    required double width,
-  }) {
-    final compactStudy =
-        !wide &&
-        (width < 320 || MediaQuery.textScalerOf(context).scale(14) > 18);
-    final study = StudyControl(compact: compactStudy);
-
+  Widget _toolbar(BuildContext context, {required bool wide}) {
     return Material(
       color: Colors.white,
       child: Padding(
@@ -90,7 +88,12 @@ class StudioShell extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.refresh, size: 20),
                   ),
-              if (!wide) study,
+              if (onHelp != null)
+                IconButton(
+                  tooltip: '이 화면 안내 보기',
+                  onPressed: onHelp,
+                  icon: const Icon(Icons.help_outline, color: studioInk),
+                ),
               IconButton(
                 tooltip: Api.demo
                     ? '시연 레이더'
@@ -103,7 +106,6 @@ class StudioShell extends StatelessWidget {
                   child: const Icon(Icons.radar, color: studioAccent),
                 ),
               ),
-              if (wide) study,
               IconButton(
                 tooltip: accountLabel,
                 onPressed: onAccount,
@@ -161,7 +163,14 @@ class StudioShell extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: ListTile(
-                          leading: const Icon(Icons.people_outline),
+                          leading: ExcludeSemantics(
+                            // The count is visual; the button keeps the name 친구.
+                            child: Badge.count(
+                              count: friendAlerts,
+                              isLabelVisible: friendAlerts > 0,
+                              child: const Icon(Icons.people_outline),
+                            ),
+                          ),
                           title: const Text('친구'),
                           onTap: onFriends,
                         ),
@@ -172,7 +181,7 @@ class StudioShell extends StatelessWidget {
               Expanded(
                 child: Column(
                   children: [
-                    _toolbar(context, wide: wide, width: constraints.maxWidth),
+                    _toolbar(context, wide: wide),
                     const Divider(height: 1, color: studioLine),
                     Expanded(
                       child: Center(
@@ -222,8 +231,14 @@ class StudioShell extends StatelessWidget {
                     ),
                     label: _tabs[0],
                   ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.people_outline),
+                  NavigationDestination(
+                    icon: ExcludeSemantics(
+                      child: Badge.count(
+                        count: friendAlerts,
+                        isLabelVisible: friendAlerts > 0,
+                        child: const Icon(Icons.people_outline),
+                      ),
+                    ),
                     label: '친구',
                   ),
                   NavigationDestination(

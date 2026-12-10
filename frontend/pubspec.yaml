@@ -26,6 +26,7 @@ flutter:
     - assets/samples/
     - assets/samples/gallery/
     - assets/safe/
+    - intro/
     - assets/fonts/LICENSE-Pretendard.txt
     - assets/fonts/LICENSE-Nanum.txt
   shaders:

@@ -8,6 +8,7 @@ import 'notebook_model.dart';
 import 'notebook_repository.dart';
 import 'notebook_screen.dart';
 import 'notebook_view_model.dart';
+import 'page_guide.dart';
 import 'safe_view.dart';
 
 /// Home: the collector's safe. Turning the dial swings the 3D door open on
@@ -116,38 +117,44 @@ class _CabinetScreenState extends State<CabinetScreen> {
         board: Stack(
           children: [
             Positioned.fill(
-              child: SafeView(
-                open: unlocked && !editing,
-                color: doorColor(style['color']),
-                compact: style['size'] == 'compact',
-                books: widget.books,
-                onUnlock: editing
-                    ? null
-                    : () {
-                        StudySession.instance.action('safe_unlock');
-                        setState(() => unlocked = true);
-                      },
-                onLock: editing
-                    ? null
-                    : () {
-                        StudySession.instance.action('safe_close');
-                        setState(() => unlocked = false);
-                      },
-                onOpenBook: widget.onOpenBook,
-                onNewBook: widget.connected ? widget.onNewBook : null,
-                door: doc.items.isNotEmpty || doc.photos.isNotEmpty || editing
-                    ? _doorBoard(doc, model)
-                    : null,
+              child: GuideTarget(
+                id: 'home.safe',
+                child: SafeView(
+                  open: unlocked && !editing,
+                  color: doorColor(style['color']),
+                  compact: style['size'] == 'compact',
+                  books: widget.books,
+                  onUnlock: editing
+                      ? null
+                      : () {
+                          StudySession.instance.action('safe_unlock');
+                          setState(() => unlocked = true);
+                        },
+                  onLock: editing
+                      ? null
+                      : () {
+                          StudySession.instance.action('safe_close');
+                          setState(() => unlocked = false);
+                        },
+                  onOpenBook: widget.onOpenBook,
+                  onNewBook: widget.connected ? widget.onNewBook : null,
+                  door: doc.items.isNotEmpty || doc.photos.isNotEmpty || editing
+                      ? _doorBoard(doc, model)
+                      : null,
+                ),
               ),
             ),
             if (!editing && widget.connected && model.document != null)
               Positioned(
                 top: 0,
                 right: 0,
-                child: FilledButton.tonalIcon(
-                  onPressed: model.busy ? null : _decorate,
-                  icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
-                  label: const Text('금고 꾸미기'),
+                child: GuideTarget(
+                  id: 'home.decorate',
+                  child: FilledButton.tonalIcon(
+                    onPressed: model.busy ? null : _decorate,
+                    icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
+                    label: const Text('금고 꾸미기'),
+                  ),
                 ),
               ),
           ],

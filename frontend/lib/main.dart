@@ -5,7 +5,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'collectors/collector_records.dart';
 import 'collectors/collector_screens.dart';
+import 'collectors/friend_alerts.dart';
 import 'demo/demo_data_page.dart';
 import 'studio/sticker_dialog.dart';
 import 'studio_dialog.dart';
@@ -19,6 +21,8 @@ import 'studio/notebook_model.dart';
 import 'studio/notebook_repository.dart';
 import 'studio/notebook_screen.dart';
 import 'studio/notebook_view_model.dart';
+import 'studio/intro_cards.dart';
+import 'studio/page_guide.dart';
 import 'studio/sample_notebooks.dart';
 import 'studio/studio_shell.dart';
 import 'studio/study_session.dart';
@@ -178,6 +182,12 @@ class _StudioState extends State<Studio> {
   void initState() {
     super.initState();
     nearby.addListener(nearbyChanged);
+    friendAlerts.addListener(friendsChanged);
+    friendAlerts.start();
+    // First visit: swipe through the intro pictures, if there are any.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) IntroCards.maybeShow(context);
+    });
     load();
     poll = Timer.periodic(const Duration(seconds: 2), (_) => pollJobs());
   }
@@ -185,11 +195,25 @@ class _StudioState extends State<Studio> {
   @override
   void dispose() {
     nearby.removeListener(nearbyChanged);
+    friendAlerts.removeListener(friendsChanged);
+    friendAlerts.stop();
     nearby.stop();
     poll?.cancel();
     notebook.dispose();
     cabinet.dispose();
     super.dispose();
+  }
+
+  final friendAlerts = FriendAlerts.instance;
+  int friendArrivalSerial = 0;
+
+  void friendsChanged() {
+    if (!mounted) return;
+    setState(() {});
+    if (friendAlerts.arrivalSerial != friendArrivalSerial) {
+      friendArrivalSerial = friendAlerts.arrivalSerial;
+      if (friendAlerts.arrival case final text?) notify(text);
+    }
   }
 
   void nearbyChanged() {
@@ -662,7 +686,17 @@ class _StudioState extends State<Studio> {
       final account = await Api.get('/auth/me');
       if (!mounted) return;
       if (account['kind'] == 'member') {
-        await openCollectorFriends(context);
+        // Go where the new thing is: the guestbook when only a note came.
+        if (friendAlerts.notes > 0 && friendAlerts.requests == 0) {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const GuestbookPage()),
+          );
+        } else {
+          friendAlerts.markRequestsSeen();
+          await openCollectorFriends(context);
+        }
+        friendAlerts.check();
       } else {
         await showAccount();
       }
@@ -741,6 +775,8 @@ class _StudioState extends State<Studio> {
       connected: health != null,
       loading: loading,
       nearbyActive: nearby.active,
+      friendAlerts: friendAlerts.count,
+      onHelp: () => PageGuide.instance.show(context, guidePage),
       body: (wide) => switch (tab) {
         0 => ListenableBuilder(
           listenable: notebook,
@@ -809,6 +845,14 @@ class _StudioState extends State<Studio> {
       },
     );
   }
+
+  /// The screen the first-visit guide describes.
+  String get guidePage => switch (tab) {
+    0 => 'home',
+    1 => 'treasure',
+    2 => bookOpen ? 'diary.open' : 'diary',
+    _ => 'browse',
+  };
 
   Widget assetCard(Map<String, dynamic> asset, {bool compact = false}) =>
       InkWell(
@@ -1105,13 +1149,16 @@ class _StudioState extends State<Studio> {
               ),
             ),
             const SizedBox(width: 12),
-            FilledButton.icon(
-              onPressed: libraryPolaroids ? addPolaroid : createSticker,
-              icon: Icon(
-                libraryPolaroids ? Icons.add_a_photo_outlined : Icons.add,
-                size: 18,
+            GuideTarget(
+              id: 'treasure.create',
+              child: FilledButton.icon(
+                onPressed: libraryPolaroids ? addPolaroid : createSticker,
+                icon: Icon(
+                  libraryPolaroids ? Icons.add_a_photo_outlined : Icons.add,
+                  size: 18,
+                ),
+                label: Text(libraryPolaroids ? '폴라로이드 추가' : '스티커 만들기'),
               ),
-              label: Text(libraryPolaroids ? '폴라로이드 추가' : '스티커 만들기'),
             ),
           ],
         ),
@@ -1121,27 +1168,30 @@ class _StudioState extends State<Studio> {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(
-                  value: false,
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                  label: Text('스티커 ${stickerAssets.length}'),
-                ),
-                ButtonSegment(
-                  value: true,
-                  icon: const Icon(Icons.photo_outlined, size: 18),
-                  label: Text('폴라로이드 ${polaroidAssets.length}'),
-                ),
-              ],
-              selected: {libraryPolaroids},
-              onSelectionChanged: (value) {
-                StudySession.instance.action(
-                  value.first ? 'treasure_polaroids' : 'treasure_stickers',
-                );
-                setState(() => libraryPolaroids = value.first);
-              },
+            GuideTarget(
+              id: 'treasure.tabs',
+              child: SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                    label: Text('스티커 ${stickerAssets.length}'),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    icon: const Icon(Icons.photo_outlined, size: 18),
+                    label: Text('폴라로이드 ${polaroidAssets.length}'),
+                  ),
+                ],
+                selected: {libraryPolaroids},
+                onSelectionChanged: (value) {
+                  StudySession.instance.action(
+                    value.first ? 'treasure_polaroids' : 'treasure_stickers',
+                  );
+                  setState(() => libraryPolaroids = value.first);
+                },
+              ),
             ),
             DropdownButton<TreasureSort>(
               value: librarySort,

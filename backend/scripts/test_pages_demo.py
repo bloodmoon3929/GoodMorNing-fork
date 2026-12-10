@@ -92,13 +92,9 @@ with tempfile.TemporaryDirectory() as temp:
         expect(page.get_by_role('heading', name='수집가 소개')).to_be_visible()
         print('Radar, diary guestbook and friend request passed.', flush=True)
         open_url('')
+        # The usage-study control was removed; nothing starts recording.
+        expect(page.get_by_role('button', name='측정 시작', exact=True)).to_have_count(0)
         assert page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('gm-study-v1:')).length") == 0
-        page.get_by_role('button', name='측정 시작', exact=True).click()
-        page.get_by_role('button', name='취소', exact=True).click()
-        assert page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('gm-study-v1:')).length") == 0
-        page.get_by_role('button', name='측정 시작', exact=True).click()
-        page.get_by_role('button', name='측정 시작', exact=True).last.click()
-        expect(page.get_by_role('button', name='측정 종료')).to_be_visible()
         page.get_by_role('button', name='시연 레이더', exact=True).click()
         page.get_by_role('button', name='ETRI 더미 레이더 보기').click()
         expect(page.get_by_role('button', name=re.compile('ETRI 더미 수집가 ·'))).to_be_visible()
@@ -126,25 +122,8 @@ with tempfile.TemporaryDirectory() as temp:
         page.get_by_role('button', name='방문한 다이어리', exact=True).click()
         page.get_by_role('button', name=re.compile('ETRI 더미 다이어리')).click()
         expect(page.get_by_text('ETRI 더미 다이어리', exact=True)).to_be_visible()
-        open_url('')
-        page.get_by_role('button', name='측정 종료').click()
-        page.get_by_role('button', name='측정 기록', exact=True).click()
-        with page.expect_download() as downloaded:
-            page.get_by_role('button', name=re.compile(r'\d{4}-\d{2}-\d{2}')).click()
-        document = json.loads(downloaded.value.path().read_text())
-        events = document['events']
-        assert document['ended_at'] and not document['storage_incomplete']
-        assert events[0]['event'] == 'session_start' and events[-1]['event'] == 'session_end'
-        assert [event['seq'] for event in events] == list(range(1, len(events) + 1))
-        assert any(event['event'] == 'session_resumed' for event in events)
-        assert {'safe', 'radar', 'sample_diary', 'guestbook', 'friends', 'diary_visits'} <= {
-            event['screen'] for event in events if event['event'] == 'screen_view'
-        }
-        assert {'friend_request', 'guestbook_save'} <= {event.get('target') for event in events}
-        assert any(event['event'] == 'pointer' and 0 <= event['data']['x_pct'] <= 100 for event in events)
-        assert 'ETRI 방문 인사' not in json.dumps(document, ensure_ascii=False)
-        assert '시연 수집가' not in json.dumps(document, ensure_ascii=False)
-        print('ETRI visits, desktop friends and consented study export passed.', flush=True)
+        assert page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('gm-study-v1:')).length") == 0
+        print('ETRI visits and desktop friends passed without a study session.', flush=True)
         open_url('admin/')
         expect(page.get_by_text('이 브라우저의 시연 저장소')).to_be_visible()
         expect(page.get_by_role('group', name=re.compile('방명록 인사 1개'))).to_be_visible()
@@ -381,6 +360,8 @@ with tempfile.TemporaryDirectory() as temp:
         for delta in range(10, 61, 10):
             cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x - delta, 'y': y}]})
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        # Swiping past the last page shows the back cover; add a page from it.
+        page.get_by_role('button', name='새 장 추가', exact=True).tap()
         expect(page.get_by_role('button', name='왼쪽 모서리, 이전 장')).to_be_visible()
         page.get_by_role('button', name='다이어리 목록', exact=True).tap()
         page.get_by_role('button', name='나의 수집 다이어리 펼치기', exact=True).tap()
@@ -400,13 +381,15 @@ with tempfile.TemporaryDirectory() as temp:
         before = reading_area.bounding_box()
         x = round(before['x'] + before['width'] * .52)
         y = round(before['y'] + before['height'] * .46)
+        # The mobile diary fits the screen: nothing below needs a drag to see,
+        # and a diagonal swipe neither scrolls nor turns the page.
+        assert page.evaluate('document.scrollingElement.scrollHeight <= innerHeight + 1')
+        expect(page.get_by_role('button', name='장 선택', exact=True)).to_be_in_viewport()
         touch_drag(x, y, -62, -55)
         page.wait_for_timeout(380)
-        scrolled = reading_area.bounding_box()
-        assert scrolled['y'] < before['y'] - 12, (before, scrolled)
+        still = reading_area.bounding_box()
+        assert abs(still['y'] - before['y']) <= 2, (before, still)
         expect(page.get_by_text('2번째 장', exact=True)).to_be_visible()
-        touch_drag(x, y - 48, 0, 150)
-        page.wait_for_timeout(420)
 
         drawer = page.get_by_role('button', name='보물함', exact=True)
         before = reading_area.bounding_box()
@@ -442,42 +425,27 @@ with tempfile.TemporaryDirectory() as temp:
         assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
         open_url('')
 
-        def mobile_header_anchors(study_label):
+        def mobile_header_anchors():
             radar = page.get_by_role('button', name='시연 레이더', exact=True)
             account = page.get_by_role('button', name='시연 저장소', exact=True)
-            study = page.get_by_role('button', name=study_label, exact=True)
-            for control in (radar, account, study):
+            help_button = page.get_by_role('button', name='이 화면 안내 보기', exact=True)
+            for control in (radar, account, help_button):
                 expect(control).to_be_in_viewport()
             radar_box = radar.bounding_box()
             account_box = account.bounding_box()
-            study_box = study.bounding_box()
+            help_box = help_button.bounding_box()
             width = page.evaluate('innerWidth')
             assert 0 <= width - (account_box['x'] + account_box['width']) <= 12, account_box
             assert abs(account_box['x'] - (radar_box['x'] + radar_box['width'])) <= 4, (radar_box, account_box)
-            assert study_box['x'] + study_box['width'] <= radar_box['x'] + 1, (study_box, radar_box)
+            assert help_box['x'] + help_box['width'] <= radar_box['x'] + 1, (help_box, radar_box)
             assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
-            return radar_box['x'], account_box['x']
 
         for mobile_width in (280, 320, 360, 390):
             page.set_viewport_size({'width': mobile_width, 'height': 844})
-            idle = mobile_header_anchors('측정 시작')
-            page.get_by_role('button', name='측정 시작', exact=True).tap()
-            page.get_by_role('button', name='측정 시작', exact=True).last.tap()
-            active = mobile_header_anchors('측정 종료')
-            assert all(abs(a - b) <= 1 for a, b in zip(idle, active)), (idle, active)
-            page.get_by_role('button', name='측정 종료', exact=True).tap()
-            stopped = mobile_header_anchors('측정 시작')
-            assert all(abs(a - b) <= 1 for a, b in zip(idle, stopped)), (idle, stopped)
-        print('Mobile radar and account stayed adjacent at the right edge in every study state.', flush=True)
+            mobile_header_anchors()
+        print('Mobile radar and account stayed adjacent at the right edge.', flush=True)
 
-        page.get_by_role('button', name='측정 시작', exact=True).tap()
-        page.get_by_role('button', name='측정 시작', exact=True).last.tap()
-        expect(page.get_by_role('button', name='측정 종료')).to_be_visible()
         page.get_by_role('button', name='시연 레이더', exact=True).tap()
         expect(page.get_by_role('button', name='시연 레이더 켜기')).to_be_visible()
-        mobile_events = page.evaluate("""() => Object.entries(localStorage)
-          .filter(([key]) => /^gm-study-v1:[^:]+:[0-9]+$/.test(key))
-          .map(([, value]) => JSON.parse(value))""")
-        assert any(row['event'] == 'pointer' and row['data']['kind'] == 'touch' for row in mobile_events)
-        print('Mobile book dimensions, touch measurement and browser isolation passed.', flush=True)
+        print('Mobile book dimensions and browser isolation passed.', flush=True)
         browser.close()

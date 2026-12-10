@@ -126,6 +126,123 @@ class DiaryCover extends StatelessWidget {
   );
 }
 
+/// Back of the closed diary, shown after turning past the last page: the
+/// cover mirrored so the spine sits on the right, with ways to add a page or
+/// go back.
+class DiaryBackCover extends StatelessWidget {
+  const DiaryBackCover({
+    super.key,
+    required this.title,
+    this.onAddPage,
+    this.onBack,
+  });
+  final String title;
+  final VoidCallback? onAddPage, onBack;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, size) {
+      final w = size.maxWidth;
+      final spine = math.max(22.0, w * .13);
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: -7,
+            top: 6,
+            right: spine,
+            bottom: -7,
+            child: Transform.flip(
+              flipX: true,
+              child: const CustomPaint(painter: _PageBlock()),
+            ),
+          ),
+          Positioned.fill(
+            child: Transform.flip(
+              flipX: true,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(7),
+                    right: Radius.circular(16),
+                  ),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xff3e766d), diaryLeather, diaryLeatherDark],
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x55203630),
+                      blurRadius: 14,
+                      offset: Offset(-4, 9),
+                    ),
+                  ],
+                ),
+                child: CustomPaint(painter: _CoverDetail(spine)),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 18,
+            right: spine + 18,
+            top: 0,
+            bottom: 0,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.auto_stories_rounded,
+                  size: 30,
+                  color: Color(0xfff3dca0),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xfff6ead2),
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '마지막 장까지 다 봤어요',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Color(0xffd5e4de), fontSize: 13),
+                ),
+                const SizedBox(height: 18),
+                if (onAddPage != null)
+                  FilledButton.icon(
+                    onPressed: onAddPage,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xfff6ead2),
+                      foregroundColor: diaryLeatherDark,
+                    ),
+                    icon: const Icon(Icons.note_add_outlined, size: 18),
+                    label: const Text('새 장 추가'),
+                  ),
+                if (onBack != null)
+                  TextButton.icon(
+                    onPressed: onBack,
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xffffedcc),
+                    ),
+                    icon: const Icon(Icons.turn_right, size: 18),
+                    label: const Text('마지막 장으로'),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
 class _Label extends StatelessWidget {
   const _Label({required this.title, this.hint, this.onTitleTap});
   final String title;
