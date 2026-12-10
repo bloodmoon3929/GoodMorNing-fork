@@ -27,6 +27,22 @@ class NotebookImage extends StatefulWidget {
     _NotebookImageState._ready.remove(path);
   }
 
+  /// Loads the pictures on [page] ahead of time into the same cache the
+  /// page uses, so it appears complete when opened or turned to.
+  static void warm(NotebookDocument? page) {
+    if (page == null) return;
+    for (final item in [...page.items, ...page.photos]) {
+      final ref = item['preview'] ?? item['file'];
+      final path = NotebookRepository.thumbnailPath(ref);
+      if (path == null || _NotebookImageState._ready.containsKey(path)) {
+        continue;
+      }
+      Api.image(path).then((bytes) {
+        _NotebookImageState._remember(path, bytes);
+      }, onError: (_) {});
+    }
+  }
+
   @override
   State<NotebookImage> createState() => _NotebookImageState();
 }
@@ -35,6 +51,11 @@ class _NotebookImageState extends State<NotebookImage> {
   /// Images already decoded once, drawn immediately (no placeholder flash)
   /// when a page is rebuilt during a turn.
   static final _ready = <String, Uint8List>{};
+
+  static void _remember(String path, Uint8List bytes) {
+    if (_ready.length > 240) _ready.remove(_ready.keys.first);
+    _ready[path] = bytes;
+  }
 
   String? _path;
   Future<Uint8List>? _bytes;
@@ -67,8 +88,7 @@ class _NotebookImageState extends State<NotebookImage> {
     }
     final bytes = publicImage == path ? _publicBytes(path) : Api.image(path);
     _bytes = bytes.then((value) {
-      if (_ready.length > 240) _ready.remove(_ready.keys.first);
-      _ready[path] = value;
+      _remember(path, value);
       return value;
     });
   }
