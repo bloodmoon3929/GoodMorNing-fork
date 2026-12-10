@@ -19,6 +19,10 @@ from .process import Recorder
 _segment_lock = Lock()
 
 
+# How much the learned-depth (or silhouette) relief is raised; 1.0 was the
+# SAM 3D sample height, which felt flat on the diary page.
+RELIEF_SCALE = 1.3
+
 def normalized_image(raw: bytes, *, sticker=False):
     try:
         image = Image.open(io.BytesIO(raw))
@@ -118,7 +122,8 @@ def generate(image_path, output, segmenter, options, progress, estimator=None):
     if depth_source != 'silhouette-distance':
         ys, xs = np.nonzero(alpha > .5)
         relief = .085 * max(np.ptp(ys) + 1, np.ptp(xs) + 1) / L
-    args = SimpleNamespace(border=.035, smooth=.05, round=.04, base=.03, relief=relief, fade=.06)
+    # Users found the bulge too shallow: raise the depth relief by RELIEF_SCALE.
+    args = SimpleNamespace(border=.035, smooth=.05, round=.04, base=.03, relief=relief * RELIEF_SCALE, fade=.06)
     maps = geometry.crop_to(geometry.make_maps(color * alpha[..., None], alpha, depth, L, args), 8)
     if not np.all(np.isfinite(maps['height'])):
         raise ValueError('표면을 계산하지 못했습니다. 다른 사진을 선택해 주세요.')

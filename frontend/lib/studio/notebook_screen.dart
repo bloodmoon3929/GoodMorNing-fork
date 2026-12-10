@@ -370,9 +370,16 @@ class _NotebookScreenState extends State<NotebookScreen> {
         editor: editing ? BookBoard(document: doc, model: model) : null,
         decorateCurrentPage: drawerOpen ? _droppablePage : null,
         overlay: editing
-            ? _EditTools(model: model, wide: widget.wide)
+            ? _EditTools(
+                model: model,
+                wide: widget.wide,
+                onAddPhoto: () => _addPhoto(context),
+              )
             : widget.open && model.document != null
-            ? _EditTab(onEdit: model.busy ? null : model.edit)
+            ? _EditTab(
+                onEdit: model.busy ? null : model.edit,
+                onAddPhoto: model.busy ? null : () => _addPhoto(context),
+              )
             : null,
       );
       final showBackCover =
@@ -1134,51 +1141,83 @@ Future<void> _tape(BuildContext context, NotebookViewModel model) =>
     );
 
 /// A paper bookmark tab on the open page that starts editing it.
+/// Tabs on the top edge of the page while reading: tape a polaroid on the
+/// spot (camera or photo) and edit the page.
 class _EditTab extends StatelessWidget {
-  const _EditTab({required this.onEdit});
-  final VoidCallback? onEdit;
+  const _EditTab({required this.onEdit, required this.onAddPhoto});
+  final VoidCallback? onEdit, onAddPhoto;
+
+  Widget _tab({
+    required String label,
+    required String text,
+    required IconData icon,
+    required Color color,
+    required VoidCallback? onTap,
+  }) => Semantics(
+    button: true,
+    excludeSemantics: true,
+    label: label,
+    onTap: onTap,
+    child: GestureDetector(
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: const BorderRadius.vertical(
+              bottom: Radius.circular(8),
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x33000000),
+                blurRadius: 4,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: Colors.white),
+              const SizedBox(height: 2),
+              Text(
+                text,
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Align(
     alignment: Alignment.topRight,
     child: Padding(
       padding: const EdgeInsets.only(right: 34),
-      child: Semantics(
-        button: true,
-        excludeSemantics: true,
-        label: '이 장 편집',
-        onTap: onEdit,
-        child: GestureDetector(
-          onTap: onEdit,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
-              decoration: const BoxDecoration(
-                color: studioAccent,
-                borderRadius: BorderRadius.vertical(bottom: Radius.circular(8)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Color(0x33000000),
-                    blurRadius: 4,
-                    offset: Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.edit_outlined, size: 17, color: Colors.white),
-                  SizedBox(height: 2),
-                  Text(
-                    '편집',
-                    style: TextStyle(color: Colors.white, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _tab(
+            label: '폴라로이드 바로 붙이기',
+            text: '사진',
+            icon: Icons.add_a_photo_outlined,
+            color: const Color(0xff337668),
+            onTap: onAddPhoto,
           ),
-        ),
+          const SizedBox(width: 6),
+          _tab(
+            label: '이 장 편집',
+            text: '편집',
+            icon: Icons.edit_outlined,
+            color: studioAccent,
+            onTap: onEdit,
+          ),
+        ],
       ),
     ),
   );
@@ -1186,9 +1225,16 @@ class _EditTab extends StatelessWidget {
 
 /// Edit controls taped to the bottom of the page being edited.
 class _EditTools extends StatelessWidget {
-  const _EditTools({required this.model, required this.wide});
+  const _EditTools({
+    required this.model,
+    required this.wide,
+    required this.onAddPhoto,
+  });
   final NotebookViewModel model;
   final bool wide;
+
+  /// Picks or takes a photo and tapes it on the page as a polaroid.
+  final VoidCallback onAddPhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -1208,6 +1254,11 @@ class _EditTools extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 2,
               children: [
+                TextButton.icon(
+                  onPressed: busy ? null : onAddPhoto,
+                  icon: const Icon(Icons.add_a_photo_outlined, size: 17),
+                  label: const Text('폴라로이드'),
+                ),
                 TextButton.icon(
                   onPressed: busy ? null : () => _paper(context, model),
                   icon: const Icon(Icons.texture, size: 17),
