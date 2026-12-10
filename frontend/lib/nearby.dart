@@ -12,6 +12,7 @@ import 'studio/studio_shell.dart';
 import 'collectors/collector_repository.dart';
 import 'collectors/collector_records.dart';
 import 'collectors/collector_screens.dart';
+import 'collectors/diary_sharing.dart';
 
 import 'collectors/etri_demo.dart';
 import 'studio/study_session.dart';
@@ -99,9 +100,6 @@ class NearbyController extends ChangeNotifier {
       ? '${seconds ~/ 60}분'
       : '${seconds ~/ 3600}시간';
 
-  /// Note about the diary published together with sharing, if any.
-  String? diaryNote;
-  bool _publishedDiary = false;
   int get count => groups.fold(0, (sum, group) => sum + group.count);
   String? _lease;
   String _origin = '', _token = '';
@@ -222,8 +220,6 @@ class NearbyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Starts location sharing for [duration] and, when [diaryPage] is given,
-  /// publishes that diary page for as long as sharing stays on.
   void previewEtri() {
     if (active || starting) return;
     _position = etriDemoPosition;
@@ -235,7 +231,9 @@ class NearbyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> start({String? diaryPage, RadarPosition? manual}) async {
+  /// Starts location sharing for [duration]. Which diaries nearby collectors
+  /// see is chosen separately (레이더에 보여 줄 다이어리).
+  Future<void> start({RadarPosition? manual}) async {
     if (active || starting) return;
     if (Api.demo) {
       final epoch = ++_epoch;
@@ -252,9 +250,6 @@ class NearbyController extends ChangeNotifier {
       }
       notifyListeners();
       await _loadCollectors(epoch);
-      if (epoch == _epoch && diaryPage != null) {
-        await _publishDiary(epoch, diaryPage);
-      }
       return;
     }
     if (!web.window.isSecureContext ||
@@ -320,36 +315,8 @@ class NearbyController extends ChangeNotifier {
       _schedule(epoch);
       unawaited(_watch(epoch, lease));
       notifyListeners();
-      if (diaryPage != null) unawaited(_publishDiary(epoch, diaryPage));
     } catch (error) {
       if (epoch == _epoch) stop(_requestError(error));
-    }
-  }
-
-  Future<void> _publishDiary(int epoch, String page) async {
-    try {
-      await const CollectorRepository().publish(page);
-      if (epoch != _epoch) {
-        // Sharing ended while publishing; take the diary down again.
-        unawaited(_hideDiary());
-        return;
-      }
-      _publishedDiary = true;
-      diaryNote = Api.demo
-          ? '다이어리 장의 공유 상태는 이 브라우저에만 기록돼요.'
-          : '보던 다이어리 장도 공유하는 동안 공개돼요.';
-    } catch (error) {
-      if (epoch != _epoch) return;
-      diaryNote = '다이어리는 공개하지 못했어요: ${Api.errorMessage(error)}';
-    }
-    notifyListeners();
-  }
-
-  Future<void> _hideDiary() async {
-    try {
-      await const CollectorRepository().publish(null);
-    } catch (_) {
-      /* Best effort; the next share replaces the published page. */
     }
   }
 
@@ -491,7 +458,6 @@ class NearbyController extends ChangeNotifier {
     _manual = null;
     updatedAt = null;
     remainingSeconds = null;
-    diaryNote = null;
     message =
         reason ??
         (Api.demo
@@ -499,10 +465,6 @@ class NearbyController extends ChangeNotifier {
             : '위치 공유를 껐어요. 연결이 끊긴 경우에도 서버에서 90초 안에 만료돼요.');
     notifyListeners();
     if (lease != null) unawaited(_closeLease(origin, token, lease));
-    if (_publishedDiary) {
-      _publishedDiary = false;
-      unawaited(_hideDiary());
-    }
   }
 }
 
@@ -531,10 +493,8 @@ class RadarGroup {
 }
 
 class NearbyPage extends StatefulWidget {
-  const NearbyPage({super.key, this.diaryPage});
+  const NearbyPage({super.key});
 
-  /// Diary page to publish while sharing is on (the page last being read).
-  final String? diaryPage;
   @override
   State<NearbyPage> createState() => _NearbyPageState();
 }
@@ -846,7 +806,7 @@ class _NearbyPageState extends State<NearbyPage> {
                     title: const Text('서로 켠 동안만 보여요'),
                     content: const SingleChildScrollView(
                       child: Text(
-                        '고른 공유 시간 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 같은 구간의 수집가는 묶어서 보여요. 공유를 켜면 보던 다이어리 장과 닉네임도 공개되고, 공유를 끄면 다이어리 공개도 꺼져요. 좌표나 정확한 거리는 공개하지 않아요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버의 임시 위치 테이블에서 처리해요. 다른 앱·탭 이동, 로그아웃, 고른 시간이 지나면 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. 이동 이력은 보관하지 않아요.',
+                        '고른 공유 시간 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 같은 구간의 수집가는 묶어서 보여요. \"레이더에 보여 줄 다이어리\"로 고른 다이어리와 닉네임은 서로 공유 중일 때만 보여요(친구에게 보여 줄 다이어리는 친구 화면에서 따로 골라요). 좌표나 정확한 거리는 공개하지 않아요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버의 임시 위치 테이블에서 처리해요. 다른 앱·탭 이동, 로그아웃, 고른 시간이 지나면 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. 이동 이력은 보관하지 않아요.',
                       ),
                     ),
                     actions: [
@@ -945,13 +905,23 @@ class _NearbyPageState extends State<NearbyPage> {
                     ],
                   ),
                   Text(
-                    '${controller.duration == 0 ? '앱을 켜 둔 동안' : '이번 ${NearbyController.durationLabel(controller.duration)} 동안'} 내 대략적인 거리·방향이 공유 중인 사람들에게 표시되고, 보던 다이어리 장도 함께 공개돼요. 앱을 벗어나면 꺼지고 임시 위치는 종료되거나 만료되면 지워져요.',
+                    '${controller.duration == 0 ? '앱을 켜 둔 동안' : '이번 ${NearbyController.durationLabel(controller.duration)} 동안'} 내 대략적인 거리·방향과 레이더에 보여 줄 다이어리가 공유 중인 사람들에게 표시돼요. 앱을 벗어나면 꺼지고 임시 위치는 종료되거나 만료되면 지워져요.',
                     style: const TextStyle(
                       fontSize: 13,
                       height: 1.6,
                       color: muted,
                     ),
                   ),
+                  if (!Api.demo)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            chooseSharedDiaries(context, radar: true),
+                        icon: const Icon(Icons.auto_stories_outlined, size: 18),
+                        label: const Text('레이더에 보여 줄 다이어리'),
+                      ),
+                    ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: agreed,
@@ -1120,16 +1090,21 @@ class _NearbyPageState extends State<NearbyPage> {
                         : '수집가 변경 즉시 갱신 · 공유 약 ${_remaining(controller.remainingSeconds!)} 남음',
                     style: const TextStyle(fontSize: 12, color: muted),
                   ),
-                if (controller.diaryNote != null)
-                  Text(
-                    controller.diaryNote!,
-                    style: const TextStyle(fontSize: 12, color: muted),
-                  ),
                 const SizedBox(height: 6),
                 const Text(
                   '대략적인 구간이에요. 실제 거리·방향은 GPS 오차에 따라 달라질 수 있어요.',
                   style: TextStyle(fontSize: 12, color: muted, height: 1.5),
                 ),
+                if (!Api.demo && !controller.demoOnly)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          chooseSharedDiaries(context, radar: true),
+                      icon: const Icon(Icons.auto_stories_outlined, size: 18),
+                      label: const Text('레이더에 보여 줄 다이어리'),
+                    ),
+                  ),
               ],
             ];
             Widget column(List<Widget> children) => Column(
@@ -1192,10 +1167,7 @@ class _NearbyPageState extends State<NearbyPage> {
                           ? () {
                               setState(() => agreed = false);
                               StudySession.instance.action('radar_start');
-                              controller.start(
-                                diaryPage: widget.diaryPage,
-                                manual: manual,
-                              );
+                              controller.start(manual: manual);
                             }
                           : null,
                       icon: Icon(

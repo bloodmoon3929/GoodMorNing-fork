@@ -127,14 +127,22 @@ fn buildUploadRoutes() -> Router<AppState> {
         .layer(DefaultBodyLimit::disable())
 }
 
-/// Collectors (교류): publication, public diaries, guestbook, visits,
-/// friends and messages. Friend routes share one path parameter name: a
-/// public id for `request`, a thread id for `respond`.
-fn buildCollectorRoutes() -> Router<AppState> {
+/// What a collector publishes: 훔쳐보기 diaries, the one-page publication,
+/// and which diaries friends and the radar may see.
+fn buildSharingRoutes() -> Router<AppState> {
     Router::new()
         .route("/api/collectors/browse", get(collector_controller::listBrowse).post(collector_controller::publishBrowse))
         .route("/api/collectors/browse/{diary_id}/withdraw", post(collector_controller::withdrawBrowse))
         .route("/api/collectors/publication", get(collector_controller::readPublication).post(collector_controller::publishPage))
+        .route("/api/collectors/sharing", get(collector_controller::listSharing).post(collector_controller::updateSharing))
+        .route("/api/collectors/sharing/refresh", post(collector_controller::refreshSharing))
+}
+
+/// Collectors (교류): public diaries, guestbook, visits,
+/// friends and messages. Friend routes share one path parameter name: a
+/// public id for `request`, a thread id for `respond`.
+fn buildCollectorRoutes() -> Router<AppState> {
+    Router::new()
         .route("/api/collectors/diaries/{publicId}", get(collector_controller::openDiary))
         .route("/api/collectors/diaries/{publicId}/image/{slot}", get(collector_controller::serveDiaryImage))
         .route("/api/collectors/diaries/{publicId}/guestbook", get(collector_controller::readDiaryGuestbook).post(collector_controller::writeDiaryGuestbook))
@@ -145,6 +153,7 @@ fn buildCollectorRoutes() -> Router<AppState> {
         .route("/api/collectors/friends/{identifier}/request", post(friend_controller::requestFriend))
         .route("/api/collectors/friends/{identifier}/respond", post(friend_controller::respondToFriend))
         .route("/api/collectors/messages/{thread}", get(friend_controller::listMessages).post(friend_controller::sendMessage))
+        .merge(buildSharingRoutes())
 }
 
 /// The radar. Bodies are read by `RadarBody` (1 KiB, JSON errors).

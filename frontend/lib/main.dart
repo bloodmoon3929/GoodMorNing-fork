@@ -234,11 +234,7 @@ class _StudioState extends State<Studio> {
         context,
         MaterialPageRoute(
           settings: const RouteSettings(name: 'radar'),
-          builder: (_) => NearbyPage(
-            diaryPage: repository.storageKey(
-              notebook.document?.key ?? firstNotebookPage,
-            ),
-          ),
+          builder: (_) => const NearbyPage(),
         ),
       );
       if (login == true && mounted) await showAccount();

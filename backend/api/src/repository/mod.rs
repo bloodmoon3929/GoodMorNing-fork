@@ -47,7 +47,7 @@ pub use presence_repository::PresenceRepository;
 pub use reference_repository::ReferenceRepository;
 pub use safe_repository::SafeRepository;
 pub use search_service_client::{SearchOutcome, SearchServiceClient};
-pub use share_repository::ShareRepository;
+pub use share_repository::{ShareRepository, SharingRow};
 pub use social_provider_client::SocialProviderClient;
 pub use trash_repository::TrashRepository;
 pub use user_repository::UserRepository;

@@ -4,9 +4,10 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::constant::{CollectorPath, FriendshipStatus, PageItemField, RelationState, ResponseField, SocialField};
-use crate::model::{ChatMessage, Collector, FriendRecord, GuestbookEntry, SnapshotRow, VisitRecord};
+use crate::model::{ChatMessage, Collector, Diary, FriendRecord, GuestbookEntry, SnapshotRow, VisitRecord};
+use crate::repository::SharingRow;
 use crate::service::asset_presenter::formatTimestamp;
-use crate::service::diary_access::{OpenedDiary, browseReaderId};
+use crate::service::diary_access::{OpenedDiary, browseReaderId, sharedReaderId};
 
 /// `{id, name, title?}`.
 pub fn presentCard(collector: &Collector, diaryTitle: Option<&str>) -> Map<String, Value> {
@@ -17,6 +18,27 @@ pub fn presentCard(collector: &Collector, diaryTitle: Option<&str>) -> Map<Strin
         card.insert(ResponseField::Title.getText().to_owned(), Value::from(diaryTitle));
     }
     card
+}
+
+/// `{id, name, title?, reader_id}` of one diary shown on the radar.
+pub fn presentRadarCard(collector: &Collector, diaryId: Uuid, diaryTitle: Option<&str>) -> Value {
+    let mut card = presentCard(collector, diaryTitle);
+    card.insert("reader_id".to_owned(), json!(sharedReaderId(diaryId)));
+    Value::Object(card)
+}
+
+/// `[{reader_id, title}]` of the diaries a friend shows to friends.
+pub fn presentFriendDiaries(diaries: &[(Uuid, String)]) -> Value {
+    let diaries: Vec<Value> = diaries.iter()
+        .map(|(diaryId, title)| json!({"reader_id": sharedReaderId(*diaryId), ResponseField::Title.getText(): title}))
+        .collect();
+    Value::Array(diaries)
+}
+
+/// `{book, title, friends, radar}` of one of the member's diaries.
+pub fn presentSharing((diaryId, firstDiary, title, toFriends, onRadar): &SharingRow) -> Value {
+    let book = Diary::new(*diaryId, title.clone(), *firstDiary).getBookIdentifier();
+    json!({"book": book, ResponseField::Title.getText(): title, "friends": toFriends, "radar": onRadar})
 }
 
 pub fn presentPublication(pageKey: Option<&str>) -> Value {
@@ -99,9 +121,9 @@ pub fn presentVisit(visit: &VisitRecord, onRadarNearby: bool) -> Value {
     let available = visit.isAvailable(onRadarNearby);
     let title = visit.getTitle().filter(|_| available);
     let mut card = presentCard(visit.getOwner(), title);
-    let browse = visit.getBrowseDiary();
-    if let Some(diaryId) = browse {
-        card.insert("reader_id".to_owned(), json!(browseReaderId(diaryId)));
+    let readerId = visit.getBrowseDiary().map(browseReaderId).or_else(|| visit.getSharedDiary().map(sharedReaderId));
+    if let Some(readerId) = readerId {
+        card.insert("reader_id".to_owned(), json!(readerId));
     }
     card.insert(SocialField::VisitedAt.getText().to_owned(), Value::from(formatTimestamp(visit.getVisitedAt())));
     card.insert(SocialField::Available.getText().to_owned(), Value::from(available));

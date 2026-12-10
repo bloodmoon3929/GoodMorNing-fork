@@ -321,7 +321,9 @@ async fn diariesAreVisibleToFriendsAndNearbyCollectorsOnly() {
     server.shareAt(&faraway, FAR_AWAY).await;
     let nearbyCards = server.get("/api/nearby/collectors", &stranger).await;
     assert_eq!(nearbyCards.header("cache-control"), "no-store");
-    assert_eq!(nearbyCards.json(), json!([{"id": owner.publicId, "name": "주인", "title": "나의 수집 다이어리"}]));
+    let card = &nearbyCards.json()[0];
+    assert_eq!((card["id"].as_str(), card["name"].as_str(), card["title"].as_str()), (Some(owner.publicId.as_str()), Some("주인"), Some("나의 수집 다이어리")));
+    assert!(card["reader_id"].as_str().unwrap().starts_with("share-"), "each radar card opens its own diary");
     assert_eq!(server.get("/api/nearby/collectors", &faraway).await.json(), json!([]));
     assert_eq!(server.get(&diaryPath, &faraway).await.status, StatusCode::NOT_FOUND);
 
@@ -339,7 +341,7 @@ async fn diariesAreVisibleToFriendsAndNearbyCollectorsOnly() {
     let again = server.post(&format!("/api/collectors/friends/{}/request", owner.publicId), &stranger, json!({})).await.json();
     assert_eq!(again, json!({"id": thread, "state": "sent"}));
     let ownerFriends = server.get("/api/collectors/friends", &owner).await.json();
-    assert_eq!(ownerFriends, json!([{"id": stranger.publicId, "name": "이웃", "thread": thread, "state": "received", "published": false}]));
+    assert_eq!(ownerFriends, json!([{"id": stranger.publicId, "name": "이웃", "thread": thread, "state": "received", "published": false, "diaries": []}]));
     let selfRequest = server.post(&format!("/api/collectors/friends/{}/request", owner.publicId), &owner, json!({})).await;
     assert_eq!(selfRequest.status, StatusCode::UNPROCESSABLE_ENTITY);
     let notMine = server.post(&format!("/api/collectors/friends/{thread}/respond"), &stranger, json!({"accept": true})).await;
@@ -674,4 +676,58 @@ async fn a_new_collectors_starter_diary_shares_its_sample_media() {
         assert_eq!(server.get(row["image_path"].as_str().unwrap(), &viewer).await.status, StatusCode::OK);
     }
     server.stop().await;
+}
+
+/// Each diary is shown to friends and on the radar separately: diary A on
+/// the radar only, diary B to friends only.
+#[tokio::test]
+async fn friendsAndTheRadarSeeSeparatelyChosenDiaries() {
+    let server = startServer!();
+    let (owner, nearby, friend) = (server.createMember("주인").await, server.createMember("이웃").await, server.createMember("친구").await);
+    server.makeFriends(&owner, &friend).await;
+    server.savePage(&owner, "story:chiikawa", samplePage()).await;
+    let second = server.post("/api/notebook/books", &owner, json!({"title": "두 번째"})).await.json();
+    let secondBook = second["id"].as_str().unwrap().to_owned();
+    server.savePage(&owner, &format!("book:{secondBook}:page:1"), samplePage()).await;
+
+    let initial = server.get("/api/collectors/sharing", &owner).await.json();
+    assert_eq!(initial, json!([
+        {"book": "", "title": "나의 수집 다이어리", "friends": false, "radar": false},
+        {"book": secondBook, "title": "두 번째", "friends": false, "radar": false},
+    ]));
+    server.post("/api/collectors/sharing", &owner, json!({"book": "", "friends": false, "radar": true})).await;
+    let chosen = server.post("/api/collectors/sharing", &owner, json!({"book": secondBook, "friends": true, "radar": false})).await.json();
+    assert_eq!((chosen[0]["radar"].clone(), chosen[0]["friends"].clone()), (json!(true), json!(false)), "choosing B keeps A");
+    assert_eq!((chosen[1]["radar"].clone(), chosen[1]["friends"].clone()), (json!(false), json!(true)));
+
+    checkSeparateAudiences(&server, (&owner, &nearby, &friend)).await;
+
+    let hidden = server.post("/api/collectors/sharing", &owner, json!({"book": secondBook, "friends": false, "radar": false})).await.json();
+    assert_eq!(hidden[1]["friends"], json!(false));
+    let friendList = server.get("/api/collectors/friends", &friend).await.json();
+    assert_eq!(friendList[0]["diaries"], json!([]));
+    let notMine = server.post("/api/collectors/sharing", &nearby, json!({"book": secondBook, "friends": true, "radar": true})).await;
+    assert_eq!(notMine.status, StatusCode::NOT_FOUND);
+    let refreshed = server.post("/api/collectors/sharing/refresh", &owner, json!({"book": ""})).await.json();
+    assert_eq!(refreshed, json!({"refreshed": true}));
+    server.stop().await;
+}
+
+/// The nearby member sees only the radar diary; the friend only the friends' one.
+async fn checkSeparateAudiences(server: &TestServer, (owner, nearby, friend): (&Collector, &Collector, &Collector)) {
+    server.shareAt(owner, CITY_HALL).await;
+    server.shareAt(nearby, EAST_264_METERS).await;
+    let cards = server.get("/api/nearby/collectors", nearby).await.json();
+    assert_eq!((cards.as_array().unwrap().len(), cards[0]["title"].as_str()), (1, Some("나의 수집 다이어리")));
+    let radarDiary = cards[0]["reader_id"].as_str().unwrap().to_owned();
+    assert_eq!(server.get(&format!("/api/collectors/diaries/{radarDiary}"), nearby).await.status, StatusCode::OK);
+    assert_eq!(server.get(&format!("/api/collectors/diaries/{radarDiary}"), friend).await.status, StatusCode::NOT_FOUND, "a friend far away does not see the radar-only diary");
+
+    let friendList = server.get("/api/collectors/friends", friend).await.json();
+    let diaries = friendList[0]["diaries"].clone();
+    assert_eq!((diaries.as_array().unwrap().len(), diaries[0]["title"].as_str()), (1, Some("두 번째")));
+    let friendDiary = diaries[0]["reader_id"].as_str().unwrap().to_owned();
+    let opened = server.get(&format!("/api/collectors/diaries/{friendDiary}"), friend).await;
+    assert_eq!((opened.status, opened.json()["title"].as_str()), (StatusCode::OK, Some("두 번째")));
+    assert_eq!(server.get(&format!("/api/collectors/diaries/{friendDiary}"), nearby).await.status, StatusCode::NOT_FOUND, "a stranger nearby does not see the friends-only diary");
 }

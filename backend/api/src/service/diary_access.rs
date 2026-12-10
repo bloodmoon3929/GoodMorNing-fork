@@ -1,6 +1,7 @@
 //! Who may open another collector's published diary: the collector
 //! themselves, an accepted friend (when shared with friends), or a member
-//! sharing their radar within 1 km (when shown on the radar).
+//! sharing their radar within 1 km (when shown on the radar). Each diary is
+//! shown to friends and on the radar separately (`share-<diary id>`).
 
 use uuid::Uuid;
 
@@ -17,6 +18,7 @@ pub struct OpenedDiary {
     share: DiaryShare,
     friendship: Option<Friendship>,
     browse: bool,
+    perDiary: bool,
 }
 
 impl OpenedDiary {
@@ -36,6 +38,9 @@ impl OpenedDiary {
         if self.browse {
             return browseReaderId(self.share.getDiaryId());
         }
+        if self.perDiary {
+            return sharedReaderId(self.share.getDiaryId());
+        }
         self.owner.getPublicId().to_string()
     }
 
@@ -50,13 +55,20 @@ pub async fn openPublicDiary(appState: &AppState, viewer: &Member, publicIdText:
     if let Some(diaryIdText) = publicIdText.strip_prefix("browse-") {
         return openBrowseDiary(appState, viewer, parseIdentifier(diaryIdText)?).await;
     }
-    let publicId = parseIdentifier(publicIdText)?;
+    if let Some(diaryIdText) = publicIdText.strip_prefix(SHARED_PREFIX) {
+        return openSharedDiary(appState, viewer, parseIdentifier(diaryIdText)?).await;
+    }
+    openOwnersDiary(appState, viewer, parseIdentifier(publicIdText)?).await
+}
+
+/// The diary an owner shared most recently, addressed by the owner's id.
+async fn openOwnersDiary(appState: &AppState, viewer: &Member, publicId: Uuid) -> ApiResult<OpenedDiary> {
     let collectors = CollectorRepository::new(appState.getDatabasePool());
     let owner = collectors.findByPublicId(publicId).await?.ok_or(ApiError::reportMissing(ErrorMessage::CollectorNotFound))?;
     let friendship = findFriendship(appState, viewer.getUserId(), owner.getUserId()).await?;
     let unavailable = ApiError::reportMissing(ErrorMessage::PublicDiaryUnavailable);
     let share = ShareRepository::new(appState.getDatabasePool()).findActiveShare(owner.getUserId()).await?.ok_or(unavailable)?;
-    let openedDiary = OpenedDiary { owner, share, friendship, browse: false };
+    let openedDiary = OpenedDiary { owner, share, friendship, browse: false, perDiary: false };
     if !mayView(appState, viewer, &openedDiary).await? {
         return Err(ApiError::reportMissing(ErrorMessage::PublicDiaryUnavailable));
     }
@@ -72,7 +84,26 @@ async fn openBrowseDiary(appState: &AppState, viewer: &Member, diaryId: Uuid) ->
     let shares = ShareRepository::new(appState.getDatabasePool());
     let (owner, share) = shares.findBrowseShare(diaryId).await?.ok_or(unavailable)?;
     let friendship = findFriendship(appState, viewer.getUserId(), owner.getUserId()).await?;
-    Ok(OpenedDiary { owner, share, friendship, browse: true })
+    Ok(OpenedDiary { owner, share, friendship, browse: true, perDiary: false })
+}
+
+const SHARED_PREFIX: &str = "share-";
+
+/// The reader id of one diary shown to friends or on the radar.
+pub fn sharedReaderId(diaryId: Uuid) -> String {
+    format!("{SHARED_PREFIX}{diaryId}")
+}
+
+async fn openSharedDiary(appState: &AppState, viewer: &Member, diaryId: Uuid) -> ApiResult<OpenedDiary> {
+    let unavailable = || ApiError::reportMissing(ErrorMessage::PublicDiaryUnavailable);
+    let shares = ShareRepository::new(appState.getDatabasePool());
+    let (owner, share) = shares.findSharedDiary(diaryId).await?.ok_or_else(unavailable)?;
+    let friendship = findFriendship(appState, viewer.getUserId(), owner.getUserId()).await?;
+    let openedDiary = OpenedDiary { owner, share, friendship, browse: false, perDiary: true };
+    if !mayView(appState, viewer, &openedDiary).await? {
+        return Err(unavailable());
+    }
+    Ok(openedDiary)
 }
 
 /// A UUID from a path or query value; anything else is 422.

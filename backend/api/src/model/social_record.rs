@@ -51,11 +51,23 @@ pub struct VisitRecord {
     sharedWithFriend: bool,
     onRadar: bool,
     browseDiary: Option<Uuid>,
+    diaryId: Option<Uuid>,
 }
 
 impl VisitRecord {
     pub fn new(owner: Collector, visitedAt: DateTime<Utc>, title: Option<String>, (sharedWithFriend, onRadar, browseDiary): (bool, bool, Option<Uuid>)) -> Self {
-        Self { owner, visitedAt, title, sharedWithFriend, onRadar, browseDiary }
+        Self { owner, visitedAt, title, sharedWithFriend, onRadar, browseDiary, diaryId: None }
+    }
+
+    /// The visited diary, for linking to it while it is shared.
+    pub fn withDiary(mut self, diaryId: Uuid) -> Self {
+        self.diaryId = Some(diaryId);
+        self
+    }
+
+    /// The visited diary while it is shown to friends or on the radar.
+    pub fn getSharedDiary(&self) -> Option<Uuid> {
+        self.diaryId.filter(|_| self.sharedWithFriend || self.onRadar)
     }
 
     pub fn getOwner(&self) -> &Collector {
