@@ -832,7 +832,7 @@ class _NearbyPageState extends State<NearbyPage> {
       return Scaffold(
         backgroundColor: studioBackground,
         appBar: AppBar(
-          title: const Text(Api.demo ? '시연 레이더' : '근처 수집가'),
+          title: Text(Api.demo ? '시연 레이더' : '근처 수집가'),
           backgroundColor: studioBackground,
           actions: [
             if (!Api.demo)

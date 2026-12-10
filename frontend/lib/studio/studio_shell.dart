@@ -174,6 +174,22 @@ class StudioShell extends StatelessWidget {
                   children: [
                     _toolbar(context, wide: wide, width: constraints.maxWidth),
                     const Divider(height: 1, color: studioLine),
+                    if (!Api.demo && !connected && !loading)
+                      Material(
+                        color: studioSelection,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            children: [
+                              const Expanded(child: Text('공유 서버에 연결할 수 없어요.')),
+                              TextButton(
+                                onPressed: Api.openLocalEvaluation,
+                                child: const Text('로컬 평가로 열기'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     Expanded(
                       child: Center(
                         child: ConstrainedBox(

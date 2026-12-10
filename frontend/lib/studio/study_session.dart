@@ -38,8 +38,10 @@ class StudySession extends ChangeNotifier {
   }
 
   static final instance = StudySession._();
-  static const _tabKey = 'gm-study-current-v1';
-  static const _prefix = 'gm-study-v1:';
+  static String get _tabKey =>
+      Api.localEvaluation ? 'gm-study-local-current-v1' : 'gm-study-current-v1';
+  static String get _prefix =>
+      Api.localEvaluation ? 'gm-study-local-v1:' : 'gm-study-v1:';
   static const tabs = ['safe', 'treasure_box', 'diary', 'browse'];
   static const root = 'studio';
   final _routes = <Route<dynamic>>[];
@@ -445,7 +447,7 @@ class StudyControl extends StatelessWidget {
       screen: 'study_consent',
       builder: (dialog) => AlertDialog(
         title: const Text('사용 측정 시작'),
-        content: const Text(
+        content: Text(
           Api.demo
               ? '방문 화면, 다이어리 장, 사용 기능, 누른 버튼, 터치 위치와 시간, 요청·작업 성공 여부와 오류 종류가 이 브라우저에 저장돼요. 언제든 측정을 끝내고 내려받을 수 있어요.'
               : '방문 화면, 다이어리 장, 사용 기능, 누른 버튼, 터치 위치와 시간, 요청·작업 성공 여부와 오류 종류가 기록돼요. 입력한 글은 기록하지 않아요. 측정을 종료하면 평가를 위해 서버에 저장돼요. 저장된 기록은 공개되지 않으며 운영자가 평가 분석에 사용해요. 브라우저에서 기록을 내려받을 수 있어요.',

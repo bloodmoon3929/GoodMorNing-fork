@@ -9,7 +9,29 @@ import 'demo/demo_api.dart';
 import 'studio/study_session.dart';
 
 class Api {
-  static const demo = bool.fromEnvironment('GOODMORNING_DEMO');
+  static const _standaloneDemo = bool.fromEnvironment('GOODMORNING_DEMO');
+  static bool _localEvaluation =
+      Uri.base.queryParameters['mode'] == 'local' ||
+      (!_standaloneDemo && !web.window.navigator.onLine);
+  static bool get localEvaluation => _localEvaluation;
+  static bool get demo => _standaloneDemo || localEvaluation;
+
+  static Uri get localEvaluationUri => Uri.base
+      .replace(queryParameters: {...Uri.base.queryParameters, 'mode': 'local'})
+      .removeFragment();
+
+  static void openLocalEvaluation() =>
+      web.window.location.assign(localEvaluationUri.toString());
+
+  /// Called before mounting the app, so no account data or study state has loaded.
+  static void bootLocalEvaluation() {
+    _localEvaluation = true;
+    token = 'member.pages-demo';
+    base = '';
+    _images.clear();
+    web.window.history.replaceState(null, '', localEvaluationUri.toString());
+  }
+
   static String base = const String.fromEnvironment('API_BASE');
   static String token = '';
   static bool _automaticReady = false;
@@ -27,6 +49,10 @@ class Api {
   }
 
   static Future<void> initialize() async {
+    if (localEvaluation) {
+      bootLocalEvaluation();
+      return;
+    }
     if (demo) {
       token = 'member.pages-demo';
       return;
@@ -110,7 +136,9 @@ class Api {
     return error.toString().replaceFirst('Exception: ', '');
   }
 
-  static Future<void> autoConnect() async {
+  static Future<void> autoConnect({
+    Duration requestTimeout = const Duration(seconds: 20),
+  }) async {
     if (demo || !hosted || _automaticReady) return;
     final configResponse = await http
         .get(
@@ -120,7 +148,7 @@ class Api {
             },
           ),
         )
-        .timeout(const Duration(seconds: 15));
+        .timeout(requestTimeout);
     if (configResponse.statusCode != 200)
       throw Exception('자동 연결 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
     final config = jsonDecode(configResponse.body) as Map<String, dynamic>;
@@ -140,8 +168,9 @@ class Api {
       _configure(address, candidate);
       final response = await http
           .get(uri('/auth/me'), headers: headers)
-          .timeout(const Duration(seconds: 20));
+          .timeout(requestTimeout);
       if (response.statusCode == 200) {
+        web.window.sessionStorage.setItem('goodmorning-token', token);
         _automaticReady = true;
         return;
       }
@@ -151,7 +180,7 @@ class Api {
     _configure(address, '');
     final response = await http
         .post(uri('/auth/guest'))
-        .timeout(const Duration(seconds: 20));
+        .timeout(requestTimeout);
     final result = check(response) as Map<String, dynamic>;
     token = result['token'] as String;
     web.window.localStorage.setItem('goodmorning-visitor-token', token);
@@ -175,7 +204,6 @@ class Api {
     base = parsed.origin;
     token = key.trim();
     _images.clear();
-    web.window.sessionStorage.setItem('goodmorning-token', token);
   }
 
   static String? get signupTicket {

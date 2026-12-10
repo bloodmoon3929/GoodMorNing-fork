@@ -729,7 +729,7 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
                 OutlinedButton.icon(
                   onPressed: busy || readingText ? null : search,
                   icon: const Icon(Icons.search),
-                  label: const Text(Api.demo ? '상품명으로 후보 찾기' : '사진으로 후보 찾기'),
+                  label: Text(Api.demo ? '상품명으로 후보 찾기' : '사진으로 후보 찾기'),
                 ),
                 TextButton.icon(
                   onPressed: busy || readingText || barcodeBusy

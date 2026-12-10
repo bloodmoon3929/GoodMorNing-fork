@@ -62,6 +62,13 @@ Future<void> main() async {
     );
     return;
   }
+  if (Api.hosted && !Api.demo) {
+    try {
+      await Api.autoConnect(requestTimeout: const Duration(seconds: 7));
+    } catch (_) {
+      Api.bootLocalEvaluation();
+    }
+  }
   runApp(const GoodMorning());
 }
 
@@ -718,7 +725,7 @@ class _StudioState extends State<Studio> {
         );
       }
     } catch (e) {
-      notify(e.toString().replaceFirst('Exception: ', ''));
+      notify(Api.errorMessage(e));
     } finally {
       accountDialogOpen = false;
     }

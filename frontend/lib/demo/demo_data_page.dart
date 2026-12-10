@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:web/web.dart' as web;
 
+import '../api.dart';
 import '../collectors/collector_records.dart';
 import '../collectors/collector_screens.dart';
 import 'demo_api.dart';
@@ -39,7 +40,13 @@ class _DemoDataPageState extends State<DemoDataPage> {
                   onPressed: () => Navigator.canPop(context)
                       ? Navigator.pop(context)
                       : web.window.location.assign(
-                          Uri.base.replace(query: '').toString(),
+                          Uri.base
+                              .replace(
+                                queryParameters: Api.localEvaluation
+                                    ? {'mode': 'local'}
+                                    : {},
+                              )
+                              .toString(),
                         ),
                   child: const Text('앱으로 돌아가기'),
                 ),

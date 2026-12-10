@@ -100,6 +100,8 @@
 
 GitHub 저장소 Settings → Pages → Source를 GitHub Actions로 설정합니다. `.github/workflows/pages.yml`은 저장소 변수 `APP_API_URL`의 공개 HTTPS API에 연결하는 빌드를 배포합니다. 기존 구성은 `GPU_API_URL`에서도 읽습니다. 브라우저별 시연을 배포하려면 `PAGES_DEMO=true`를 지정합니다. PostgreSQL과 파일은 실행 호스트에서 영속 저장하고 API 자격 증명은 호스트에 둡니다. 같은 산출물을 시연할 때는 빌드한 파일을 해당 경로에서 정적으로 서빙합니다.
 
+공개 앱은 시작할 때 공유 서버에 연결할 수 없으면 브라우저 DB로 전환합니다. 앱 주소 끝에 `?mode=local`을 붙이거나 연결 오류의 **로컬 평가로 열기**를 눌러 평가를 진행할 수 있습니다. 다이어리, 에셋, 폴라로이드와 측정 기록은 참가자 브라우저에 저장합니다. SAM 2.1 누끼·YOLO 깊이 추론과 실시간 사용자 간 교류는 공유 서버 기능입니다. 로컬에서는 기본 볼록 스티커와 사진 스티커, 시연용 상품·교류를 사용할 수 있습니다. 종료 후 **측정 기록**에서 각 참가자의 JSON을 내려받아 모아 주세요.
+
 Windows에서는 PostgreSQL/pgvector와 격리 상품 검색 작업을 Docker에서 실행합니다. API는 Rust(`backend/api`) 프로세스, SAM 2.1·YOLO 추론은 Python AI 워커(`server.ml_worker`) 프로세스에서 실행하며, DirectML을 사용할 수 없는 실행 환경에서는 CPU로 추론합니다. APP_API_URL은 준비된 공유 서버에 연결하는 설정입니다. 공유 운영 시에는 API를 지속 실행할 호스트, 영속 PostgreSQL과 사진 저장 볼륨, HTTPS와 소셜 로그인 콜백 구성이 필요합니다. DB 구조 변경은 서버 관리 메뉴의 업데이트가 백업 뒤 `goodmorning-api migrate`로 적용합니다. 기존 DB 백업과 사진 저장소는 호스트 이관 절차에서 별도로 다룹니다.
 
 Linux용 Rust API 이미지와 PostgreSQL 초기화 절차는 [공용 API 실행 안내](backend/containers/api/README.md)를 참고합니다.

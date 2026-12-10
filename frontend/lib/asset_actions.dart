@@ -209,11 +209,11 @@ class _AssetTrashDialogState extends State<AssetTrashDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             Api.demo
                 ? '이 브라우저에 보관 중인 보물을 복구하거나 영구 삭제할 수 있어요.'
                 : '휴지통에 넣은 보물은 7일이 지나면 자정에 자동으로 영구 삭제돼요.',
-            style: TextStyle(fontSize: 13, height: 1.6),
+            style: const TextStyle(fontSize: 13, height: 1.6),
           ),
           const SizedBox(height: 12),
           if (error != null)
