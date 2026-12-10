@@ -122,7 +122,13 @@ class NotebookRepository implements NotebookStore {
 
   @override
   Future<void> write(NotebookDocument document) async {
+    final book = bookId;
     await Api.put(_path(document.key), document.data);
+    // A published diary page also updates where friends or the radar see it.
+    final page = document.key != cabinetPage && document.key != diaryCoverPage;
+    if (page && !Api.demo && Api.token.startsWith('member.')) {
+      Api.post('/api/collectors/sharing/refresh', {'book': book}).ignore();
+    }
   }
 
   Future<Map<String, dynamic>> uploadPhoto(

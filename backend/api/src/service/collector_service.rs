@@ -10,7 +10,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::model::{BookReference, Diary, DiarySnapshot, Member, PageAddress, SnapshotMedia, SnapshotRow};
 use crate::repository::{CollectorRepository, DiaryRepository, FileStore, PageRepository, ShareRepository, readSamplePhoto};
 use crate::service::collector_presenter::{
-    presentCard, presentGuestbook, presentPublicDiary, presentPublication, presentVisit,
+    presentCard, presentGuestbook, presentPublicDiary, presentPublication, presentRadarCard, presentSharing,
+    presentVisit,
 };
 use crate::service::diary_access::{browseReaderId, openPublicDiary, parseIdentifier};
 use crate::service::radar_service::RadarService;
@@ -129,6 +130,51 @@ impl<'state> CollectorService<'state> {
         }
         let snapshot = DiarySnapshot::new(pageKey.to_owned(), diary.getDiaryTitle().to_owned(), rows);
         Ok((diary.getDiaryId(), pageNumber, snapshot))
+    }
+
+    /// `[{book, title, friends, radar}]`: each of the member's diaries and
+    /// whether friends and nearby collectors (radar) may see it.
+    pub async fn listSharing(&self) -> ApiResult<Value> {
+        DiaryRepository::new(self.appState.getDatabasePool()).ensureFirstDiary(self.getUserId()).await?;
+        let rows = self.shares().listSharing(self.getUserId()).await?;
+        Ok(Value::Array(rows.iter().map(presentSharing).collect()))
+    }
+
+    /// Chooses separately whether one diary is shown to friends and on the
+    /// radar; showing it freezes the whole diary as it is now.
+    pub async fn updateSharing(&self, bookId: &str, audiences: (bool, bool)) -> ApiResult<Value> {
+        let (reference, diary) = self.findSharingDiary(bookId).await?;
+        self.applySharing(reference, &diary, audiences).await?;
+        self.listSharing().await
+    }
+
+    /// Re-freezes a diary that is shown, after its pages changed.
+    pub async fn refreshSharing(&self, bookId: &str) -> ApiResult<Value> {
+        let (reference, diary) = self.findSharingDiary(bookId).await?;
+        let rows = self.shares().listSharing(self.getUserId()).await?;
+        let current = rows.iter().find(|row| row.0 == diary.getDiaryId()).map_or((false, false), |row| (row.3, row.4));
+        let shown = current.0 || current.1;
+        if shown {
+            self.applySharing(reference, &diary, current).await?;
+        }
+        Ok(json!({"refreshed": shown}))
+    }
+
+    async fn findSharingDiary(&self, bookId: &str) -> ApiResult<(BookReference, Diary)> {
+        let reference = BookReference::parseBookIdentifier(bookId)
+            .ok_or(ApiError::rejectInput(ErrorMessage::InvalidDiaryAddress))?;
+        let diary = self.findOwnDiary(reference).await?.ok_or(ApiError::reportMissing(ErrorMessage::DiaryNotFound))?;
+        Ok((reference, diary))
+    }
+
+    async fn applySharing(&self, reference: BookReference, diary: &Diary, (toFriends, onRadar): (bool, bool)) -> ApiResult<()> {
+        if !toFriends && !onRadar {
+            self.shares().unshareDiary(diary.getDiaryId()).await?;
+            return Ok(());
+        }
+        let snapshot = self.snapshotBook(reference, diary).await?;
+        self.shares().shareDiary(diary.getDiaryId(), (toFriends, onRadar), &snapshot).await?;
+        Ok(())
     }
 
     async fn findOwnDiary(&self, bookReference: BookReference) -> ApiResult<Option<Diary>> {
@@ -253,14 +299,15 @@ impl<'state> CollectorService<'state> {
         Ok(Value::Array(presented.collect()))
     }
 
-    /// `[{id, name, title?}]` of nearby collectors publishing on the radar.
+    /// `[{id, name, title?, reader_id}]`: one card per diary nearby collectors
+    /// show on the radar.
     pub async fn listNearbyCollectors(&self) -> ApiResult<Value> {
         let visibleUsers = RadarService::new(self.appState, self.member).listVisibleUsers().await?;
         if visibleUsers.is_empty() {
             return Ok(json!([]));
         }
         let cards = self.collectors().listRadarCards(&visibleUsers, SocialLimit::NearbyCollectors.getValue()).await?;
-        Ok(Value::Array(cards.iter().map(|(collector, title)| Value::Object(presentCard(collector, title.as_deref()))).collect()))
+        Ok(Value::Array(cards.iter().map(|(collector, diaryId, title)| presentRadarCard(collector, *diaryId, title.as_deref())).collect()))
     }
 
     fn getUserId(&self) -> Uuid {

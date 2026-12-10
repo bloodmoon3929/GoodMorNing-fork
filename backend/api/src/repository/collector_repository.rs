@@ -10,8 +10,8 @@ use crate::constant::{CallerKind, FriendshipStatus, PolicyVersion};
 use crate::model::{Collector, GuestbookEntry, VisitRecord};
 
 type CollectorRow = (Uuid, Uuid, String);
-type CardRow = (Uuid, Uuid, String, Option<String>);
-type VisitRow = (Uuid, Uuid, String, DateTime<Utc>, Option<String>, bool, bool, Option<Uuid>);
+type CardRow = (Uuid, Uuid, String, Uuid, Option<String>);
+type VisitRow = (Uuid, Uuid, String, DateTime<Utc>, Option<String>, bool, bool, Option<Uuid>, Uuid);
 type GuestbookRow = (Uuid, String, String, bool, String);
 
 /// The last visit to each diary. Links are available only through the
@@ -25,7 +25,8 @@ const VISITS_QUERY: &str = "SELECT u.id, u.public_id, COALESCE(u.display_name, '
             AND EXISTS(SELECT 1 FROM friendships f WHERE f.status = $5
                 AND f.user_a = least(v.visitor_id, u.id) AND f.user_b = greatest(v.visitor_id, u.id))),
         (access.eligible AND s.snapshot IS NOT NULL AND COALESCE(s.on_radar, false)),
-        CASE WHEN access.eligible AND s.on_browse AND s.browse_snapshot IS NOT NULL THEN v.diary_id END
+        CASE WHEN access.eligible AND s.on_browse AND s.browse_snapshot IS NOT NULL THEN v.diary_id END,
+        v.diary_id
     FROM diary_visits v JOIN diaries d ON d.id = v.diary_id JOIN users u ON u.id = d.owner_id
     LEFT JOIN diary_shares s ON s.diary_id = v.diary_id
     CROSS JOIN LATERAL (SELECT COALESCE(u.kind = $2 AND NOT u.deleting AND u.profile_ready
@@ -53,21 +54,21 @@ impl<'pool> CollectorRepository<'pool> {
         Ok(row.map(convertCollectorRow))
     }
 
-    /// Cards (`collector`, published diary title) of the given members who
-    /// publish a diary on the radar, by public id, at most `cardLimit`.
-    pub async fn listRadarCards(&self, userIds: &[Uuid], cardLimit: i64) -> Result<Vec<(Collector, Option<String>)>, sqlx::Error> {
+    /// Cards (`collector`, diary, its title) for each diary the given members
+    /// show on the radar, by public id, at most `cardLimit`.
+    pub async fn listRadarCards(&self, userIds: &[Uuid], cardLimit: i64) -> Result<Vec<(Collector, Uuid, Option<String>)>, sqlx::Error> {
         let rows: Vec<CardRow> = sqlx::query_as(
-            "SELECT u.id, u.public_id, COALESCE(u.display_name, ''), s.snapshot ->> 'title'
+            "SELECT u.id, u.public_id, COALESCE(u.display_name, ''), s.diary_id, s.snapshot ->> 'title'
              FROM users u JOIN diaries d ON d.owner_id = u.id JOIN diary_shares s ON s.diary_id = d.id
              WHERE u.id = ANY($1) AND s.on_radar AND s.snapshot IS NOT NULL
                AND u.kind = $2 AND NOT u.deleting AND u.profile_ready
                AND u.terms_version = $3 AND u.privacy_version = $3
-             ORDER BY u.public_id LIMIT $4",
+             ORDER BY u.public_id, d.is_first DESC, d.position, d.created_at LIMIT $4",
         )
         .bind(userIds).bind(CallerKind::Member.getStoredText()).bind(PolicyVersion::Current.getText()).bind(cardLimit)
         .fetch_all(self.databasePool)
         .await?;
-        Ok(rows.into_iter().map(|(userId, publicId, name, title)| (Collector::new(userId, publicId, name), title)).collect())
+        Ok(rows.into_iter().map(|(userId, publicId, name, diaryId, title)| (Collector::new(userId, publicId, name), diaryId, title)).collect())
     }
 
     pub async fn recordVisit(&self, visitorId: Uuid, diaryId: Uuid) -> Result<(), sqlx::Error> {
@@ -139,6 +140,6 @@ fn convertCollectorRow((userId, publicId, displayName): CollectorRow) -> Collect
     Collector::new(userId, publicId, displayName)
 }
 
-fn convertVisitRow((userId, publicId, name, visitedAt, title, sharedWithFriend, onRadar, browseDiary): VisitRow) -> VisitRecord {
-    VisitRecord::new(Collector::new(userId, publicId, name), visitedAt, title, (sharedWithFriend, onRadar, browseDiary))
+fn convertVisitRow((userId, publicId, name, visitedAt, title, sharedWithFriend, onRadar, browseDiary, diaryId): VisitRow) -> VisitRecord {
+    VisitRecord::new(Collector::new(userId, publicId, name), visitedAt, title, (sharedWithFriend, onRadar, browseDiary)).withDiary(diaryId)
 }

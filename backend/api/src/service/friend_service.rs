@@ -8,9 +8,9 @@ use uuid::Uuid;
 
 use crate::constant::{ErrorMessage, FriendshipStatus, RelationState, ResponseField, SocialField, SocialLimit};
 use crate::error::{ApiError, ApiResult};
-use crate::model::{Friendship, Member, OutgoingMessage};
+use crate::model::{FriendRecord, Friendship, Member, OutgoingMessage};
 use crate::repository::{FriendshipRepository, ShareRepository};
-use crate::service::collector_presenter::{presentFriend, presentMessage};
+use crate::service::collector_presenter::{presentFriend, presentFriendDiaries, presentMessage};
 use crate::service::diary_access::{openPublicDiary, parseIdentifier};
 use crate::state::AppState;
 
@@ -53,10 +53,29 @@ impl<'state> FriendService<'state> {
         created.ok_or_else(ApiError::reportFailure)
     }
 
-    /// `[{id, name, thread, state, published}]`, most recently changed first.
+    /// `[{id, name, thread, state, published, diaries}]`, most recently
+    /// changed first. `diaries` lists what an accepted friend shows friends.
     pub async fn listFriends(&self) -> ApiResult<Value> {
         let friends = self.friendships().listFriends(self.getUserId()).await?;
-        Ok(Value::Array(friends.iter().map(|friend| presentFriend(friend, self.getUserId())).collect()))
+        let accepted: Vec<Uuid> = friends.iter()
+            .filter(|friend| friend.getFriendship().hasStatus(FriendshipStatus::Accepted))
+            .map(|friend| friend.getFriend().getUserId())
+            .collect();
+        let diaries = ShareRepository::new(self.appState.getDatabasePool()).listFriendDiaries(&accepted).await?;
+        Ok(Value::Array(friends.iter().map(|friend| self.presentWithDiaries(friend, &diaries)).collect()))
+    }
+
+    fn presentWithDiaries(&self, friend: &FriendRecord, diaries: &[(Uuid, Uuid, String)]) -> Value {
+        let ownerId = friend.getFriend().getUserId();
+        let shown: Vec<(Uuid, String)> = diaries.iter()
+            .filter(|(owner, _, _)| *owner == ownerId)
+            .map(|(_, diaryId, title)| (*diaryId, title.clone()))
+            .collect();
+        let mut card = presentFriend(friend, self.getUserId());
+        if let Some(fields) = card.as_object_mut() {
+            fields.insert("diaries".to_owned(), presentFriendDiaries(&shown));
+        }
+        card
     }
 
     /// Accepts a request sent to the caller, or closes the friendship.

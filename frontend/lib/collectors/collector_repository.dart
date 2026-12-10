@@ -47,6 +47,29 @@ class CollectorRepository {
       (card: CollectorCard.fromJson(row as Map), own: row['own'] == true),
   ];
 
+  /// My diaries with whether friends and nearby collectors may see each:
+  /// `[{book, title, friends, radar}]`.
+  Future<List<Map<String, dynamic>>> sharing() async =>
+      List<Map<String, dynamic>>.from(await Api.get('/api/collectors/sharing'));
+
+  /// Shows one diary to friends and/or on the radar, or hides it.
+  Future<List<Map<String, dynamic>>> share(
+    String book, {
+    required bool friends,
+    required bool radar,
+  }) async => List<Map<String, dynamic>>.from(
+    await Api.post('/api/collectors/sharing', {
+      'book': book,
+      'friends': friends,
+      'radar': radar,
+    }),
+  );
+
+  /// After a page is published, refreshes that diary where it is shown.
+  Future<void> refreshSharing(String book) async {
+    await Api.post('/api/collectors/sharing/refresh', {'book': book});
+  }
+
   Future<String?> publishedPage() async =>
       (await Api.get('/api/collectors/publication'))['page'] as String?;
 

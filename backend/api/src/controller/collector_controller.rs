@@ -33,6 +33,20 @@ struct BrowsePublicationRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SharingRequest {
+    book: String,
+    friends: bool,
+    radar: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SharingRefreshRequest {
+    book: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GuestNoteRequest {
     note: String,
 }
@@ -40,6 +54,21 @@ pub struct GuestNoteRequest {
 #[derive(Deserialize)]
 pub struct ImageQuery {
     revision: Option<String>,
+}
+
+pub async fn listSharing(State(appState): State<AppState>, caller: CollectorMember) -> ApiResult<Json<Value>> {
+    Ok(Json(CollectorService::new(&appState, caller.getMember()).listSharing().await?))
+}
+
+pub async fn updateSharing(State(appState): State<AppState>, caller: CollectorMember, rawBody: Bytes) -> ApiResult<Json<Value>> {
+    let request: SharingRequest = parseJsonBody(&rawBody, ErrorMessage::InvalidDiaryAddress)?;
+    let service = CollectorService::new(&appState, caller.getMember());
+    Ok(Json(service.updateSharing(&request.book, (request.friends, request.radar)).await?))
+}
+
+pub async fn refreshSharing(State(appState): State<AppState>, caller: CollectorMember, rawBody: Bytes) -> ApiResult<Json<Value>> {
+    let request: SharingRefreshRequest = parseJsonBody(&rawBody, ErrorMessage::InvalidDiaryAddress)?;
+    Ok(Json(CollectorService::new(&appState, caller.getMember()).refreshSharing(&request.book).await?))
 }
 
 pub async fn readPublication(State(appState): State<AppState>, caller: CollectorMember) -> ApiResult<Json<Value>> {

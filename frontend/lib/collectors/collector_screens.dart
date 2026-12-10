@@ -12,6 +12,7 @@ import 'collector_repository.dart';
 import 'etri_demo.dart';
 import 'collector_records.dart';
 import 'collector_view_models.dart';
+import 'diary_sharing.dart';
 
 const _repository = CollectorRepository();
 
@@ -321,6 +322,12 @@ class _CollectorFriendsState extends State<_CollectorFriends> {
     appBar: AppBar(
       title: const Text('친구 목록'),
       actions: [
+        if (!Api.demo)
+          IconButton(
+            onPressed: () => chooseSharedDiaries(context, radar: false),
+            icon: const Icon(Icons.auto_stories_outlined),
+            tooltip: '친구에게 보여 줄 다이어리',
+          ),
         IconButton(
           onPressed: _refresh,
           icon: const Icon(Icons.refresh),
@@ -371,7 +378,32 @@ class _CollectorFriendsState extends State<_CollectorFriends> {
                                     if (row['state'] == 'sent')
                                       const Text('친구 요청 보냄'),
                                     if (row['state'] == 'accepted') ...[
-                                      if (row['published'] == true)
+                                      // Each diary this friend shows friends.
+                                      for (final diary
+                                          in (row['diaries'] as List? ??
+                                                  const [])
+                                              .cast<Map>())
+                                        OutlinedButton.icon(
+                                          onPressed: () => openCollectorDiary(
+                                            context,
+                                            CollectorCard(
+                                              row['id'],
+                                              row['name'],
+                                              diary['title'] as String?,
+                                              diary['reader_id'] as String?,
+                                            ),
+                                          ),
+                                          icon: const Icon(
+                                            Icons.auto_stories_outlined,
+                                            size: 16,
+                                          ),
+                                          label: Text(
+                                            diary['title'] as String? ??
+                                                '다이어리',
+                                          ),
+                                        ),
+                                      if (row['published'] == true &&
+                                          row['diaries'] == null)
                                         OutlinedButton(
                                           onPressed: () => openCollectorDiary(
                                             context,

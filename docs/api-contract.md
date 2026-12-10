@@ -118,7 +118,10 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 
 | 경로 | 응답·오류 |
 |---|---|
-| `GET /api/nearby/collectors` | 근처에서 공개 중인 수집가 최대 60명 `[{id:public_id, name, title?}]` |
+| `GET /api/nearby/collectors` | 근처 수집가가 레이더에 보여 주는 다이어리마다 카드 하나, 최대 60개 `[{id:public_id, name, title?, reader_id:"share-<diary uuid>"}]` |
+| `GET /api/collectors/sharing` | 내 다이어리마다 `[{book, title, friends, radar}]` (친구·레이더 공개 여부) |
+| `POST /api/collectors/sharing {book, friends, radar}` | 다이어리 하나를 친구·레이더에 따로 보여 주거나 숨긴 뒤 위 목록. 보여 줄 때 다이어리 전체를 그 시점 내용으로 공개하고, 다른 다이어리는 그대로 둡니다. 내 다이어리가 아니면 404 |
+| `POST /api/collectors/sharing/refresh {book}` | 공개 중인 다이어리를 지금 내용으로 다시 공개 `{refreshed}`. 앱은 장을 게시할 때 부릅니다 |
 | `GET/POST /api/collectors/publication {page}` | `{page}`. 장이 없으면 404 `편집 화면에서 장을 먼저 게시해 주세요.` 내용이 없으면 422 `공개할 사진이나 스티커가 있는 장을 선택해 주세요.` |
 | `GET /api/collectors/browse` | 훔쳐보기 공개 목록 최대 100권. 각 항목은 `{id:public_id, reader_id, name, title, own}`. 내 공개 항목을 먼저 표시합니다. |
 | `POST /api/collectors/browse {book}` | 선택한 다이어리의 모든 저장된 장을 순서대로 스냅숏으로 공개합니다. 첫 다이어리 식별자는 빈 문자열입니다. 기존 클라이언트의 `{page}`는 그 장만 공개합니다. |
@@ -130,7 +133,7 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 | `GET /api/collectors/profiles/{id}` | 회원의 공개 식별자로 닉네임과 훔쳐보기 다이어리 목록 `{id, name, diaries:[{reader_id,title}]}`을 조회합니다. |
 | `GET /api/collectors/visits` | `[{id, name, visited_at, available, reader_id?}]`. 방문한 다이어리가 훔쳐보기에 공개 중이면 `reader_id`를 포함합니다. |
 | `POST /api/collectors/friends/{id}/request` | `{id, state}`. 닫힌 관계 409, 하루 20회 초과 429 |
-| `GET /api/collectors/friends` | `[{id, name, title?, thread, state, published}]` |
+| `GET /api/collectors/friends` | `[{id, name, title?, thread, state, published, diaries:[{reader_id:"share-<diary uuid>", title}]}]`. diaries는 수락한 친구가 친구에게 보여 주는 다이어리 |
 | `POST /api/collectors/friends/{thread}/respond {accept}` | `{state}`. 없으면 404 `처리할 친구 요청을 찾을 수 없어요.` |
 | `GET /api/collectors/messages/{thread}?before=` | `{has_more, messages:[{id, own, text, goods_title, sent_at}]}`. 50개씩 |
 | `POST /api/collectors/messages/{thread}` | 요청 `{id(uuid), text 1~1000, goods_slot?, publication?}` → `{sent:true}`. 공개 내용이 바뀌었으면 409, 분당 15개 초과 429 |

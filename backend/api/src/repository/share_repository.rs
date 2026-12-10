@@ -10,6 +10,11 @@ use crate::model::{Collector, DiaryShare, DiarySnapshot};
 
 type ShareRow = (Uuid, Uuid, bool, bool, Value);
 type BrowseShareRow = (Uuid, Uuid, String, Uuid, Uuid, Value);
+type SharedDiaryRow = (Uuid, Uuid, String, Uuid, Uuid, bool, bool, Value);
+
+/// One of the member's diaries with whether it is shown to friends and on
+/// the radar: `(diary id, first diary, title, friends, radar)`.
+pub type SharingRow = (Uuid, bool, String, bool, bool);
 
 pub struct ShareRepository<'pool> {
     databasePool: &'pool PgPool,
@@ -46,6 +51,68 @@ impl<'pool> ShareRepository<'pool> {
         .bind(diaryId).bind(CallerKind::Member.getStoredText()).bind(PolicyVersion::Current.getText())
         .fetch_optional(self.databasePool).await?;
         Ok(row.and_then(convertBrowseShare))
+    }
+
+    /// A diary shown to friends or on the radar, with its owner; the reader
+    /// still has to pass the audience check.
+    pub async fn findSharedDiary(&self, diaryId: Uuid) -> Result<Option<(Collector, DiaryShare)>, sqlx::Error> {
+        let row: Option<SharedDiaryRow> = sqlx::query_as(
+            "SELECT u.id, u.public_id, COALESCE(u.display_name, ''), s.diary_id, s.revision, s.to_friends, s.on_radar, s.snapshot
+             FROM diary_shares s JOIN diaries d ON d.id = s.diary_id JOIN users u ON u.id = d.owner_id
+             WHERE s.diary_id = $1 AND s.snapshot IS NOT NULL AND (s.to_friends OR s.on_radar)
+             AND u.kind = $2 AND NOT u.deleting AND u.profile_ready
+             AND u.terms_version = $3 AND u.privacy_version = $3",
+        )
+        .bind(diaryId).bind(CallerKind::Member.getStoredText()).bind(PolicyVersion::Current.getText())
+        .fetch_optional(self.databasePool).await?;
+        Ok(row.and_then(convertSharedDiary))
+    }
+
+    /// Every diary of the owner, first diary first, with its audiences.
+    pub async fn listSharing(&self, ownerId: Uuid) -> Result<Vec<SharingRow>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT d.id, d.is_first, d.title,
+                 COALESCE(s.to_friends AND s.snapshot IS NOT NULL, false),
+                 COALESCE(s.on_radar AND s.snapshot IS NOT NULL, false)
+             FROM diaries d LEFT JOIN diary_shares s ON s.diary_id = d.id
+             WHERE d.owner_id = $1 ORDER BY d.is_first DESC, d.position, d.created_at",
+        )
+        .bind(ownerId).fetch_all(self.databasePool).await
+    }
+
+    /// Shows one diary to friends and/or on the radar with a fresh snapshot,
+    /// leaving the member's other diaries as they are.
+    pub async fn shareDiary(&self, diaryId: Uuid, (toFriends, onRadar): (bool, bool), snapshot: &DiarySnapshot) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO diary_shares(diary_id, to_friends, on_radar, page_no, snapshot, revision)
+             VALUES($1, $2, $3, NULL, $4, gen_random_uuid())
+             ON CONFLICT (diary_id) DO UPDATE SET to_friends = excluded.to_friends, on_radar = excluded.on_radar,
+                 page_no = NULL, snapshot = excluded.snapshot, revision = excluded.revision, updated_at = now()",
+        )
+        .bind(diaryId).bind(toFriends).bind(onRadar).bind(sqlx::types::Json(snapshot))
+        .execute(self.databasePool).await?;
+        Ok(())
+    }
+
+    /// Hides one diary from friends and the radar (훔쳐보기 is separate).
+    pub async fn unshareDiary(&self, diaryId: Uuid) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE diary_shares SET to_friends = false, on_radar = false, snapshot = NULL, page_no = NULL,
+                 updated_at = now() WHERE diary_id = $1",
+        )
+        .bind(diaryId).execute(self.databasePool).await?;
+        Ok(())
+    }
+
+    /// `(owner, diary, title)` of the diaries the given members show to friends.
+    pub async fn listFriendDiaries(&self, ownerIds: &[Uuid]) -> Result<Vec<(Uuid, Uuid, String)>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT d.owner_id, s.diary_id, COALESCE(s.snapshot ->> 'title', d.title)
+             FROM diary_shares s JOIN diaries d ON d.id = s.diary_id
+             WHERE d.owner_id = ANY($1) AND s.snapshot IS NOT NULL AND s.to_friends
+             ORDER BY d.is_first DESC, d.position, d.created_at",
+        )
+        .bind(ownerIds).fetch_all(self.databasePool).await
     }
 
     pub async fn listBrowseShares(&self, viewerId: Uuid, limit: i64) -> Result<Vec<(Collector, DiaryShare)>, sqlx::Error> {
@@ -162,6 +229,12 @@ async fn withdrawShares(transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 fn convertShareRow((diaryId, revision, toFriends, onRadar, snapshot): ShareRow) -> Option<DiaryShare> {
     let snapshot: DiarySnapshot = serde_json::from_value(snapshot).ok()?;
     Some(DiaryShare::new(diaryId, revision, (toFriends, onRadar), snapshot))
+}
+
+fn convertSharedDiary((userId, publicId, name, diaryId, revision, toFriends, onRadar, snapshot): SharedDiaryRow) -> Option<(Collector, DiaryShare)> {
+    let collector = Collector::new(userId, publicId, name);
+    let share = convertShareRow((diaryId, revision, toFriends, onRadar, snapshot))?;
+    Some((collector, share))
 }
 
 fn convertBrowseShare((userId, publicId, name, diaryId, revision, snapshot): BrowseShareRow) -> Option<(Collector, DiaryShare)> {
