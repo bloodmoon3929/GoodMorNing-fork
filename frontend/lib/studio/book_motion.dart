@@ -87,6 +87,7 @@ class BookMotion extends StatefulWidget {
     this.next,
     this.before,
     this.title = '나의 수집 다이어리',
+    this.coverDesign,
     required this.open,
     required this.onOpen,
     required this.onTurn,
@@ -109,6 +110,9 @@ class BookMotion extends StatefulWidget {
   /// reveals. Missing pages are drawn as blank paper.
   final NotebookDocument? previous, next, before;
   final String title;
+
+  /// Cover design name for the front, back and linings.
+  final String? coverDesign;
   final bool open;
   final Future<bool>? openingPermission;
   final Future<bool> Function() onOpen;
@@ -328,10 +332,14 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  Widget _coverFront() => DiaryCover(title: widget.title);
+  Widget _coverFront() => DiaryCover(title: widget.title, design: widget.coverDesign);
 
   Widget _closedCover() =>
-      DiaryCover(title: widget.title, onTitleTap: widget.onRename);
+      DiaryCover(
+        title: widget.title,
+        design: widget.coverDesign,
+        onTitleTap: widget.onRename,
+      );
 
   bool get _openingEdge => !widget.open || _motion == _Motion.opening;
   bool get _leftEdge =>
@@ -420,7 +428,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
             onItemLongPress: widget.onItemLongPress,
           );
     Widget left(NotebookDocument? doc, {bool firstPage = false}) => firstPage
-        ? DiaryCoverLining(title: widget.title)
+        ? DiaryCoverLining(title: widget.title, design: widget.coverDesign)
         : doc == null
         ? _blank(widget.document, left: true)
         : BookBoard(
@@ -454,7 +462,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
           hingeLeft: true,
           t: t,
           front: _coverFront(),
-          back: DiaryCoverLining(title: widget.title),
+          back: DiaryCoverLining(title: widget.title, design: widget.coverDesign),
         );
       case _Motion.closing:
         rightBase = current;
@@ -462,13 +470,13 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
           pageW,
           hingeLeft: false,
           t: t,
-          front: DiaryCoverLining(title: widget.title),
+          front: DiaryCoverLining(title: widget.title, design: widget.coverDesign),
           back: _coverFront(),
         );
       case _Motion.forward:
         leftBase = left(widget.previous, firstPage: previousFirst);
         rightBase = widget.appendsPage
-            ? DiaryCoverLining(title: widget.title)
+            ? DiaryCoverLining(title: widget.title, design: widget.coverDesign)
             : right(widget.next);
         sheet = _leaf(
           pageW,
@@ -565,14 +573,14 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
           hingeLeft: true,
           t: t,
           front: _coverFront(),
-          back: DiaryCoverLining(title: widget.title),
+          back: DiaryCoverLining(title: widget.title, design: widget.coverDesign),
         );
       case _Motion.closing:
         base = current;
         sheet = _flap(_coverFront(), 1 - t);
       case _Motion.forward:
         base = widget.appendsPage
-            ? DiaryCoverLining(title: widget.title)
+            ? DiaryCoverLining(title: widget.title, design: widget.coverDesign)
             : right(widget.next);
         sheet = _flap(current, t);
       case _Motion.backward:

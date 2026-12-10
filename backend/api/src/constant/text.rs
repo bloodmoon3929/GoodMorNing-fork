@@ -87,6 +87,7 @@ impl PageField {
 #[derive(Clone, Copy, Debug)]
 pub enum DefaultText {
     DiaryTitle,
+    CoverDesign,
     StickerFinish,
     SafeColor,
     SafeSize,
@@ -97,6 +98,7 @@ impl DefaultText {
     pub const fn getText(self) -> &'static str {
         match self {
             DefaultText::DiaryTitle => "나의 수집 다이어리",
+            DefaultText::CoverDesign => "forest",
             DefaultText::StickerFinish => "sticker",
             DefaultText::SafeColor => "mint",
             DefaultText::SafeSize => "large",
@@ -107,6 +109,10 @@ impl DefaultText {
 
 /// Values a page document may use for safe styling and asset parts.
 pub const SAFE_COLORS: [&str; 4] = ["mint", "rose", "sky", "cream"];
+/// Key of the cover design in a cover document and the diary list.
+pub const COVER_DESIGN_FIELD: &str = "design";
+/// Diary cover designs; the database checks the same list (0007).
+pub const COVER_DESIGNS: [&str; 5] = ["forest", "berry", "navy", "kraft", "lavender"];
 pub const SAFE_SIZES: [&str; 3] = ["compact", "large", "wide"];
 pub const ASSET_PARTS: [&str; 2] = ["model", "thumbnail"];
 

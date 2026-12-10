@@ -4,12 +4,12 @@
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::constant::{ErrorMessage, Limit, PageField, ResponseField};
+use crate::constant::{COVER_DESIGN_FIELD, ErrorMessage, Limit, PageField, ResponseField};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{BookReference, Diary, PageAddress, User};
 use crate::repository::{DiaryRepository, PageRepository, ReferenceRepository, SafeRepository};
 use crate::service::page_rules::{
-    PageDocument, PageReference, collectReferences, parsePageDocument, presentSafe, readCoverTitle, readSafe,
+    PageDocument, PageReference, collectReferences, parsePageDocument, presentSafe, readCoverDesign, readCoverTitle, readSafe,
 };
 use crate::state::AppState;
 
@@ -115,6 +115,7 @@ impl<'state> NotebookService<'state> {
         let diary = self.findDiary(bookReference).await?;
         Ok(json!({
             PageField::Title.getText(): diary.getDiaryTitle(),
+            COVER_DESIGN_FIELD: diary.getCoverDesign(),
             PageField::Stickers.getText(): [],
             PageField::Photos.getText(): [],
         }))
@@ -122,8 +123,10 @@ impl<'state> NotebookService<'state> {
 
     async fn renameCover(&self, bookReference: BookReference, pageDocument: &PageDocument) -> ApiResult<()> {
         let coverTitle = readCoverTitle(pageDocument)?;
+        let coverDesign = readCoverDesign(pageDocument)?;
         let diary = self.findDiary(bookReference).await?;
-        self.diaries().renameDiary(diary.getDiaryId(), &coverTitle).await?;
+        let coverDesign = coverDesign.as_deref().unwrap_or(diary.getCoverDesign());
+        self.diaries().updateCover(diary.getDiaryId(), (&coverTitle, coverDesign)).await?;
         Ok(())
     }
 
@@ -163,6 +166,7 @@ fn presentBook(diary: &Diary) -> Value {
     json!({
         ResponseField::Identifier.getText(): diary.getBookIdentifier(),
         ResponseField::Title.getText(): diary.getDiaryTitle(),
+        COVER_DESIGN_FIELD: diary.getCoverDesign(),
     })
 }
 

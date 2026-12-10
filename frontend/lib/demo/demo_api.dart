@@ -186,6 +186,16 @@ class DemoApi {
         entry.key.split(':')[1]: entry.value['title'] as String,
   };
 
+  /// The cover design saved with a diary's cover, like the server's list.
+  static String _coverDesign(DemoData state, String book) {
+    final cover = _table(
+      state,
+      'pages',
+    )[book.isEmpty ? 'diary-cover' : 'book:$book:cover'];
+    final design = cover is Map ? cover['design'] : null;
+    return design is String && design.isNotEmpty ? design : 'forest';
+  }
+
   static bool _pageMatches(String key, String book) => book.isEmpty
       ? key == 'story:chiikawa' || key.startsWith('page:')
       : key.startsWith('book:$book:page:');
@@ -280,7 +290,11 @@ class DemoApi {
         ],
         ['api', 'notebook', 'books'] => [
           for (final book in _books(state).entries)
-            {'id': book.key, 'title': book.value},
+            {
+              'id': book.key,
+              'title': book.value,
+              'design': _coverDesign(state, book.key),
+            },
         ],
         ['api', 'notebook', 'pages'] => [
           for (final key in _table(state, 'pages').keys)

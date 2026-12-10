@@ -19,6 +19,10 @@ class NotebookViewModel extends ChangeNotifier {
   String coverTitle = defaultCoverTitle;
   static const defaultCoverTitle = '나의 수집 다이어리';
 
+  /// Cover design name (see coverPalettes); the server stores it per diary.
+  String coverDesign = defaultCoverDesign;
+  static const defaultCoverDesign = 'forest';
+
   Future<void> loadCover() async {
     final revision = _coverRevision;
     try {
@@ -28,6 +32,10 @@ class NotebookViewModel extends ChangeNotifier {
       coverTitle = title is String && title.isNotEmpty
           ? title
           : defaultCoverTitle;
+      final design = cover.data['design'];
+      coverDesign = design is String && design.isNotEmpty
+          ? design
+          : defaultCoverDesign;
       notifyListeners();
     } catch (_) {
       // The cover can still open with its default title.
@@ -36,12 +44,18 @@ class NotebookViewModel extends ChangeNotifier {
 
   int _coverRevision = 0;
 
-  Future<void> renameCover(String title) async {
+  Future<void> renameCover(String title) => saveCover(title, coverDesign);
+
+  /// Saves the cover title and design together.
+  Future<void> saveCover(String title, String design) async {
     onAction?.call('diary_rename');
     final revision = ++_coverRevision;
-    await store.write(NotebookDocument(diaryCoverPage, {'title': title}));
+    await store.write(
+      NotebookDocument(diaryCoverPage, {'title': title, 'design': design}),
+    );
     if (_disposed || revision != _coverRevision) return;
     coverTitle = title.isEmpty ? defaultCoverTitle : title;
+    coverDesign = design;
     notifyListeners();
   }
 
@@ -128,6 +142,7 @@ class NotebookViewModel extends ChangeNotifier {
     _operation++;
     _coverRevision++;
     coverTitle = defaultCoverTitle;
+    coverDesign = defaultCoverDesign;
     busy = false;
     error = null;
     pages = [firstNotebookPage];

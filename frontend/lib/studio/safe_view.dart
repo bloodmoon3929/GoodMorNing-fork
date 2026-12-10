@@ -422,7 +422,11 @@ class _Shelves extends StatelessWidget {
               child: SizedBox(
                 width: 280,
                 height: 400,
-                child: DiaryCover(title: title, hint: '꺼내 보기'),
+                child: DiaryCover(
+                  title: title,
+                  hint: '꺼내 보기',
+                  design: book['design'] as String?,
+                ),
               ),
             ),
           ),

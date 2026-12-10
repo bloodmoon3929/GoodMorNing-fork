@@ -791,7 +791,11 @@ class _StudioState extends State<Studio> {
             books: [
               for (final book in books)
                 book['id'] == repository.bookId
-                    ? {...book, 'title': notebook.coverTitle}
+                    ? {
+                        ...book,
+                        'title': notebook.coverTitle,
+                        'design': notebook.coverDesign,
+                      }
                     : book,
             ],
             wide: wide,
@@ -840,7 +844,10 @@ class _StudioState extends State<Studio> {
           onTitleChanged: (id, title) => setState(() {
             books = [
               for (final book in books)
-                if (book['id'] == id) {...book, 'title': title} else book,
+                if (book['id'] == id)
+                  {...book, 'title': title, 'design': notebook.coverDesign}
+                else
+                  book,
             ];
           }),
           onNewBook: newDiary,

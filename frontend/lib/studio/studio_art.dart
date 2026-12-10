@@ -10,6 +10,63 @@ const diaryLeatherDark = Color(0xff22443f);
 const diaryPaper = Color(0xfffffaf0);
 const _brass = [Color(0xfff3dca0), Color(0xffc9a45c), Color(0xff8e6d32)];
 
+/// Colours of one diary cover design. The server keeps the same names
+/// (diaries.cover_design).
+class CoverPalette {
+  const CoverPalette(
+    this.label, {
+    required this.leather,
+    required this.spine,
+    required this.band,
+  });
+  final String label;
+
+  /// Light, base and dark leather, top-left to bottom-right.
+  final List<Color> leather;
+  final List<Color> spine;
+  final Color band;
+
+  Color get base => leather[1];
+  Color get dark => leather[2];
+}
+
+const defaultCoverDesign = 'forest';
+const coverPalettes = <String, CoverPalette>{
+  'forest': CoverPalette(
+    '숲 초록',
+    leather: [Color(0xff3e766d), diaryLeather, diaryLeatherDark],
+    spine: [Color(0xff1b3631), Color(0xff2a524b), Color(0xff1d3a35)],
+    band: studioAccent,
+  ),
+  'berry': CoverPalette(
+    '베리',
+    leather: [Color(0xffa4475c), Color(0xff8a3248), Color(0xff60202f)],
+    spine: [Color(0xff4c1724), Color(0xff6e2a3b), Color(0xff521a28)],
+    band: Color(0xffd9a441),
+  ),
+  'navy': CoverPalette(
+    '밤하늘',
+    leather: [Color(0xff3f5d8a), Color(0xff2c4570), Color(0xff1c2d4d)],
+    spine: [Color(0xff15223b), Color(0xff263c63), Color(0xff182742)],
+    band: Color(0xffd6a640),
+  ),
+  'kraft': CoverPalette(
+    '크라프트',
+    leather: [Color(0xffcfae84), Color(0xffb08a5c), Color(0xff8a6a43)],
+    spine: [Color(0xff6e5232), Color(0xff94734b), Color(0xff735637)],
+    band: Color(0xff2f5d57),
+  ),
+  'lavender': CoverPalette(
+    '라벤더',
+    leather: [Color(0xffa592cc), Color(0xff8370b3), Color(0xff5f4f8f)],
+    spine: [Color(0xff4a3d73), Color(0xff6a5a9c), Color(0xff4f4279)],
+    band: Color(0xffe8a3b8),
+  ),
+};
+
+CoverPalette coverPalette(String? design) =>
+    coverPalettes[design] ?? coverPalettes[defaultCoverDesign]!;
+
 /// Closed diary: leather hardcover over a visible block of pages.
 class DiaryCover extends StatelessWidget {
   const DiaryCover({
@@ -18,9 +75,10 @@ class DiaryCover extends StatelessWidget {
     this.hint,
     this.onTitleTap,
     this.onOpen,
+    this.design,
   });
   final String title;
-  final String? hint;
+  final String? hint, design;
   final VoidCallback? onTitleTap, onOpen;
 
   @override
@@ -28,6 +86,7 @@ class DiaryCover extends StatelessWidget {
     builder: (context, size) {
       final w = size.maxWidth, h = size.maxHeight;
       final spine = math.max(22.0, w * .13);
+      final palette = coverPalette(design);
       return Stack(
         clipBehavior: Clip.none,
         children: [
@@ -46,10 +105,10 @@ class DiaryCover extends StatelessWidget {
                   left: Radius.circular(7),
                   right: Radius.circular(16),
                 ),
-                gradient: const LinearGradient(
+                gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xff3e766d), diaryLeather, diaryLeatherDark],
+                  colors: palette.leather,
                 ),
                 boxShadow: const [
                   BoxShadow(
@@ -59,7 +118,7 @@ class DiaryCover extends StatelessWidget {
                   ),
                 ],
               ),
-              child: CustomPaint(painter: _CoverDetail(spine)),
+              child: CustomPaint(painter: _CoverDetail(spine, palette)),
             ),
           ),
           // Elastic band.
@@ -68,12 +127,16 @@ class DiaryCover extends StatelessWidget {
             bottom: -2,
             right: w * .11,
             width: 13,
-            child: const DecoratedBox(
+            child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [Color(0xff8f3a08), studioAccent, Color(0xff8f3a08)],
+                  colors: [
+                    Color.lerp(palette.band, Colors.black, .35)!,
+                    palette.band,
+                    Color.lerp(palette.band, Colors.black, .35)!,
+                  ],
                 ),
-                boxShadow: [
+                boxShadow: const [
                   BoxShadow(
                     color: Color(0x44000000),
                     blurRadius: 3,
@@ -95,7 +158,12 @@ class DiaryCover extends StatelessWidget {
             left: spine + 14,
             right: w * .11 + 26,
             top: h * .24,
-            child: _Label(title: title, hint: hint, onTitleTap: onTitleTap),
+            child: _Label(
+              title: title,
+              hint: hint,
+              onTitleTap: onTitleTap,
+              accent: palette.base,
+            ),
           ),
           if (onOpen != null)
             Positioned(
@@ -112,7 +180,7 @@ class DiaryCover extends StatelessWidget {
                     onPressed: onOpen,
                     style: TextButton.styleFrom(
                       foregroundColor: const Color(0xffffedcc),
-                      backgroundColor: const Color(0xff265249),
+                      backgroundColor: palette.dark,
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                     ),
                     child: const Text('펼치기'),
@@ -135,14 +203,17 @@ class DiaryBackCover extends StatelessWidget {
     required this.title,
     this.onAddPage,
     this.onBack,
+    this.design,
   });
   final String title;
+  final String? design;
   final VoidCallback? onAddPage, onBack;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, size) {
       final w = size.maxWidth;
+      final palette = coverPalette(design);
       final spine = math.max(22.0, w * .13);
       return Stack(
         clipBehavior: Clip.none,
@@ -166,10 +237,10 @@ class DiaryBackCover extends StatelessWidget {
                     left: Radius.circular(7),
                     right: Radius.circular(16),
                   ),
-                  gradient: const LinearGradient(
+                  gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xff3e766d), diaryLeather, diaryLeatherDark],
+                    colors: palette.leather,
                   ),
                   boxShadow: const [
                     BoxShadow(
@@ -179,7 +250,7 @@ class DiaryBackCover extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: CustomPaint(painter: _CoverDetail(spine)),
+                child: CustomPaint(painter: _CoverDetail(spine, palette)),
               ),
             ),
           ),
@@ -220,7 +291,7 @@ class DiaryBackCover extends StatelessWidget {
                     onPressed: onAddPage,
                     style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xfff6ead2),
-                      foregroundColor: diaryLeatherDark,
+                      foregroundColor: palette.dark,
                     ),
                     icon: const Icon(Icons.note_add_outlined, size: 18),
                     label: const Text('새 장 추가'),
@@ -244,10 +315,16 @@ class DiaryBackCover extends StatelessWidget {
 }
 
 class _Label extends StatelessWidget {
-  const _Label({required this.title, this.hint, this.onTitleTap});
+  const _Label({
+    required this.title,
+    this.hint,
+    this.onTitleTap,
+    this.accent = diaryLeather,
+  });
   final String title;
   final String? hint;
   final VoidCallback? onTitleTap;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
@@ -274,11 +351,7 @@ class _Label extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.auto_stories_rounded,
-              size: 26,
-              color: diaryLeather,
-            ),
+            Icon(Icons.auto_stories_rounded, size: 26, color: accent),
             const SizedBox(height: 6),
             Text(
               title,
@@ -333,8 +406,9 @@ class _Label extends StatelessWidget {
 }
 
 class _CoverDetail extends CustomPainter {
-  const _CoverDetail(this.spine);
+  const _CoverDetail(this.spine, this.palette);
   final double spine;
+  final CoverPalette palette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -347,9 +421,9 @@ class _CoverDetail extends CustomPainter {
         bottomLeft: const Radius.circular(7),
       ),
       Paint()
-        ..shader = const LinearGradient(
-          colors: [Color(0xff1b3631), Color(0xff2a524b), Color(0xff1d3a35)],
-          stops: [0, .55, 1],
+        ..shader = LinearGradient(
+          colors: palette.spine,
+          stops: const [0, .55, 1],
         ).createShader(spineRect),
     );
     final ridge = Paint()
@@ -415,7 +489,8 @@ class _CoverDetail extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CoverDetail oldDelegate) => oldDelegate.spine != spine;
+  bool shouldRepaint(_CoverDetail oldDelegate) =>
+      oldDelegate.spine != spine || oldDelegate.palette != palette;
 }
 
 class _PageBlock extends CustomPainter {
@@ -595,16 +670,17 @@ class DiaryPageFrame extends StatelessWidget {
 /// Inside of the front cover: leather turned over the board with marbled
 /// endpaper and an ex-libris label carrying the diary's [title].
 class DiaryCoverLining extends StatelessWidget {
-  const DiaryCoverLining({super.key, required this.title});
+  const DiaryCoverLining({super.key, required this.title, this.design});
   final String title;
+  final String? design;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
+    decoration: BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topRight,
         end: Alignment.bottomLeft,
-        colors: [Color(0xff3e766d), diaryLeather, diaryLeatherDark],
+        colors: coverPalette(design).leather,
       ),
       borderRadius: BorderRadius.horizontal(
         left: Radius.circular(14),

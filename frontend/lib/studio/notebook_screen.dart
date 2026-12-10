@@ -233,17 +233,44 @@ class _NotebookScreenState extends State<NotebookScreen> {
   Future<void> _renameCover(BuildContext context) async {
     final bookId = repository.bookId;
     var draft = model.coverTitle;
+    var design = model.coverDesign;
     try {
       final title = await showStudioDialog<String>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('다이어리 이름'),
-          content: TextFormField(
-            initialValue: draft,
-            decoration: const InputDecoration(labelText: '표지 이름'),
-            maxLength: 24,
-            autofocus: true,
-            onChanged: (value) => draft = value,
+          title: const Text('다이어리 표지'),
+          content: StatefulBuilder(
+            builder: (context, update) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFormField(
+                  initialValue: draft,
+                  decoration: const InputDecoration(labelText: '표지 이름'),
+                  maxLength: 24,
+                  autofocus: true,
+                  onChanged: (value) => draft = value,
+                ),
+                const SizedBox(height: 8),
+                const Text('표지 디자인'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final entry in coverPalettes.entries)
+                      ChoiceChip(
+                        avatar: CircleAvatar(
+                          backgroundColor: entry.value.base,
+                        ),
+                        label: Text(entry.value.label),
+                        selected: design == entry.key,
+                        onSelected: (_) => update(() => design = entry.key),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -260,7 +287,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
       if (title == null || !context.mounted || bookId != repository.bookId) {
         return;
       }
-      await model.renameCover(title);
+      await model.saveCover(title, design);
       if (context.mounted && bookId == repository.bookId) {
         widget.onTitleChanged(bookId, model.coverTitle);
       }
@@ -314,6 +341,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
         next: model.neighbour(1),
         before: model.neighbour(-2),
         title: model.coverTitle,
+        coverDesign: model.coverDesign,
         open: widget.open,
         onOpen: widget.onOpen,
         onClose: model.busy ? null : _closeCover,
@@ -367,6 +395,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
                 width: height * .64,
                 child: DiaryBackCover(
                   title: model.coverTitle,
+                  design: model.coverDesign,
                   onBack: () => setState(() => _backCoverOf = null),
                   onAddPage: model.busy
                       ? null
@@ -453,6 +482,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
                     onTap: model.busy ? null : _openCover,
                     child: DiaryCover(
                       title: model.coverTitle,
+                      design: model.coverDesign,
                       onOpen: model.busy ? null : _openCover,
                       onTitleTap: model.busy
                           ? null

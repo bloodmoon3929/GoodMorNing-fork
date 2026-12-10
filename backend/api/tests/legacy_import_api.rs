@@ -285,7 +285,7 @@ async fn checkMemberApi(server: &TestServer, people: &LegacyPeople) {
     assert_eq!(me.status, StatusCode::OK, "the member stays signed in");
     assert_eq!(me.json(), json!({"kind": "member", "name": "수집가A", "profile_ready": true, "has_avatar": true, "provider": "kakao", "profile_created": true}));
     let books = server.send("GET", "/api/notebook/books", Some(&people.memberToken), None).await.json();
-    assert_eq!(books, json!([{"id": "", "title": "나의 수집 다이어리"}, {"id": BOOK, "title": "여름 굿즈"}]));
+    assert_eq!(books, json!([{"id": "", "title": "나의 수집 다이어리", "design": "forest"}, {"id": BOOK, "title": "여름 굿즈", "design": "forest"}]));
     let pageKeys = server.send("GET", &format!("/api/notebook/pages?book={BOOK}"), Some(&people.memberToken), None).await.json();
     assert_eq!(pageKeys, json!([format!("book:{BOOK}:page:1"), format!("book:{BOOK}:page:2")]));
     let page = server.send("GET", &format!("/api/notebook/pages/book:{BOOK}:page:1"), Some(&people.memberToken), None).await.json();
@@ -322,7 +322,7 @@ async fn checkVisitorApi(server: &TestServer, people: &LegacyPeople) {
     let nowSeconds = chrono::Utc::now().timestamp();
     let visitorToken = issueVisitorToken(ACCESS_KEY, VISITOR_HEX, nowSeconds);
     let books = server.send("GET", "/api/notebook/books", Some(&visitorToken), None).await.json();
-    assert_eq!(books, json!([{"id": "", "title": "방문자 다이어리"}]));
+    assert_eq!(books, json!([{"id": "", "title": "방문자 다이어리", "design": "forest"}]));
     let pageKeys = server.send("GET", "/api/notebook/pages", Some(&visitorToken), None).await.json();
     assert_eq!(pageKeys, json!(["story:chiikawa", "page:2"]));
     let firstPage = server.send("GET", "/api/notebook/pages/story:chiikawa", Some(&visitorToken), None).await.json();
