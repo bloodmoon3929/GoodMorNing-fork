@@ -52,6 +52,18 @@ with tempfile.TemporaryDirectory() as temp:
             page.goto(base + path)
             accessible(page)
 
+        def pass_intro(finish):
+            # First visit: swipe intro from frontend/intro (two dummy cards).
+            expect(page.get_by_text('1 / 2', exact=True)).to_be_visible()
+            if finish:
+                page.get_by_role('button', name='다음', exact=True).click()
+                expect(page.get_by_text('2 / 2', exact=True)).to_be_visible()
+                expect(page.get_by_role('button', name='가이드 건너뛰기')).to_have_count(0)
+                page.get_by_role('button', name='완료', exact=True).click()
+            else:
+                page.get_by_role('button', name='가이드 건너뛰기').click()
+            expect(page.get_by_text('1 / 2', exact=True)).to_have_count(0)
+
         def enter_guestbook_note(note):
             entry = page.get_by_role('textbox', name='방문 인사')
             entry.click()
@@ -70,6 +82,7 @@ with tempfile.TemporaryDirectory() as temp:
                         raise
 
         open_url('')
+        pass_intro(finish=True)
         expect(page.get_by_text('내 금고')).to_be_visible()
         page.get_by_role('button', name='시연 레이더', exact=True).click()
         expect(page.get_by_role('button', name='친구 대화')).to_have_count(0)
@@ -337,6 +350,7 @@ with tempfile.TemporaryDirectory() as temp:
         open_url('admin/')
         expect(page.get_by_role('group', name=re.compile('방명록 인사 0개'))).to_be_visible()
         open_url('')
+        pass_intro(finish=False)
         expect(page.get_by_text('내 금고')).to_be_visible()
         page.get_by_role('button', name='시연 레이더', exact=True).click()
         page.get_by_role('button', name='시연 레이더 켜기').click()
