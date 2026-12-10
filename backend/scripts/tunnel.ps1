@@ -9,7 +9,7 @@ if(-not(Test-Path -LiteralPath $tunnelExe)){
   Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile $tunnelExe
 }
 $health=Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 5
-if($health.engine -ne 'sam2-gaussian'){throw 'Goodmorning server is not ready.'}
+if($health.engine -ne 'goodmorning-rust-v2'){throw 'Goodmorning server is not ready.'}
 $pidPath=Join-Path $logsPath 'tunnel.pid'
 if(Test-Path -LiteralPath $pidPath){
   $oldId=[int](Get-Content -LiteralPath $pidPath)
