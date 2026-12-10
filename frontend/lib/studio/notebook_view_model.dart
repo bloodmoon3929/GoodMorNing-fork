@@ -83,6 +83,28 @@ class NotebookViewModel extends ChangeNotifier {
     );
   }
 
+  /// Page list fetched ahead of time by [prefetch], used by the next open.
+  Future<List<String>>? _keysAhead;
+
+  /// Reads the page a closed diary will open on, and the page list, while
+  /// the shelf is still on screen, so opening the cover is immediate.
+  /// Returns that page (for warming its images), or null on failure.
+  Future<NotebookDocument?> prefetch() async {
+    if (busy || editing) return null;
+    final epoch = _diaryEpoch;
+    final key = document?.key ?? firstNotebookPage;
+    _keysAhead ??= store.keys();
+    try {
+      final page = _pagesRead[key] ?? await store.read(key);
+      if (_disposed || epoch != _diaryEpoch) return null;
+      _pagesRead[key] = page;
+      return page;
+    } catch (_) {
+      _keysAhead = null;
+      return null;
+    }
+  }
+
   bool photoSelected = false;
   int _operation = 0;
   bool _disposed = false;
@@ -110,6 +132,7 @@ class NotebookViewModel extends ChangeNotifier {
     error = null;
     pages = [firstNotebookPage];
     _pagesRead.clear();
+    _keysAhead = null;
     _diaryEpoch++;
     document = null;
     draft = null;
@@ -124,9 +147,16 @@ class NotebookViewModel extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      final cached = refreshPages ? null : _pagesRead[key];
-      final result = cached ?? await store.read(key);
-      final keys = refreshPages ? await store.keys() : pages;
+      // Read the page and the page list together; use anything prefetched.
+      final ahead = refreshPages ? _keysAhead : null;
+      _keysAhead = null;
+      final cached = _pagesRead[key];
+      final results = await Future.wait<Object>([
+        cached != null ? Future.value(cached) : store.read(key),
+        refreshPages ? (ahead ?? store.keys()) : Future.value(pages),
+      ]);
+      final result = results[0] as NotebookDocument;
+      final keys = results[1] as List<String>;
       if (_disposed || operation != _operation) return false;
       pages = [
         firstNotebookPage,
@@ -135,8 +165,12 @@ class NotebookViewModel extends ChangeNotifier {
       ];
       document = result;
       _pagesRead[key] = result;
-      await _readNeighbours();
-      return !_disposed && operation == _operation;
+      // Show the page now; neighbours load behind it for the next turn.
+      final epoch = _diaryEpoch;
+      _readNeighbours().then((_) {
+        if (!_disposed && epoch == _diaryEpoch) notifyListeners();
+      });
+      return true;
     } catch (failure) {
       if (!_disposed && operation == _operation) error = failure;
       return false;

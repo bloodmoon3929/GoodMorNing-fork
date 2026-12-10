@@ -4,14 +4,17 @@ import 'package:goodmorning/studio/notebook_view_model.dart';
 
 class _Store implements NotebookStore {
   final saved = <String, NotebookDocument>{};
+  final reads = <String>[];
   bool unavailable = false;
 
   @override
   Future<List<String>> keys() async => saved.keys.toList();
 
   @override
-  Future<NotebookDocument> read(String key) async =>
-      saved[key]?.copy() ?? NotebookDocument(key, null);
+  Future<NotebookDocument> read(String key) async {
+    reads.add(key);
+    return saved[key]?.copy() ?? NotebookDocument(key, null);
+  }
 
   @override
   Future<NotebookDocument> append() async {
@@ -114,4 +117,35 @@ void main() {
     model.add({'name': '새 장 스티커'});
     expect(model.dirty, isTrue);
   });
+
+  test(
+    'a diary read ahead from the shelf opens without reading again',
+    () async {
+      final store = _Store()
+        ..saved[firstNotebookPage] = NotebookDocument(firstNotebookPage, {
+          'items': [
+            {'name': '스티커'},
+          ],
+        })
+        ..saved['page:2'] = NotebookDocument('page:2', null);
+      final model = NotebookViewModel(store);
+      addTearDown(model.dispose);
+
+      final page = await model.prefetch();
+      expect(page!.items.single['name'], '스티커');
+      expect(store.reads, [firstNotebookPage]);
+
+      expect(await model.open(firstNotebookPage, refreshPages: true), isTrue);
+      expect(model.document!.items.single['name'], '스티커');
+      expect(model.pages, [firstNotebookPage, 'page:2']);
+      expect(
+        store.reads.where((key) => key == firstNotebookPage),
+        hasLength(1),
+      );
+
+      // The next page is read behind the open page, ready for the turn.
+      await Future<void>.delayed(Duration.zero);
+      expect(model.neighbour(1)?.key, 'page:2');
+    },
+  );
 }

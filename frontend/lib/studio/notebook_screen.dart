@@ -97,6 +97,20 @@ class _NotebookScreenState extends State<NotebookScreen> {
     }
   }
 
+  /// The diary whose first page was already read ahead from the shelf.
+  String? _warmedBook;
+
+  /// While the shelf shows, read the page the cover opens on (and its
+  /// pictures) so opening it does not wait on the network.
+  void _warmUp() {
+    final book = repository.bookId;
+    if (_warmedBook == book || model.busy) return;
+    _warmedBook = book;
+    model.prefetch().then((page) {
+      if (book == repository.bookId) NotebookImage.warm(page);
+    });
+  }
+
   void _closeCover() {
     _openingPermission = null;
     _focus = false;
@@ -278,6 +292,15 @@ class _NotebookScreenState extends State<NotebookScreen> {
         editing: editing,
       );
       final drawerOpen = editing || (widget.open && model.document != null);
+      if (widget.open) {
+        // Pictures on the neighbouring pages load before the page turns.
+        NotebookImage.warm(model.neighbour(1));
+        NotebookImage.warm(model.neighbour(-1));
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !widget.open) _warmUp();
+        });
+      }
       final atLastPage =
           model.document != null &&
           model.pages.isNotEmpty &&

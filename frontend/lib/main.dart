@@ -16,6 +16,7 @@ import 'goods_match_dialog.dart';
 import 'account_dialog.dart';
 import 'account_page.dart';
 import 'nearby.dart';
+import 'studio/book_board.dart';
 import 'studio/cabinet_screen.dart';
 import 'studio/notebook_model.dart';
 import 'studio/notebook_repository.dart';
@@ -321,9 +322,14 @@ class _StudioState extends State<Studio> {
         loading = false;
         error = null;
       });
-      if (!cabinet.editing) await cabinet.open(cabinetPage);
-      await notebook.loadCover();
-      await loadBooks();
+      // Load the safe, the diary list and the first diary together in the
+      // background, so the diary tab opens without waiting on the network.
+      await Future.wait([
+        if (!cabinet.editing) cabinet.open(cabinetPage),
+        notebook.loadCover(),
+        loadBooks(),
+        notebook.prefetch().then(NotebookImage.warm),
+      ]);
     } catch (e) {
       if (mounted) {
         setState(() {
