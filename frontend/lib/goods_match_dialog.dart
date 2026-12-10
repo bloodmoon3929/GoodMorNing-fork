@@ -498,19 +498,28 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
             errorMaxLines: 3,
           ),
         ),
-        Wrap(
-          spacing: 8,
-          children: [
-            FilledButton.icon(
-              onPressed: loading ? null : () => findBarcode(scan: true),
-              icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('바코드 스캔'),
-            ),
-            OutlinedButton(
-              onPressed: loading ? null : () => findBarcode(),
-              child: const Text('번호로 찾기'),
-            ),
-          ],
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: _compact,
+                  onPressed: loading ? null : () => findBarcode(scan: true),
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('바코드 스캔'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  style: _compact,
+                  onPressed: loading ? null : () => findBarcode(),
+                  child: const Text('번호로 찾기'),
+                ),
+              ),
+            ],
+          ),
         ),
         if (barcodeBusy) const LinearProgressIndicator(),
         if (showBarcodeLink) ...[
@@ -704,125 +713,173 @@ class _GoodsMatchDialogState extends State<GoodsMatchDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.relink ? '상품 링크 수정' : '어떤 굿즈인가요?'),
-    content: SizedBox(
-      width: 470,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            barcodeSearch(),
-            TextField(
-              controller: query,
-              maxLength: 80,
-              enabled: !busy && !readingText,
-              decoration: const InputDecoration(
-                labelText: '상품명·캐릭터명 (선택)',
-                hintText: '예: 치이카와 하치와레 키링',
+  Widget build(BuildContext context) {
+    final phone = MediaQuery.sizeOf(context).width < 520;
+    return AlertDialog(
+      // Phones get narrow margins so two buttons fit side by side on one line.
+      insetPadding: phone
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
+          : null,
+      contentPadding: phone ? const EdgeInsets.fromLTRB(18, 16, 18, 0) : null,
+      titlePadding: phone ? const EdgeInsets.fromLTRB(18, 20, 18, 0) : null,
+      actionsPadding: phone ? const EdgeInsets.fromLTRB(18, 8, 18, 16) : null,
+      title: Text(widget.relink ? '상품 링크 수정' : '어떤 굿즈인가요?'),
+      content: SizedBox(
+        width: 470,
+        child: SingleChildScrollView(
+          // Room for the first field's floating label, which sits above it.
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              barcodeSearch(),
+              TextField(
+                controller: query,
+                maxLength: 80,
+                enabled: !busy && !readingText,
+                decoration: const InputDecoration(
+                  labelText: '상품명·캐릭터명 (선택)',
+                  hintText: '예: 치이카와 하치와레 키링',
+                ),
               ),
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: busy || readingText ? null : search,
-                  icon: const Icon(Icons.search),
-                  label: const Text(Api.demo ? '상품명으로 후보 찾기' : '사진으로 후보 찾기'),
-                ),
-                TextButton.icon(
-                  onPressed: busy || readingText || barcodeBusy
-                      ? null
-                      : readPackageText,
-                  icon: const Icon(Icons.text_fields),
-                  label: Text(readingText ? '포장 글자 읽는 중…' : '포장 글자 읽기'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (busy) ...[
-              const LinearProgressIndicator(),
-              const SizedBox(height: 10),
-            ],
-            if (status.isNotEmpty)
-              Text(status, style: const TextStyle(fontSize: 12, height: 1.6)),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  error!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xffa3483b),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: busy || readingText ? null : search,
+                    icon: const Icon(Icons.search),
+                    label: const Text(Api.demo ? '상품명으로 후보 찾기' : '사진으로 후보 찾기'),
                   ),
-                ),
+                  TextButton.icon(
+                    onPressed: busy || readingText || barcodeBusy
+                        ? null
+                        : readPackageText,
+                    icon: const Icon(Icons.text_fields),
+                    label: Text(readingText ? '포장 글자 읽는 중…' : '포장 글자 읽기'),
+                  ),
+                ],
               ),
-            const SizedBox(height: 12),
-            ...items.map(candidate),
-            if (items.any((p) => p['affiliate'] == true))
-              const Padding(
-                padding: EdgeInsets.only(bottom: 10),
-                child: Text(
-                  '쿠팡 파트너스 링크를 통해 구매하면 운영자가 일정액의 수수료를 제공받을 수 있습니다. 가격·옵션·배송비는 판매처에서 확인해 주세요.',
-                  style: TextStyle(fontSize: 10, height: 1.5),
-                ),
-              ),
-            ...sources
-                .where((s) => s['state'] != 'ok')
-                .map(
-                  (s) => Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text(
-                      '${s['source']}: ${s['message']}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        height: 1.5,
-                        color: Color(0xff637d88),
-                      ),
+              const SizedBox(height: 12),
+              if (busy) ...[
+                const LinearProgressIndicator(),
+                const SizedBox(height: 10),
+              ],
+              if (status.isNotEmpty)
+                Text(status, style: const TextStyle(fontSize: 12, height: 1.6)),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    error!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xffa3483b),
                     ),
                   ),
                 ),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xffedf6f8),
-                borderRadius: BorderRadius.circular(8),
+              const SizedBox(height: 12),
+              ...items.map(candidate),
+              if (items.any((p) => p['affiliate'] == true))
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    '쿠팡 파트너스 링크를 통해 구매하면 운영자가 일정액의 수수료를 제공받을 수 있습니다. 가격·옵션·배송비는 판매처에서 확인해 주세요.',
+                    style: TextStyle(fontSize: 10, height: 1.5),
+                  ),
+                ),
+              ...sources
+                  .where((s) => s['state'] != 'ok')
+                  .map(
+                    (s) => Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        '${s['source']}: ${s['message']}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          height: 1.5,
+                          color: Color(0xff637d88),
+                        ),
+                      ),
+                    ),
+                  ),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xffedf6f8),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  goodsGuidance,
+                  style: TextStyle(fontSize: 12, height: 1.7),
+                ),
               ),
-              child: const Text(
-                goodsGuidance,
-                style: TextStyle(fontSize: 12, height: 1.7),
-              ),
+              if (!widget.relink)
+                TextButton.icon(
+                  onPressed: busy ? null : () => close({'retry_photo': 'true'}),
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  label: const Text('사진 다시 선택'),
+                ),
+              if (!showBarcodeLink)
+                ExpansionTile(
+                  title: const Text('상품 링크 직접 연결'),
+                  tilePadding: EdgeInsets.zero,
+                  children: linkFields(),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: _actions(context),
+    );
+  }
+
+  static final _compact = ButtonStyle(
+    padding: WidgetStateProperty.all(
+      const EdgeInsets.symmetric(horizontal: 10),
+    ),
+  );
+
+  /// On phones the main action takes a full-width line and the other two
+  /// share the line below, instead of stacking down the right edge.
+  List<Widget> _actions(BuildContext context) {
+    final cancel = TextButton(
+      onPressed: () => close(null),
+      child: const Text('취소'),
+    );
+    final skip = widget.relink
+        ? null
+        : TextButton(
+            onPressed: () => close({}),
+            child: const Text('연결 없이 만들기'),
+          );
+    final create = FilledButton(
+      onPressed: selected == null
+          ? null
+          : () => close({
+              'goods_search_id': searchId!,
+              'goods_candidate_id': selected!,
+            }),
+      child: Text(widget.relink ? '선택한 상품으로 변경' : '선택하고 만들기'),
+    );
+    if (MediaQuery.sizeOf(context).width >= 520) return [cancel, ?skip, create];
+    return [
+      SizedBox(
+        width: double.infinity,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            create,
+            Row(
+              children: [
+                Expanded(child: cancel),
+                if (skip != null) Expanded(child: skip),
+              ],
             ),
-            if (!widget.relink)
-              TextButton.icon(
-                onPressed: busy ? null : () => close({'retry_photo': 'true'}),
-                icon: const Icon(Icons.add_a_photo_outlined),
-                label: const Text('사진 다시 선택'),
-              ),
-            if (!showBarcodeLink)
-              ExpansionTile(
-                title: const Text('상품 링크 직접 연결'),
-                tilePadding: EdgeInsets.zero,
-                children: linkFields(),
-              ),
           ],
         ),
       ),
-    ),
-    actions: [
-      TextButton(onPressed: () => close(null), child: const Text('취소')),
-      if (!widget.relink)
-        TextButton(onPressed: () => close({}), child: const Text('연결 없이 만들기')),
-      FilledButton(
-        onPressed: selected == null
-            ? null
-            : () => close({
-                'goods_search_id': searchId!,
-                'goods_candidate_id': selected!,
-              }),
-        child: Text(widget.relink ? '선택한 상품으로 변경' : '선택하고 만들기'),
-      ),
-    ],
-  );
+    ];
+  }
 }
