@@ -21,6 +21,7 @@ import 'studio/notebook_model.dart';
 import 'studio/notebook_repository.dart';
 import 'studio/notebook_screen.dart';
 import 'studio/notebook_view_model.dart';
+import 'studio/intro_cards.dart';
 import 'studio/page_guide.dart';
 import 'studio/sample_notebooks.dart';
 import 'studio/studio_shell.dart';
@@ -183,6 +184,10 @@ class _StudioState extends State<Studio> {
     nearby.addListener(nearbyChanged);
     friendAlerts.addListener(friendsChanged);
     friendAlerts.start();
+    // First visit: swipe through the intro pictures, if there are any.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) IntroCards.maybeShow(context);
+    });
     load();
     poll = Timer.periodic(const Duration(seconds: 2), (_) => pollJobs());
   }
@@ -772,75 +777,72 @@ class _StudioState extends State<Studio> {
       nearbyActive: nearby.active,
       friendAlerts: friendAlerts.count,
       onHelp: () => PageGuide.instance.show(context, guidePage),
-      body: (wide) => GuideTrigger(
-        page: guidePage,
-        child: switch (tab) {
-          0 => ListenableBuilder(
-            listenable: notebook,
-            builder: (_, _) => CabinetScreen(
-              model: cabinet,
-              books: [
-                for (final book in books)
-                  book['id'] == repository.bookId
-                      ? {...book, 'title': notebook.coverTitle}
-                      : book,
-              ],
-              wide: wide,
-              connected: health != null,
-              assets: stickerAssets,
-              polaroids: polaroidAssets,
-              onOpenBook: openDiary,
-              onNewBook: newDiary,
-              onNewPolaroid: () => addPolaroid(toCabinet: true),
-              onAssets: () => navigate(1),
-            ),
-          ),
-          1 =>
-            loading
-                ? const Center(child: CircularProgressIndicator())
-                : health == null && assets.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(error ?? '내 보물함을 열려면 서버에 연결해 주세요.'),
-                          const SizedBox(height: 12),
-                          FilledButton(
-                            onPressed: reconnect,
-                            child: const Text('다시 시도'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : library(wide),
-          2 => NotebookScreen(
-            model: notebook,
-            repository: repository,
+      body: (wide) => switch (tab) {
+        0 => ListenableBuilder(
+          listenable: notebook,
+          builder: (_, _) => CabinetScreen(
+            model: cabinet,
+            books: [
+              for (final book in books)
+                book['id'] == repository.bookId
+                    ? {...book, 'title': notebook.coverTitle}
+                    : book,
+            ],
+            wide: wide,
+            connected: health != null,
             assets: stickerAssets,
             polaroids: polaroidAssets,
-            onPolaroidCreated: (asset) =>
-                setState(() => assets = [asset, ...assets]),
-            wide: wide,
-            open: bookOpen,
-            onOpen: openBook,
-            books: books,
-            onSelectBook: openDiary,
-            onTitleChanged: (id, title) => setState(() {
-              books = [
-                for (final book in books)
-                  if (book['id'] == id) {...book, 'title': title} else book,
-              ];
-            }),
+            onOpenBook: openDiary,
             onNewBook: newDiary,
-            onClose: () => setState(() => bookOpen = false),
+            onNewPolaroid: () => addPolaroid(toCabinet: true),
             onAssets: () => navigate(1),
           ),
-          _ => BrowseNotebooks(wide: wide),
-        },
-      ),
+        ),
+        1 =>
+          loading
+              ? const Center(child: CircularProgressIndicator())
+              : health == null && assets.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(error ?? '내 보물함을 열려면 서버에 연결해 주세요.'),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: reconnect,
+                          child: const Text('다시 시도'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : library(wide),
+        2 => NotebookScreen(
+          model: notebook,
+          repository: repository,
+          assets: stickerAssets,
+          polaroids: polaroidAssets,
+          onPolaroidCreated: (asset) =>
+              setState(() => assets = [asset, ...assets]),
+          wide: wide,
+          open: bookOpen,
+          onOpen: openBook,
+          books: books,
+          onSelectBook: openDiary,
+          onTitleChanged: (id, title) => setState(() {
+            books = [
+              for (final book in books)
+                if (book['id'] == id) {...book, 'title': title} else book,
+            ];
+          }),
+          onNewBook: newDiary,
+          onClose: () => setState(() => bookOpen = false),
+          onAssets: () => navigate(1),
+        ),
+        _ => BrowseNotebooks(wide: wide),
+      },
     );
   }
 

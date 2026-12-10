@@ -1,13 +1,8 @@
-import 'dart:async';
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:web/web.dart' as web;
 
-/// First-visit help, one screen at a time: the first time a screen opens it
-/// points at what to press there (orange outline, like the FigCraft
-/// prototype's "누를 수 있는 곳") and says what it does. Screens seen once are
-/// remembered in the browser; the "?" button replays the current screen.
+/// Help for the current screen, opened from the "?" button: it points at
+/// what to press there (orange outline, like the FigCraft prototype's
+/// "누를 수 있는 곳") and says what it does. It never opens by itself.
 class GuideStep {
   const GuideStep(this.targets, this.title, this.body);
 
@@ -78,7 +73,6 @@ class PageGuide {
   PageGuide._();
   static final instance = PageGuide._();
 
-  static const _seenKey = 'gm-guide-seen-v1';
   static const orange = Color(0xffff7a2f);
 
   final _targets = <String, GlobalKey>{};
@@ -86,33 +80,7 @@ class PageGuide {
 
   bool hasGuide(String page) => _guides.containsKey(page);
 
-  Set<String> get _seen {
-    try {
-      final raw = web.window.localStorage.getItem(_seenKey);
-      return raw == null ? {} : Set<String>.from(jsonDecode(raw) as List);
-    } catch (_) {
-      return {};
-    }
-  }
-
-  void _markSeen(String page) {
-    try {
-      web.window.localStorage.setItem(
-        _seenKey,
-        jsonEncode({..._seen, page}.toList()),
-      );
-    } catch (_) {
-      /* Private browsing: the guide may show again next visit. */
-    }
-  }
-
-  /// Shows [page]'s guide if this browser has not seen it yet.
-  void maybeShow(BuildContext context, String page) {
-    if (!hasGuide(page) || _seen.contains(page)) return;
-    show(context, page);
-  }
-
-  /// Shows [page]'s guide now (the "?" button).
+  /// Shows [page]'s guide (the "?" button).
   void show(BuildContext context, String page) {
     final steps = _guides[page];
     if (steps == null || _entry != null) return;
@@ -124,7 +92,6 @@ class PageGuide {
         steps: steps,
         locate: _locate,
         onDone: () {
-          _markSeen(page);
           entry.remove();
           _entry = null;
         },
@@ -171,49 +138,6 @@ class _GuideTargetState extends State<GuideTarget> {
     }
     super.dispose();
   }
-}
-
-/// Shows [page]'s guide shortly after this screen first appears.
-class GuideTrigger extends StatefulWidget {
-  const GuideTrigger({super.key, required this.page, required this.child});
-  final String page;
-  final Widget child;
-
-  @override
-  State<GuideTrigger> createState() => _GuideTriggerState();
-}
-
-class _GuideTriggerState extends State<GuideTrigger> {
-  Timer? _timer;
-
-  void _schedule() {
-    _timer?.cancel();
-    // Let page and cover animations settle before measuring targets.
-    _timer = Timer(const Duration(milliseconds: 900), () {
-      if (mounted) PageGuide.instance.maybeShow(context, widget.page);
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _schedule();
-  }
-
-  @override
-  void didUpdateWidget(GuideTrigger oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.page != widget.page) _schedule();
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 class _GuideOverlay extends StatefulWidget {
