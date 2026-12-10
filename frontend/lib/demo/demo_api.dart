@@ -424,6 +424,17 @@ class DemoApi {
       switch (uri.pathSegments) {
         case ['api', 'assets', final id, 'trash']:
           _table(state, 'trash')[id] = _now();
+        case ['api', 'assets', final id, 'rename']:
+          final asset = _table(state, 'assets')[id];
+          final name = (body['name'] as String? ?? '').trim();
+          if (asset == null || _samples.containsKey(id)) {
+            throw StateError('이름을 바꿀 수 없는 에셋이에요.');
+          }
+          if (name.isEmpty || name.length > 60) {
+            throw StateError('에셋 이름을 1~60자로 입력해 주세요.');
+          }
+          asset['name'] = name;
+          return {'id': id, 'name': name};
         case ['api', 'trash', final id, 'restore']:
           _table(state, 'trash').remove(id);
         case ['api', 'notebook', 'books']:
@@ -575,7 +586,9 @@ class DemoApi {
     };
     final sample = _samples.containsKey(id);
     final data = sample
-        ? (await rootBundle.load('assets/samples/${_sampleImages[id]}.png')).buffer.asUint8List()
+        ? (await rootBundle.load(
+            'assets/samples/${_sampleImages[id]}.png',
+          )).buffer.asUint8List()
         : await _store.image(id);
     if (data == null) throw StateError('이미지를 불러오지 못했어요.');
     return data;

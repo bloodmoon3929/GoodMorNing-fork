@@ -79,6 +79,17 @@ impl<'pool> AssetRepository<'pool> {
         Ok(())
     }
 
+    /// Renames an asset the owner holds; false when they do not own it.
+    pub async fn renameOwnedAsset(&self, ownerId: Uuid, assetId: &str, assetName: &str) -> Result<bool, sqlx::Error> {
+        let renamed = sqlx::query(
+            "UPDATE stickers s SET name = $3 WHERE s.id = $2
+             AND EXISTS(SELECT 1 FROM sticker_ownership o WHERE o.sticker_id = s.id AND o.user_id = $1)",
+        )
+        .bind(ownerId).bind(assetId).bind(assetName)
+        .execute(self.databasePool).await?;
+        Ok(renamed.rows_affected() == 1)
+    }
+
     pub async fn restoreOwnedAsset(&self, ownerId: Uuid, assetId: &str) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE sticker_ownership SET trashed_at = NULL WHERE user_id = $1 AND sticker_id = $2")
             .bind(ownerId)

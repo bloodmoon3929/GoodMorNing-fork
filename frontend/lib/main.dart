@@ -983,6 +983,50 @@ class _StudioState extends State<Studio> {
     }
   }
 
+  /// Renames a sticker or polaroid in the treasure box.
+  Future<void> _renameAsset(Map<String, dynamic> asset) async {
+    var draft = asset['name'] as String? ?? '';
+    final name = await showStudioDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('에셋 이름 바꾸기'),
+        content: TextFormField(
+          initialValue: draft,
+          autofocus: true,
+          maxLength: 60,
+          decoration: const InputDecoration(labelText: '새 이름'),
+          onChanged: (value) => draft = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (draft.trim().isNotEmpty) Navigator.pop(dialog, draft.trim());
+            },
+            child: const Text('저장'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name == asset['name'] || !mounted) return;
+    try {
+      await Api.post('/api/assets/${asset['id']}/rename', {'name': name});
+      if (!mounted) return;
+      setState(() {
+        assets = [
+          for (final row in assets)
+            if (row['id'] == asset['id']) {...row, 'name': name} else row,
+        ];
+      });
+      notify('이름을 바꿨어요.');
+    } catch (error) {
+      notify(Api.errorMessage(error));
+    }
+  }
+
   Future<void> showAsset(Map<String, dynamic> asset) async {
     final action = await showStudioDialog<String>(
       context: context,
@@ -1040,6 +1084,12 @@ class _StudioState extends State<Studio> {
             ),
           if (asset['engine'] != 'sam3d-sample')
             TextButton.icon(
+              onPressed: () => Navigator.pop(ctx, 'rename'),
+              icon: const Icon(Icons.drive_file_rename_outline, size: 18),
+              label: const Text('이름 바꾸기'),
+            ),
+          if (asset['engine'] != 'sam3d-sample')
+            TextButton.icon(
               onPressed: () => Navigator.pop(ctx, 'delete'),
               icon: const Icon(Icons.delete_outline, color: Color(0xffa9453c)),
               label: const Text(
@@ -1078,6 +1128,10 @@ class _StudioState extends State<Studio> {
     }
     if (action == 'relink') {
       await _relink(asset);
+      return;
+    }
+    if (action == 'rename') {
+      await _renameAsset(asset);
       return;
     }
     if (action == 'delete' &&

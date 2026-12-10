@@ -28,6 +28,8 @@ pub enum ErrorMessage {
     AssetNotFound,
     SampleNotDeletable,
     TrashNameMismatch,
+    AssetNameInvalid,
+    SampleNotRenamable,
     FileNotFound,
     PhotoTooLarge,
     AttachmentTooLarge,
@@ -123,7 +125,7 @@ pub enum ErrorMessage {
 }
 
 /// Texts in the same order as the variants above.
-const MESSAGE_TEXTS: [&str; 117] = [
+const MESSAGE_TEXTS: [&str; 119] = [
     "접속 링크로 먼저 로그인해 주세요.", // LoginRequired
     "앱에서 연결해 주세요.", // AppOriginRequired
     "다이어리 페이지 주소를 확인해 주세요.", // InvalidPageAddress
@@ -149,6 +151,8 @@ const MESSAGE_TEXTS: [&str; 117] = [
     "에셋을 찾지 못했어요.", // AssetNotFound
     "기본 샘플 에셋은 삭제할 수 없어요.", // SampleNotDeletable
     "스티커 이름을 정확히 입력해야 삭제할 수 있어요.", // TrashNameMismatch
+    "에셋 이름을 1~60자로 입력해 주세요.", // AssetNameInvalid
+    "기본 샘플 에셋은 이름을 바꿀 수 없어요.", // SampleNotRenamable
     "파일을 찾지 못했어요.", // FileNotFound
     "사진은 16MB 이하로 올려 주세요.", // PhotoTooLarge
     "사진 또는 GLB 파일은 16MB 이하로 올려 주세요.", // AttachmentTooLarge

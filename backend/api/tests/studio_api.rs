@@ -492,3 +492,24 @@ async fn permanentDeleteNeedsTheOwnerExactNameAndATrashedAsset() {
     assert!(!server.dataPath().join(format!("assets/{id}")).exists());
     server.stop().await;
 }
+
+#[tokio::test]
+async fn ownersRenameTheirAssetsButNotSamples() {
+    let server = startServer!(TestServer::start());
+    let owner = server.createVisitor().await;
+    let stranger = server.createVisitor().await;
+    let photo = server.addPhoto(&owner, "여름 바다", &makePng()).await;
+    let rename = format!("/api/assets/{}/rename", photo["id"].as_str().unwrap());
+    let renamed = server.send("POST", &rename, Some(&owner), Some(json!({"name": "  가을 바다  "}))).await;
+    assert_eq!((renamed.status, renamed.json()["name"].as_str()), (StatusCode::OK, Some("가을 바다")));
+    let assets = server.send("GET", "/api/assets", Some(&owner), None).await.json();
+    assert!(assets.as_array().unwrap().iter().any(|asset| asset["id"] == photo["id"] && asset["name"] == "가을 바다"));
+    let empty = server.send("POST", &rename, Some(&owner), Some(json!({"name": "  "}))).await;
+    assert_eq!((empty.status, empty.json()["detail"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("에셋 이름을 1~60자로 입력해 주세요.")));
+    let long = server.send("POST", &rename, Some(&owner), Some(json!({"name": "가".repeat(61)}))).await;
+    assert_eq!(long.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(server.send("POST", &rename, Some(&stranger), Some(json!({"name": "남의 것"}))).await.status, StatusCode::NOT_FOUND);
+    let sample = server.send("POST", "/api/assets/pochita/rename", Some(&owner), Some(json!({"name": "새 이름"}))).await;
+    assert_eq!(sample.status, StatusCode::FORBIDDEN);
+    server.stop().await;
+}

@@ -54,6 +54,22 @@ impl<'state> AssetService<'state> {
         Ok(json!({ ResponseField::Trashed.getText(): true, ResponseField::Identifier.getText(): assetId }))
     }
 
+    /// Renames one of the caller's assets (1~60 characters, trimmed).
+    pub async fn renameAsset(&self, assetId: &str, requestedName: &str) -> ApiResult<Value> {
+        let assetName = requestedName.trim();
+        if assetName.is_empty() || assetName.chars().count() > 60 {
+            return Err(ApiError::rejectInput(ErrorMessage::AssetNameInvalid));
+        }
+        let asset = self.findAccessibleAsset(assetId).await?;
+        if asset.isSample() {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, ErrorMessage::SampleNotRenamable));
+        }
+        if !self.assets().renameOwnedAsset(self.ownerId, assetId, assetName).await? {
+            return Err(ApiError::reportMissing(ErrorMessage::AssetNotFound));
+        }
+        Ok(json!({ ResponseField::Identifier.getText(): assetId, ResponseField::Name.getText(): assetName }))
+    }
+
     pub async fn restoreAsset(&self, assetId: &str) -> ApiResult<Value> {
         self.findAccessibleAsset(assetId).await?;
         self.assets().restoreOwnedAsset(self.ownerId, assetId).await?;

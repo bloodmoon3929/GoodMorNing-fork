@@ -42,6 +42,7 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 | `POST /api/stickers` → 202 | multipart `photo`(PNG), `name`(1~60), `engine`, `background`(`auto\|keep`), `box`, `goods_search_id`, `goods_candidate_id`, `goods_manual_url`, `goods_manual_title`, `goods_barcode` | `{id, state:"queued"}`. 이름 없음 422 `스티커 이름을 입력해 주세요.` 대기열이 가득 차면 429 `만드는 중인 스티커가 많아요…` |
 | `POST /api/photos` → 201 | multipart `photo`(PNG/JPEG/WebP/GIF), `name` | `asset`(kind photo). GIF는 1600px·120프레임 이하 |
 | `GET /api/jobs` | – | 최대 30개 `[{id, name, state, progress, message, asset_id, created}]` |
+| `POST /api/assets/{id}/rename` | `{name}` | `{id, name}`. 앞뒤 공백을 지우고 1~60자가 아니면 422 `에셋 이름을 1~60자로 입력해 주세요.` 내 에셋이 아니면 404, 샘플은 403 `기본 샘플 에셋은 이름을 바꿀 수 없어요.` |
 | `POST /api/assets/{id}/trash` | `{name}` | `{trashed:true, id}`. 이름이 다르면 422 `스티커 이름을 정확히 입력해야 삭제할 수 있어요.` 없으면 404 `에셋을 찾지 못했어요.` 샘플은 403 |
 | `GET /api/trash` | – | `[asset + deleted_at]` |
 | `POST /api/trash/{id}/restore` | – | `{restored:true, id}` |

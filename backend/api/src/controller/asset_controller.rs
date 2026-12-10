@@ -7,10 +7,10 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::constant::TRUE_WORDS;
+use crate::constant::{ErrorMessage, TRUE_WORDS};
 use crate::controller::caller::ReadyCaller;
 use crate::controller::file_response::respondWithFile;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::service::AssetService;
 use crate::state::AppState;
 
@@ -18,6 +18,12 @@ use crate::state::AppState;
 pub struct AssetListQuery {
     #[serde(default, rename = "include_deleted")]
     includeDeleted: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameRequest {
+    name: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -30,6 +36,11 @@ pub async fn listAssets(State(appState): State<AppState>, caller: ReadyCaller, Q
     let includeTrashed = TRUE_WORDS.contains(&query.includeDeleted.to_ascii_lowercase().as_str());
     let assets = AssetService::new(&appState, caller.getUser()).listAssets(includeTrashed).await?;
     Ok(Json(assets))
+}
+
+pub async fn renameAsset(State(appState): State<AppState>, caller: ReadyCaller, Path(assetId): Path<String>, rawBody: Bytes) -> ApiResult<Json<Value>> {
+    let request: RenameRequest = serde_json::from_slice(&rawBody).map_err(|_| ApiError::rejectInput(ErrorMessage::AssetNameInvalid))?;
+    Ok(Json(AssetService::new(&appState, caller.getUser()).renameAsset(&assetId, &request.name).await?))
 }
 
 /// Reads the raw body so a missing or odd body is a name mismatch (422).

@@ -261,9 +261,7 @@ class _NotebookScreenState extends State<NotebookScreen> {
                   children: [
                     for (final entry in coverPalettes.entries)
                       ChoiceChip(
-                        avatar: CircleAvatar(
-                          backgroundColor: entry.value.base,
-                        ),
+                        avatar: CircleAvatar(backgroundColor: entry.value.base),
                         label: Text(entry.value.label),
                         selected: design == entry.key,
                         onSelected: (_) => update(() => design = entry.key),
@@ -1236,13 +1234,55 @@ class _EditTools extends StatelessWidget {
   /// Picks or takes a photo and tapes it on the page as a polaroid.
   final VoidCallback onAddPhoto;
 
+  /// Text button on wide screens; on phones an icon with a tooltip so the
+  /// whole bar stays on one line.
+  Widget _tool(IconData icon, String label, VoidCallback? onTap) => wide
+      ? TextButton.icon(
+          onPressed: onTap,
+          icon: Icon(icon, size: 17),
+          label: Text(label),
+        )
+      : IconButton(
+          tooltip: label,
+          onPressed: onTap,
+          visualDensity: VisualDensity.compact,
+          icon: Icon(icon, size: 20),
+        );
+
   @override
   Widget build(BuildContext context) {
     final busy = model.busy;
+    final buttons = <Widget>[
+      _tool(Icons.add_a_photo_outlined, '폴라로이드', busy ? null : onAddPhoto),
+      _tool(Icons.texture, '속지', busy ? null : () => _paper(context, model)),
+      if (model.selected != null && model.photoSelected)
+        _tool(
+          Icons.linear_scale,
+          '테이프',
+          busy ? null : () => _tape(context, model),
+        ),
+      TextButton(
+        onPressed: busy ? null : model.cancel,
+        child: const Text('취소'),
+      ),
+      FilledButton(
+        onPressed: busy ? null : model.publish,
+        style: FilledButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          visualDensity: VisualDensity.compact,
+        ),
+        child: const Text('게시'),
+      ),
+    ];
     return Align(
       alignment: Alignment.bottomCenter,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+        padding: EdgeInsets.fromLTRB(
+          wide ? 16 : 8,
+          0,
+          wide ? 16 : 8,
+          wide ? 18 : 10,
+        ),
         child: Material(
           color: const Color(0xf7fffaf0),
           elevation: 3,
@@ -1250,40 +1290,19 @@ class _EditTools extends StatelessWidget {
           borderRadius: BorderRadius.circular(22),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 2,
-              children: [
-                TextButton.icon(
-                  onPressed: busy ? null : onAddPhoto,
-                  icon: const Icon(Icons.add_a_photo_outlined, size: 17),
-                  label: const Text('폴라로이드'),
-                ),
-                TextButton.icon(
-                  onPressed: busy ? null : () => _paper(context, model),
-                  icon: const Icon(Icons.texture, size: 17),
-                  label: const Text('속지'),
-                ),
-                if (model.selected != null && model.photoSelected)
-                  TextButton.icon(
-                    onPressed: busy ? null : () => _tape(context, model),
-                    icon: const Icon(Icons.linear_scale, size: 17),
-                    label: const Text('테이프'),
+            child: wide
+                ? Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 2,
+                    children: buttons,
+                  )
+                : SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: buttons,
+                    ),
                   ),
-                TextButton(
-                  onPressed: busy ? null : model.cancel,
-                  child: const Text('취소'),
-                ),
-                FilledButton(
-                  onPressed: busy ? null : model.publish,
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  child: const Text('게시'),
-                ),
-              ],
-            ),
           ),
         ),
       ),
