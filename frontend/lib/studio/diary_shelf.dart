@@ -129,7 +129,10 @@ class _DiaryShelfState extends State<DiaryShelf> {
       excludeSemantics: true,
       child: GestureDetector(
         onTap: () => _centre(index),
-        child: DiaryCover(title: title),
+        child: DiaryCover(
+          title: title,
+          design: _books[index]['design'] as String?,
+        ),
       ),
     );
   }

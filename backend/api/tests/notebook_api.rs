@@ -98,7 +98,7 @@ async fn booksPagesAndCovers() {
     };
     let token = server.createVisitor().await;
     let (_, books) = server.send("GET", "/api/notebook/books", Some(&token), None).await;
-    assert_eq!(books, json!([{"id": "", "title": "나의 수집 다이어리"}]));
+    assert_eq!(books, json!([{"id": "", "title": "나의 수집 다이어리", "design": "forest"}]));
     let (status, created) = server.send("POST", "/api/notebook/books", Some(&token), Some(json!({"title": " 여름 굿즈 "}))).await;
     assert_eq!((status, created["title"].as_str()), (StatusCode::CREATED, Some("여름 굿즈")));
     let book = created["id"].as_str().unwrap().to_owned();
@@ -115,7 +115,8 @@ async fn booksPagesAndCovers() {
     let cover = json!({"title": "새 이름", "items": [], "diaryLayout": [], "photo": null});
     server.send("PUT", &format!("/api/notebook/pages/book:{book}:cover"), Some(&token), Some(cover)).await;
     let (_, books) = server.send("GET", "/api/notebook/books", Some(&token), None).await;
-    assert_eq!(books[1]["title"], "새 이름");
+    assert_eq!((books[1]["title"].as_str(), books[1]["design"].as_str()), (Some("새 이름"), Some("forest")));
+    checkCoverDesign(&server, &token, &book).await;
     let (_, firstPage) = server.send("GET", "/api/notebook/pages/story:chiikawa", Some(&token), None).await;
     assert_eq!(firstPage, Value::Null);
     server.stop().await;
@@ -228,4 +229,20 @@ b"})), (3, "element", json!({"role": "window"})),
     assert!(stored.iter().all(|payload| payload["events"][1]["data"]["x_pct"] == 12));
     drop(connection);
     server.stop().await;
+}
+
+/// A cover keeps its design through a title-only rename; unknown designs are refused.
+async fn checkCoverDesign(server: &TestServer, token: &str, book: &str) {
+    let coverPath = format!("/api/notebook/pages/book:{book}:cover");
+    let berry = json!({"title": "새 이름", "design": "berry", "items": [], "diaryLayout": []});
+    assert_eq!(server.send("PUT", &coverPath, Some(token), Some(berry)).await.0, StatusCode::OK);
+    let renamed = json!({"title": "다른 이름", "items": [], "diaryLayout": []});
+    assert_eq!(server.send("PUT", &coverPath, Some(token), Some(renamed)).await.0, StatusCode::OK);
+    let (_, cover) = server.send("GET", &coverPath, Some(token), None).await;
+    assert_eq!((cover["title"].as_str(), cover["design"].as_str()), (Some("다른 이름"), Some("berry")));
+    let (_, books) = server.send("GET", "/api/notebook/books", Some(token), None).await;
+    assert_eq!(books[1]["design"], "berry");
+    let unknown = json!({"title": "다른 이름", "design": "neon", "items": [], "diaryLayout": []});
+    let (status, body) = server.send("PUT", &coverPath, Some(token), Some(unknown)).await;
+    assert_eq!((status, body["detail"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("다이어리 표지 디자인을 확인해 주세요.")));
 }

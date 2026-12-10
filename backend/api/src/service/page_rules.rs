@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use serde_json::{Map, Value, json};
 
 use crate::constant::{
-    ASSET_PARTS, DefaultText, ErrorMessage, Limit, PageField, SAFE_COLORS, SAFE_SIZES,
+    ASSET_PARTS, COVER_DESIGN_FIELD, COVER_DESIGNS, DefaultText, ErrorMessage, Limit, PageField, SAFE_COLORS, SAFE_SIZES,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::model::Safe;
@@ -49,6 +49,16 @@ pub fn readCoverTitle(pageDocument: &PageDocument) -> ApiResult<String> {
         return Ok(DefaultText::DiaryTitle.getText().to_owned());
     }
     Ok(title.to_owned())
+}
+
+/// The cover design in the cover document: `None` when absent (keep the
+/// current one), 422 when it is not one of the known designs.
+pub fn readCoverDesign(pageDocument: &PageDocument) -> ApiResult<Option<String>> {
+    let known = |design: &Value| design.as_str().filter(|design| COVER_DESIGNS.contains(design)).map(str::to_owned);
+    pageDocument
+        .get(COVER_DESIGN_FIELD)
+        .map(|design| known(design).ok_or(ApiError::rejectInput(ErrorMessage::CoverDesignInvalid)))
+        .transpose()
 }
 
 /// The safe: style (name ≤24, known colour and size) plus stickers and

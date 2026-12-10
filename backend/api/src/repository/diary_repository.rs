@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::constant::DefaultText;
 use crate::model::Diary;
 
-type DiaryRow = (Uuid, String, bool);
+type DiaryRow = (Uuid, String, bool, String);
 
 pub struct DiaryRepository<'pool> {
     databasePool: &'pool PgPool,
@@ -30,7 +30,7 @@ impl<'pool> DiaryRepository<'pool> {
 
     async fn readFirstDiary(&self, ownerId: Uuid) -> Result<Diary, sqlx::Error> {
         let row: DiaryRow = sqlx::query_as(
-            "SELECT id, title, is_first FROM diaries WHERE owner_id = $1 AND is_first",
+            "SELECT id, title, is_first, cover_design FROM diaries WHERE owner_id = $1 AND is_first",
         )
         .bind(ownerId)
         .fetch_one(self.databasePool)
@@ -41,7 +41,7 @@ impl<'pool> DiaryRepository<'pool> {
     /// Every diary, the first one first, then in creation order.
     pub async fn listDiaries(&self, ownerId: Uuid) -> Result<Vec<Diary>, sqlx::Error> {
         let rows: Vec<DiaryRow> = sqlx::query_as(
-            "SELECT id, title, is_first FROM diaries WHERE owner_id = $1
+            "SELECT id, title, is_first, cover_design FROM diaries WHERE owner_id = $1
              ORDER BY is_first DESC, position, created_at",
         )
         .bind(ownerId)
@@ -52,7 +52,7 @@ impl<'pool> DiaryRepository<'pool> {
 
     pub async fn findOtherDiary(&self, ownerId: Uuid, diaryId: Uuid) -> Result<Option<Diary>, sqlx::Error> {
         let row: Option<DiaryRow> = sqlx::query_as(
-            "SELECT id, title, is_first FROM diaries WHERE owner_id = $1 AND id = $2 AND NOT is_first",
+            "SELECT id, title, is_first, cover_design FROM diaries WHERE owner_id = $1 AND id = $2 AND NOT is_first",
         )
         .bind(ownerId)
         .bind(diaryId)
@@ -88,10 +88,11 @@ impl<'pool> DiaryRepository<'pool> {
         Ok(rows.into_iter().map(|(diaryBody,)| diaryBody).collect())
     }
 
-    pub async fn renameDiary(&self, diaryId: Uuid, diaryTitle: &str) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE diaries SET title = $2, updated_at = now() WHERE id = $1")
+    pub async fn updateCover(&self, diaryId: Uuid, (diaryTitle, coverDesign): (&str, &str)) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE diaries SET title = $2, cover_design = $3, updated_at = now() WHERE id = $1")
             .bind(diaryId)
             .bind(diaryTitle)
+            .bind(coverDesign)
             .execute(self.databasePool)
             .await?;
         Ok(())
@@ -100,7 +101,7 @@ impl<'pool> DiaryRepository<'pool> {
 
 async fn insertDiary(transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>, ownerId: Uuid, diaryTitle: &str, position: i64) -> Result<Diary, sqlx::Error> {
     let row: DiaryRow = sqlx::query_as(
-        "INSERT INTO diaries(owner_id, title, position) VALUES($1, $2, $3) RETURNING id, title, is_first",
+        "INSERT INTO diaries(owner_id, title, position) VALUES($1, $2, $3) RETURNING id, title, is_first, cover_design",
     )
     .bind(ownerId)
     .bind(diaryTitle)
@@ -110,6 +111,6 @@ async fn insertDiary(transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>, ow
     Ok(convertDiaryRow(row))
 }
 
-fn convertDiaryRow((diaryId, diaryTitle, firstDiary): DiaryRow) -> Diary {
-    Diary::new(diaryId, diaryTitle, firstDiary)
+fn convertDiaryRow((diaryId, diaryTitle, firstDiary, coverDesign): DiaryRow) -> Diary {
+    Diary::new(diaryId, diaryTitle, firstDiary).withCoverDesign(coverDesign)
 }

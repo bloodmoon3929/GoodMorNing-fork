@@ -74,12 +74,12 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 
 | 경로 | 응답·오류 |
 |---|---|
-| `GET /books` | `[{id:"", title}, {id:<32hex>, title}…]` |
-| `POST /books {title}` → 201 | `{id, title}`. 이름 오류 422 `다이어리 이름을 24자 이내로 입력해 주세요.`, 25권이면 409 `다이어리는 25권까지 만들 수 있어요.` |
+| `GET /books` | `[{id:"", title, design}, {id:<32hex>, title, design}…]`. design은 표지 디자인(forest·berry·navy·kraft·lavender, 기본 forest) |
+| `POST /books {title}` → 201 | `{id, title, design}`. 이름 오류 422 `다이어리 이름을 24자 이내로 입력해 주세요.`, 25권이면 409 `다이어리는 25권까지 만들 수 있어요.` |
 | `GET /pages?book=` | 장 주소 목록. 없는 권은 404 `다이어리를 찾지 못했어요.` |
 | `POST /pages?book=` → 201 | `{key}` |
 | `GET /pages/{key}` | 저장된 문서 또는 `null` |
-| `PUT /pages/{key}` | `{saved:true}`. 512KiB 이하, items ≤60, diaryLayout ≤100. 표지는 title ≤24, 금고는 스타일과 폴라로이드 허용, 참조하는 파일·스티커는 내 것이어야 함 |
+| `PUT /pages/{key}` | `{saved:true}`. 512KiB 이하, items ≤60, diaryLayout ≤100. 표지는 title ≤24와 선택적 design(위 다섯 가지, 없으면 기존 값 유지, 그 밖은 422 `다이어리 표지 디자인을 확인해 주세요.`), 금고는 스타일과 폴라로이드 허용, 참조하는 파일·스티커는 내 것이어야 함 |
 | `POST /files` → 201 | multipart `attachment`(16MB 이하). PNG로 정규화하거나 GLB를 확인한 뒤 `{__gmFile:<sha256(owner\0내용)>, name, type}` |
 | `GET /files/{64hex}` | 내 파일만 |
 

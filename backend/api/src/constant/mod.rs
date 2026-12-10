@@ -31,7 +31,7 @@ pub use limit::{DEFAULT_PREVIEW_BOX, DEFAULT_STICKER_BOX, Limit, MINIMUM_BOX_SID
 pub use message::ErrorMessage;
 pub use text::{
     ASSET_PARTS, CallerKind, HealthValue, ResponseField, DefaultSetting, DefaultText, EnvironmentName, PageField,
-    PageKeyPart, PolicyVersion, SAFE_COLORS, SAFE_SIZES, StickerEngine, TokenPart,
+    COVER_DESIGN_FIELD, COVER_DESIGNS, PageKeyPart, PolicyVersion, SAFE_COLORS, SAFE_SIZES, StickerEngine, TokenPart,
 };
 pub use http::{
     PRAGMA_PATH_PREFIXES, SCHEME_SEPARATOR, SecurityHeaderValue, UNCACHED_PATH_PREFIXES, UNSERIALIZED_PATH, WEB_SCHEMES,

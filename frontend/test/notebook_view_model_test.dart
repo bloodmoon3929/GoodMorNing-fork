@@ -165,4 +165,21 @@ void main() {
     expect(model.photoSelected, isFalse);
     expect(model.draft!.photos, hasLength(1));
   });
+
+  test('the cover design is saved and kept through a rename', () async {
+    final store = _Store();
+    final model = NotebookViewModel(store);
+    addTearDown(model.dispose);
+    expect(model.coverDesign, 'forest');
+
+    await model.saveCover('여름 굿즈', 'berry');
+    await model.renameCover('가을 굿즈');
+    final saved = store.saved[diaryCoverPage]!.data;
+    expect((saved['title'], saved['design']), ('가을 굿즈', 'berry'));
+
+    final reopened = NotebookViewModel(store);
+    addTearDown(reopened.dispose);
+    await reopened.loadCover();
+    expect((reopened.coverTitle, reopened.coverDesign), ('가을 굿즈', 'berry'));
+  });
 }
