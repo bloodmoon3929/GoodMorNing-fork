@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
 import '../api.dart';
-import '../studio_dialog.dart';
 import 'study_labels.g.dart';
 
 /// One free-use study session per tab. Each event is saved individually so
@@ -28,6 +27,9 @@ class StudySession extends ChangeNotifier {
             _listenToPointers(true);
             _keepSemantics(true);
             _record('session_resumed');
+            // The measurement button is gone: finish a session left running
+            // so it is saved as usual instead of recording indefinitely.
+            Future.microtask(stop);
           }
         }
       }
@@ -431,157 +433,6 @@ class _StudyNavigation extends NavigatorObserver {
     if (index < 0 || newRoute == null) return;
     _study._routes[index] = newRoute;
     _study._screenChanged();
-  }
-}
-
-class StudyControl extends StatelessWidget {
-  const StudyControl({super.key, this.compact = false});
-
-  final bool compact;
-
-  Future<void> _confirmStart(BuildContext context, StudySession study) async {
-    await showStudioDialog<void>(
-      context: context,
-      screen: 'study_consent',
-      builder: (dialog) => AlertDialog(
-        title: const Text('사용 측정 시작'),
-        content: const Text(
-          Api.demo
-              ? '방문 화면, 다이어리 장, 사용 기능, 누른 버튼, 터치 위치와 시간, 요청·작업 성공 여부와 오류 종류가 이 브라우저에 저장돼요. 언제든 측정을 끝내고 내려받을 수 있어요.'
-              : '방문 화면, 다이어리 장, 사용 기능, 누른 버튼, 터치 위치와 시간, 요청·작업 성공 여부와 오류 종류가 기록돼요. 입력한 글은 기록하지 않아요. 측정을 종료하면 평가를 위해 서버에 저장돼요. 저장된 기록은 공개되지 않으며 운영자가 평가 분석에 사용해요. 브라우저에서 기록을 내려받을 수 있어요.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(dialog);
-              study.start();
-            },
-            child: const Text('측정 시작'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showRecords(BuildContext context, StudySession study) async {
-    try {
-      await showStudioDialog<void>(
-        context: context,
-        screen: 'study_records',
-        builder: (dialog) => ListenableBuilder(
-          listenable: study,
-          builder: (context, _) {
-            final records = study.savedSessions();
-            return SimpleDialog(
-              title: const Text('측정 기록'),
-              children: [
-                if (records.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('저장된 측정 기록이 없어요.'),
-                  ),
-                for (final record in records)
-                  ListTile(
-                    title: Text(
-                      '${DateTime.parse(record['started_at']).toLocal().toString().substring(0, 19)}'
-                      '${record['ended_at'] == null ? ' · 종료 전' : ''}',
-                    ),
-                    subtitle: switch (study.serverStatus(record)) {
-                      final status? => Text(status),
-                      _ => null,
-                    },
-                    onTap: () => study.export(record),
-                    leading: const Icon(Icons.download_outlined),
-                    trailing:
-                        study.canUpload(record) &&
-                            record['server_saved'] != true &&
-                            study.serverStatus(record) != '서버 저장 완료'
-                        ? IconButton(
-                            tooltip: '서버 저장 다시 시도',
-                            onPressed: study.serverStatus(record) == '서버에 저장 중'
-                                ? null
-                                : () => study.saveToServer(record),
-                            icon: const Icon(Icons.cloud_upload_outlined),
-                          )
-                        : null,
-                  ),
-              ],
-            );
-          },
-        ),
-      );
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('측정 기록을 열지 못했어요.')));
-      }
-    }
-  }
-
-  void _toggle(BuildContext context, StudySession study) {
-    if (!study.active) {
-      _confirmStart(context, study);
-      return;
-    }
-    study.stop();
-    if (!Api.demo) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('측정을 종료했어요. 측정 기록에서 서버 저장 상태를 볼 수 있어요.')),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final study = StudySession.instance;
-    return ListenableBuilder(
-      listenable: study,
-      builder: (context, _) {
-        final label = study.active ? '측정 종료' : '측정 시작';
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (study.storageFailed)
-              const Tooltip(
-                message: '측정 기록을 저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.',
-                child: Icon(Icons.warning_amber, color: Colors.deepOrange),
-              ),
-            if (!study.active)
-              IconButton(
-                tooltip: '측정 기록',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _showRecords(context, study),
-                icon: const Icon(Icons.download_outlined, size: 19),
-              ),
-            if (compact)
-              IconButton(
-                tooltip: label,
-                onPressed: () => _toggle(context, study),
-                icon: Icon(
-                  study.active
-                      ? Icons.stop_circle_outlined
-                      : Icons.play_circle_outline,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              )
-            else
-              TextButton(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                ),
-                onPressed: () => _toggle(context, study),
-                child: Text(label),
-              ),
-          ],
-        );
-      },
-    );
   }
 }
 

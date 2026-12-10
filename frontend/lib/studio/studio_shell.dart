@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
-import 'study_session.dart';
 
 const studioInk = Color(0xff172842);
 const studioAccent = Color(0xffae470a);
@@ -51,16 +50,7 @@ class StudioShell extends StatelessWidget {
     ),
   );
 
-  Widget _toolbar(
-    BuildContext context, {
-    required bool wide,
-    required double width,
-  }) {
-    final compactStudy =
-        !wide &&
-        (width < 320 || MediaQuery.textScalerOf(context).scale(14) > 18);
-    final study = StudyControl(compact: compactStudy);
-
+  Widget _toolbar(BuildContext context, {required bool wide}) {
     return Material(
       color: Colors.white,
       child: Padding(
@@ -90,7 +80,6 @@ class StudioShell extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.refresh, size: 20),
                   ),
-              if (!wide) study,
               IconButton(
                 tooltip: Api.demo
                     ? '시연 레이더'
@@ -103,7 +92,6 @@ class StudioShell extends StatelessWidget {
                   child: const Icon(Icons.radar, color: studioAccent),
                 ),
               ),
-              if (wide) study,
               IconButton(
                 tooltip: accountLabel,
                 onPressed: onAccount,
@@ -172,7 +160,7 @@ class StudioShell extends StatelessWidget {
               Expanded(
                 child: Column(
                   children: [
-                    _toolbar(context, wide: wide, width: constraints.maxWidth),
+                    _toolbar(context, wide: wide),
                     const Divider(height: 1, color: studioLine),
                     Expanded(
                       child: Center(
