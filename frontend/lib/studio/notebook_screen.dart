@@ -729,8 +729,10 @@ class _StudioBookLayoutState extends State<StudioBookLayout> {
         padding: EdgeInsets.fromLTRB(8, widget.wide ? 12 : 8, 8, 8),
         child: widget.board,
       ),
+      // Phones keep the top for the page's edit bar.
       Positioned(
-        top: 8,
+        top: widget.wide ? 8 : null,
+        bottom: widget.wide ? null : 8,
         right: 8,
         child: Material(
           color: Colors.white.withValues(alpha: .92),
@@ -1235,7 +1237,7 @@ class _EditTools extends StatelessWidget {
   final VoidCallback onAddPhoto;
 
   /// Text button on wide screens; on phones an icon with a tooltip so the
-  /// whole bar stays on one line.
+  /// whole bar fits on one line without scrolling.
   Widget _tool(IconData icon, String label, VoidCallback? onTap) => wide
       ? TextButton.icon(
           onPressed: onTap,
@@ -1261,10 +1263,18 @@ class _EditTools extends StatelessWidget {
           '테이프',
           busy ? null : () => _tape(context, model),
         ),
-      TextButton(
-        onPressed: busy ? null : model.cancel,
-        child: const Text('취소'),
-      ),
+      if (wide)
+        TextButton(
+          onPressed: busy ? null : model.cancel,
+          child: const Text('취소'),
+        )
+      else
+        IconButton(
+          tooltip: '취소',
+          onPressed: busy ? null : model.cancel,
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.close, size: 20),
+        ),
       FilledButton(
         onPressed: busy ? null : model.publish,
         style: FilledButton.styleFrom(
@@ -1274,14 +1284,16 @@ class _EditTools extends StatelessWidget {
         child: const Text('게시'),
       ),
     ];
+    // On phones the bar sits at the top so it does not cover photos and
+    // stickers near the bottom of the page.
     return Align(
-      alignment: Alignment.bottomCenter,
+      alignment: wide ? Alignment.bottomCenter : Alignment.topCenter,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           wide ? 16 : 8,
-          0,
+          wide ? 0 : 10,
           wide ? 16 : 8,
-          wide ? 18 : 10,
+          wide ? 18 : 0,
         ),
         child: Material(
           color: const Color(0xf7fffaf0),
@@ -1296,13 +1308,7 @@ class _EditTools extends StatelessWidget {
                     spacing: 2,
                     children: buttons,
                   )
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: buttons,
-                    ),
-                  ),
+                : Row(mainAxisSize: MainAxisSize.min, children: buttons),
           ),
         ),
       ),
