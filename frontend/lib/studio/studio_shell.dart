@@ -88,6 +88,12 @@ class StudioShell extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.refresh, size: 20),
                   ),
+              if (onHelp != null)
+                IconButton(
+                  tooltip: '이 화면 안내 보기',
+                  onPressed: onHelp,
+                  icon: const Icon(Icons.help_outline, color: studioInk),
+                ),
               IconButton(
                 tooltip: Api.demo
                     ? '시연 레이더'
@@ -100,12 +106,6 @@ class StudioShell extends StatelessWidget {
                   child: const Icon(Icons.radar, color: studioAccent),
                 ),
               ),
-              if (onHelp != null)
-                IconButton(
-                  tooltip: '이 화면 안내 보기',
-                  onPressed: onHelp,
-                  icon: const Icon(Icons.help_outline, color: studioInk),
-                ),
               IconButton(
                 tooltip: accountLabel,
                 onPressed: onAccount,
@@ -163,10 +163,13 @@ class StudioShell extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: ListTile(
-                          leading: Badge.count(
-                            count: friendAlerts,
-                            isLabelVisible: friendAlerts > 0,
-                            child: const Icon(Icons.people_outline),
+                          leading: ExcludeSemantics(
+                            // The count is visual; the button keeps the name 친구.
+                            child: Badge.count(
+                              count: friendAlerts,
+                              isLabelVisible: friendAlerts > 0,
+                              child: const Icon(Icons.people_outline),
+                            ),
                           ),
                           title: const Text('친구'),
                           onTap: onFriends,
@@ -229,10 +232,12 @@ class StudioShell extends StatelessWidget {
                     label: _tabs[0],
                   ),
                   NavigationDestination(
-                    icon: Badge.count(
-                      count: friendAlerts,
-                      isLabelVisible: friendAlerts > 0,
-                      child: const Icon(Icons.people_outline),
+                    icon: ExcludeSemantics(
+                      child: Badge.count(
+                        count: friendAlerts,
+                        isLabelVisible: friendAlerts > 0,
+                        child: const Icon(Icons.people_outline),
+                      ),
                     ),
                     label: '친구',
                   ),
