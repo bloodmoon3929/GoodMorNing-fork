@@ -16,18 +16,60 @@ import 'studio_art.dart';
 enum _Motion { none, opening, closing, forward, backward }
 
 /// Call from the gesture that opens the cover so Safari can prompt.
-Future<bool> requestBookOrientation() async {
-  if (!web.window.matchMedia('(any-pointer: coarse)').matches) return false;
-  final candidate = globalContext['DeviceOrientationEvent'];
-  if (candidate == null) return false;
-  final ctor = candidate as JSObject;
-  if (ctor['requestPermission'] == null) return true;
-  try {
-    final result = await ctor
-        .callMethod<JSPromise<JSString>>('requestPermission'.toJS)
-        .toDart;
-    return result.toDart == 'granted';
-  } catch (_) {
+Future<bool> requestBookOrientation() => BookOrientation.request();
+
+/// Permission to read the phone's tilt for the sticker gloss, kept for the
+/// whole app session. iOS Safari only asks during a tap, so when the diary
+/// appears without one (coming back to the tab, after editing) the next tap
+/// anywhere asks instead, and the gloss switches to the gyro then.
+class BookOrientation {
+  BookOrientation._();
+
+  /// True once tilt can be read; diaries listen for the switch.
+  static final ready = ValueNotifier<bool>(false);
+  static JSFunction? _onTap;
+
+  static bool get _touch =>
+      web.window.matchMedia('(any-pointer: coarse)').matches;
+
+  static JSObject? get _event {
+    final candidate = globalContext['DeviceOrientationEvent'];
+    return candidate == null ? null : candidate as JSObject;
+  }
+
+  /// Asks for permission; only prompts when called during a user gesture.
+  static Future<bool> request() async {
+    if (ready.value) return true;
+    final event = _event;
+    if (!_touch || event == null) return false;
+    if (event['requestPermission'] == null) return ready.value = true;
+    try {
+      final result = await event
+          .callMethod<JSPromise<JSString>>('requestPermission'.toJS)
+          .toDart;
+      return ready.value = result.toDart == 'granted';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Without a gesture: true if tilt is already available; otherwise the
+  /// next tap requests it (and [ready] flips when granted).
+  static Future<bool> ensure() async {
+    if (ready.value) return true;
+    final event = _event;
+    if (!_touch || event == null) return false;
+    if (event['requestPermission'] == null) return ready.value = true;
+    if (_onTap == null) {
+      late final JSFunction listener;
+      listener = ((web.Event _) {
+        web.window.removeEventListener('touchend', listener);
+        _onTap = null;
+        request();
+      }).toJS;
+      _onTap = listener;
+      web.window.addEventListener('touchend', listener);
+    }
     return false;
   }
 }
@@ -117,9 +159,18 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
   Offset _angle = Offset.zero;
   Offset? _pointerLight;
 
+  /// Starts the gyro gloss when tilt is (or later becomes) available.
+  void _onOrientationReady() {
+    if (BookOrientation.ready.value && widget.open) _startOrientation();
+  }
+
   Future<void> _startOrientation() async {
     if (_listener != null) return;
-    if (!await (widget.openingPermission ?? requestBookOrientation())) return;
+    final opening = widget.openingPermission;
+    final allowed = opening != null
+        ? await opening || await BookOrientation.ensure()
+        : await BookOrientation.ensure();
+    if (!allowed) return;
     if (!mounted || _listener != null) return;
     _listener = ((web.DeviceOrientationEvent event) {
       final beta = event.beta, gamma = event.gamma;
@@ -228,6 +279,15 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
   }
 
   @override
+  void initState() {
+    super.initState();
+    BookOrientation.ready.addListener(_onOrientationReady);
+    // An already open diary (back from another tab, after editing) uses the
+    // gyro too, not only one just opened from its cover.
+    if (widget.open) _startOrientation();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_playedArrival || widget.openingPermission == null || !widget.open) {
@@ -254,10 +314,12 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
   void didUpdateWidget(BookMotion oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.open && oldWidget.open) _shine.value = 1;
+    if (widget.open && !oldWidget.open) _startOrientation();
   }
 
   @override
   void dispose() {
+    BookOrientation.ready.removeListener(_onOrientationReady);
     if (_listener != null) {
       web.window.removeEventListener('deviceorientation', _listener);
     }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -392,7 +393,6 @@ class _NotebookScreenState extends State<NotebookScreen> {
           if (_mobileDrawerOpen) setState(() => _mobileDragging = active);
         },
       );
-      final selection = _SelectionTools(model: model);
       final pagePicker = _PagePicker(model: model, notebookContext: context);
       final layout = StudioBookLayout(
         title: !widget.open
@@ -500,12 +500,22 @@ class _NotebookScreenState extends State<NotebookScreen> {
                             ? null
                             : () => showStudioDialog<void>(
                                 context: context,
-                                builder: (_) => AlertDialog(
-                                  title: const Text('선택한 항목'),
+                                builder: (dialog) => AlertDialog(
+                                  title: const Text('폴라로이드 메모'),
                                   content: SizedBox(
                                     width: 330,
-                                    child: selection,
+                                    child: _PhotoMemo(
+                                      model: model,
+                                      autofocus: true,
+                                      labelled: false,
+                                    ),
                                   ),
+                                  actions: [
+                                    FilledButton(
+                                      onPressed: () => Navigator.pop(dialog),
+                                      child: const Text('확인'),
+                                    ),
+                                  ],
                                 ),
                               ),
                         icon: const Icon(Icons.tune),
@@ -571,6 +581,30 @@ class _NotebookScreenState extends State<NotebookScreen> {
       );
     },
   );
+}
+
+/// A polaroid memo fits on the bottom border in one handwritten line:
+/// 9 Hangul characters or 14 Latin letters (mixed text in proportion).
+const polaroidCaptionLimit = 9;
+const polaroidLatinLimit = 14;
+
+/// Width of [text] in Hangul characters: narrow ASCII counts 9/14.
+double polaroidCaptionWidth(String text) => text.runes.fold(
+  0.0,
+  (sum, rune) =>
+      sum + (rune < 0x80 ? polaroidCaptionLimit / polaroidLatinLimit : 1),
+);
+
+class _CaptionLimit extends TextInputFormatter {
+  const _CaptionLimit();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) => polaroidCaptionWidth(newValue.text) <= polaroidCaptionLimit + 1e-6
+      ? newValue
+      : oldValue;
 }
 
 class _MobileTreasureTray extends StatelessWidget {
@@ -909,10 +943,15 @@ class _PagePicker extends StatelessWidget {
   );
 }
 
-/// Memo field for a selected polaroid, shown at the top of the drawer.
+/// Memo field for a selected polaroid.
 class _PhotoMemo extends StatelessWidget {
-  const _PhotoMemo({required this.model});
+  const _PhotoMemo({
+    required this.model,
+    this.autofocus = false,
+    this.labelled = true,
+  });
   final NotebookViewModel model;
+  final bool autofocus, labelled;
 
   @override
   Widget build(BuildContext context) {
@@ -921,53 +960,16 @@ class _PhotoMemo extends StatelessWidget {
     return TextFormField(
       key: ValueKey(row['id'] ?? model.selection),
       initialValue: row['caption'] as String? ?? '',
-      maxLength: 70,
-      decoration: const InputDecoration(labelText: '폴라로이드 메모', isDense: true),
+      autofocus: autofocus,
+      inputFormatters: const [_CaptionLimit()],
+      decoration: InputDecoration(
+        labelText: labelled ? '폴라로이드 메모' : null,
+        helperText: '한글 $polaroidCaptionLimit자, 영어 $polaroidLatinLimit자까지',
+        isDense: true,
+      ),
       onChanged: (value) => model.patch({'caption': value}),
     );
   }
-}
-
-class _SelectionTools extends StatelessWidget {
-  const _SelectionTools({required this.model});
-  final NotebookViewModel model;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: model,
-    builder: (context, _) {
-      final row = model.selected;
-      return StudioPanel(
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                row == null ? '붙인 항목을 선택해 주세요' : '선택한 항목',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              if (row != null) ...[
-                const SizedBox(height: 8),
-                if (model.photoSelected)
-                  TextFormField(
-                    key: ValueKey(row['id'] ?? model.selection),
-                    initialValue: row['caption'] as String? ?? '',
-                    maxLength: 70,
-                    decoration: const InputDecoration(labelText: '폴라로이드 메모'),
-                    onChanged: (value) => model.patch({'caption': value}),
-                  ),
-                const Text(
-                  '회전·크기·떼기는 붙인 항목 옆 버튼으로 해요.',
-                  style: TextStyle(fontSize: 12),
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
-    },
-  );
 }
 
 Future<void> pickNotebookSticker(
