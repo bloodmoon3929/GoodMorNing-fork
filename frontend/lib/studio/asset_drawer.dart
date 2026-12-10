@@ -52,10 +52,21 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
     showSelectedIcon: false,
     style: const ButtonStyle(visualDensity: VisualDensity.compact),
     segments: [
-      ButtonSegment(value: false, label: Text('스티커 ${widget.stickers.length}')),
+      ButtonSegment(
+        value: false,
+        label: Text(
+          '스티커 ${widget.stickers.length}',
+          maxLines: 1,
+          softWrap: false,
+        ),
+      ),
       ButtonSegment(
         value: true,
-        label: Text('폴라로이드 ${widget.polaroids.length}'),
+        label: Text(
+          '폴라로이드 ${widget.polaroids.length}',
+          maxLines: 1,
+          softWrap: false,
+        ),
       ),
     ],
     selected: {polaroids},
@@ -109,16 +120,23 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
       : null;
 
   /// Goes to the 내 보물함 page, e.g. to make a new sticker.
-  Widget _openTreasureBox({bool compact = false}) => TextButton.icon(
-    onPressed: widget.onAssets,
-    style: TextButton.styleFrom(
-      visualDensity: VisualDensity.compact,
-      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    ),
-    icon: const Icon(Icons.open_in_new, size: 16),
-    label: Text(compact ? '보물함 가기' : '보물함 페이지'),
-  );
+  Widget _openTreasureBox({bool compact = false}) => compact
+      ? IconButton(
+          tooltip: '내 보물함 가기',
+          visualDensity: VisualDensity.compact,
+          onPressed: widget.onAssets,
+          icon: const Icon(Icons.open_in_new, size: 18),
+        )
+      : TextButton.icon(
+          onPressed: widget.onAssets,
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: const Icon(Icons.open_in_new, size: 16),
+          label: const Text('보물함 페이지'),
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -141,8 +159,15 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
         children: [
           Row(
             children: [
-              if (!widget.stickersOnly) Flexible(child: _tabs()),
-              const Spacer(),
+              // On a narrow tray the tabs shrink rather than wrap their labels.
+              Expanded(
+                child: widget.stickersOnly
+                    ? const SizedBox.shrink()
+                    : Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(fit: BoxFit.scaleDown, child: _tabs()),
+                      ),
+              ),
               _openTreasureBox(compact: true),
             ],
           ),
