@@ -1,4 +1,5 @@
 import '../studio/study_session.dart';
+import 'friend_alerts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -40,6 +41,10 @@ class _GuestbookPageState extends State<GuestbookPage> {
   @override
   void initState() {
     super.initState();
+    // Opening my own guestbook counts its notes as seen.
+    if (widget.card == null && widget.localNotes == null) {
+      FriendAlerts.instance.markNotesSeen();
+    }
     load();
   }
 

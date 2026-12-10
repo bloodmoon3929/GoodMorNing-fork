@@ -108,6 +108,18 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
         )
       : null;
 
+  /// Goes to the 내 보물함 page, e.g. to make a new sticker.
+  Widget _openTreasureBox({bool compact = false}) => TextButton.icon(
+    onPressed: widget.onAssets,
+    style: TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    icon: const Icon(Icons.open_in_new, size: 16),
+    label: Text(compact ? '보물함 가기' : '보물함 페이지'),
+  );
+
   @override
   Widget build(BuildContext context) {
     final items = _items;
@@ -127,7 +139,13 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (!widget.stickersOnly) _tabs(),
+          Row(
+            children: [
+              if (!widget.stickersOnly) Flexible(child: _tabs()),
+              const Spacer(),
+              _openTreasureBox(compact: true),
+            ],
+          ),
           const SizedBox(height: 6),
           SizedBox(
             height: 92,
@@ -179,12 +197,7 @@ class _NotebookAssetDrawerState extends State<NotebookAssetDrawer> {
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                IconButton(
-                  tooltip: '내 보물함 열기',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.open_in_new, size: 17),
-                  onPressed: widget.onAssets,
-                ),
+                _openTreasureBox(),
               ],
             ),
           ),

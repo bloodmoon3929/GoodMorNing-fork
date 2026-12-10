@@ -12,6 +12,7 @@ import 'diary_shelf.dart';
 import 'notebook_model.dart';
 import 'notebook_repository.dart';
 import 'notebook_view_model.dart';
+import 'page_guide.dart';
 import 'sticker_memo.dart';
 import 'studio_shell.dart';
 import 'studio_art.dart';
@@ -63,6 +64,16 @@ class _NotebookScreenState extends State<NotebookScreen> {
   bool _mobileDrawerOpen = false;
   bool _mobileDragging = false;
 
+  /// Shows only the diary after something is stuck on it.
+  bool _focus = false;
+
+  /// The last page whose back cover is showing (turned past the end).
+  String? _backCoverOf;
+
+  void _setFocus(bool value) {
+    if (_focus != value) setState(() => _focus = value);
+  }
+
   void _toggleMobileDrawer() {
     if (!_mobileDrawerOpen) StudySession.instance.action('drawer_open');
     setState(() {
@@ -88,6 +99,8 @@ class _NotebookScreenState extends State<NotebookScreen> {
 
   void _closeCover() {
     _openingPermission = null;
+    _focus = false;
+    _backCoverOf = null;
     if (_mobileDrawerOpen) _toggleMobileDrawer();
     widget.onClose();
   }
@@ -168,6 +181,8 @@ class _NotebookScreenState extends State<NotebookScreen> {
       });
     }
     if (_mobileDrawerOpen) _toggleMobileDrawer();
+    // Show the whole diary so the new item can be seen in place.
+    _setFocus(true);
   }
 
   Widget _droppablePage(Widget page) => Builder(
@@ -284,7 +299,14 @@ class _NotebookScreenState extends State<NotebookScreen> {
         onItemLongPress: (item, photo, at) {
           if (!photo) showStickerMemo(context, item, at);
         },
-        onTurn: model.turn,
+        onTurn: (direction) async {
+          // Turning past the last page closes the book on its back cover.
+          if (direction > 0 && atLastPage && !editing) {
+            setState(() => _backCoverOf = model.document!.key);
+            return true;
+          }
+          return model.turn(direction);
+        },
         canTurn: (direction) {
           final index = model.pages.indexOf(model.document?.key ?? '');
           return !model.busy &&
@@ -299,6 +321,40 @@ class _NotebookScreenState extends State<NotebookScreen> {
             : widget.open && model.document != null
             ? _EditTab(onEdit: model.busy ? null : model.edit)
             : null,
+      );
+      final showBackCover =
+          widget.open &&
+          !editing &&
+          atLastPage &&
+          _backCoverOf == model.document?.key;
+      final backCover = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragEnd: (details) {
+          if ((details.primaryVelocity ?? 0) > 120) {
+            setState(() => _backCoverOf = null);
+          }
+        },
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final height = math.min(box.maxHeight - 16, box.maxWidth / .64);
+            return Center(
+              child: SizedBox(
+                height: height,
+                width: height * .64,
+                child: DiaryBackCover(
+                  title: model.coverTitle,
+                  onBack: () => setState(() => _backCoverOf = null),
+                  onAddPage: model.busy
+                      ? null
+                      : () async {
+                          setState(() => _backCoverOf = null);
+                          await model.turn(1);
+                        },
+                ),
+              ),
+            );
+          },
+        ),
       );
       final drawer = NotebookAssetDrawer(
         stickers: widget.assets,
@@ -330,40 +386,68 @@ class _NotebookScreenState extends State<NotebookScreen> {
             : null,
         wide: widget.wide,
         headerAction: widget.open
-            ? TextButton(
-                onPressed: model.busy ? null : () => _returnToShelf(context),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 34),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text('다이어리 목록'),
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GuideTarget(
+                    id: 'diary.focus',
+                    child: IconButton(
+                      tooltip: '다이어리만 보기',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _setFocus(true),
+                      icon: const Icon(Icons.fullscreen),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: model.busy
+                        ? null
+                        : () => _returnToShelf(context),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('다이어리 목록'),
+                  ),
+                ],
               )
             : null,
-        board: widget.open
-            ? page
-            : DiaryShelf(
-                key: ValueKey(widget.wide),
-                viewportFraction: widget.wide ? .39 : .64,
-                books: widget.books,
-                selectedId: repository.bookId,
-                selectedCover: InkWell(
-                  excludeFromSemantics: true,
-                  onTap: model.busy ? null : _openCover,
-                  child: DiaryCover(
-                    title: model.coverTitle,
-                    onOpen: model.busy ? null : _openCover,
-                    onTitleTap: model.busy ? null : () => _renameCover(context),
+        focus: _focus && widget.open,
+        onExitFocus: () => _setFocus(false),
+        board: showBackCover
+            ? backCover
+            : widget.open
+            ? GuideTarget(id: 'diary.book', child: page)
+            : GuideTarget(
+                id: 'diary.shelf',
+                child: DiaryShelf(
+                  key: ValueKey(widget.wide),
+                  viewportFraction: widget.wide ? .39 : .64,
+                  books: widget.books,
+                  selectedId: repository.bookId,
+                  selectedCover: InkWell(
+                    excludeFromSemantics: true,
+                    onTap: model.busy ? null : _openCover,
+                    child: DiaryCover(
+                      title: model.coverTitle,
+                      onOpen: model.busy ? null : _openCover,
+                      onTitleTap: model.busy
+                          ? null
+                          : () => _renameCover(context),
+                    ),
                   ),
+                  onSelect: widget.onSelectBook,
+                  onNew: widget.onNewBook,
                 ),
-                onSelect: widget.onSelectBook,
-                onNew: widget.onNewBook,
               ),
         before: drawerOpen && widget.wide
             ? SizedBox(width: 145, child: pagePicker)
             : null,
         after: drawerOpen && widget.wide
-            ? SizedBox(width: 236, child: drawer)
+            ? SizedBox(
+                width: 236,
+                child: GuideTarget(id: 'diary.drawer', child: drawer),
+              )
             : null,
         footerLabel: !widget.wide && drawerOpen ? '보물함' : null,
         onFooterPressed: !widget.wide ? _toggleMobileDrawer : null,
@@ -522,11 +606,18 @@ class StudioBookLayout extends StatefulWidget {
     this.subtitle,
     this.before,
     this.after,
+    this.focus = false,
+    this.onExitFocus,
   });
 
   final String title;
   final String? subtitle, footerLabel;
   final VoidCallback? onFooterPressed;
+
+  /// Shows only the board, filling the screen, with a small floating bar to
+  /// open the treasure box or leave this view.
+  final bool focus;
+  final VoidCallback? onExitFocus;
   final bool wide;
   final Widget board;
   final Widget? footer, before, after, headerAction;
@@ -538,9 +629,45 @@ class StudioBookLayout extends StatefulWidget {
 class _StudioBookLayoutState extends State<StudioBookLayout> {
   final _footer = GlobalKey();
 
+  Widget _focused() => Stack(
+    fit: StackFit.expand,
+    children: [
+      Padding(
+        padding: EdgeInsets.fromLTRB(8, widget.wide ? 12 : 8, 8, 8),
+        child: widget.board,
+      ),
+      Positioned(
+        top: 8,
+        right: 8,
+        child: Material(
+          color: Colors.white.withValues(alpha: .92),
+          elevation: 2,
+          borderRadius: BorderRadius.circular(20),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.footerLabel case final label?)
+                TextButton.icon(
+                  onPressed: widget.onFooterPressed ?? widget.onExitFocus,
+                  icon: const Icon(Icons.inventory_2_outlined, size: 17),
+                  label: Text(label),
+                ),
+              IconButton(
+                tooltip: '다이어리만 보기 끄기',
+                onPressed: widget.onExitFocus,
+                icon: const Icon(Icons.fullscreen_exit),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      if (widget.focus) return _focused();
       final panel = widget.footer == null
           ? null
           : Padding(
@@ -554,9 +681,10 @@ class _StudioBookLayoutState extends State<StudioBookLayout> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
+                // Fit the screen; scroll only on very short viewports.
                 height: math.max(
                   constraints.maxHeight - (widget.wide ? 44 : 24),
-                  widget.wide ? 461 : 546,
+                  widget.wide ? 461 : 380,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -574,31 +702,34 @@ class _StudioBookLayoutState extends State<StudioBookLayout> {
                         ),
                         ?widget.headerAction,
                         if (widget.footerLabel case final label?)
-                          TextButton.icon(
-                            onPressed: () {
-                              if (widget.onFooterPressed case final action?) {
-                                action();
-                                return;
-                              }
-                              StudySession.instance.action('drawer_open');
-                              final target = _footer.currentContext;
-                              if (target != null) {
-                                Scrollable.ensureVisible(
-                                  target,
-                                  duration: const Duration(milliseconds: 280),
-                                );
-                              }
-                            },
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              minimumSize: const Size(0, 34),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          GuideTarget(
+                            id: 'layout.footer',
+                            child: TextButton.icon(
+                              onPressed: () {
+                                if (widget.onFooterPressed case final action?) {
+                                  action();
+                                  return;
+                                }
+                                StudySession.instance.action('drawer_open');
+                                final target = _footer.currentContext;
+                                if (target != null) {
+                                  Scrollable.ensureVisible(
+                                    target,
+                                    duration: const Duration(milliseconds: 280),
+                                  );
+                                }
+                              },
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                minimumSize: const Size(0, 34),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(
+                                Icons.inventory_2_outlined,
+                                size: 17,
+                              ),
+                              label: Text(label),
                             ),
-                            icon: const Icon(
-                              Icons.inventory_2_outlined,
-                              size: 17,
-                            ),
-                            label: Text(label),
                           )
                         else if (!widget.wide)
                           const SizedBox(height: 34),
@@ -633,11 +764,10 @@ class _StudioBookLayoutState extends State<StudioBookLayout> {
                         ],
                       ),
                     ),
-                    if (widget.wide && panel != null) panel,
+                    ?panel,
                   ],
                 ),
               ),
-              if (!widget.wide && panel != null) panel,
             ],
           ),
         ),

@@ -77,7 +77,7 @@ class BookMotion extends StatefulWidget {
   final VoidCallback? onClose, onRename;
   final bool atFirstPage;
 
-  /// Turning forward from this page adds a new page instead of opening one.
+  /// This is the last page: turning forward reveals the back cover.
   final bool appendsPage;
 
   /// Called when a sticker or photo is long-pressed while reading.
@@ -405,7 +405,9 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
         );
       case _Motion.forward:
         leftBase = left(widget.previous, firstPage: previousFirst);
-        rightBase = right(widget.appendsPage ? null : widget.next);
+        rightBase = widget.appendsPage
+            ? DiaryCoverLining(title: widget.title)
+            : right(widget.next);
         sheet = _leaf(
           pageW,
           hingeLeft: true,
@@ -507,7 +509,9 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
         base = current;
         sheet = _flap(_coverFront(), 1 - t);
       case _Motion.forward:
-        base = right(widget.appendsPage ? null : widget.next);
+        base = widget.appendsPage
+            ? DiaryCoverLining(title: widget.title)
+            : right(widget.next);
         sheet = _flap(current, t);
       case _Motion.backward:
         base = current;
@@ -740,7 +744,7 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
               ? '왼쪽 모서리, 표지 닫기'
               : '왼쪽 모서리, 이전 장'
         : widget.appendsPage
-        ? '오른쪽 모서리, 새 장 추가'
+        ? '오른쪽 모서리, 책 뒷면'
         : '오른쪽 모서리, 다음 장',
     hint: '모서리를 끌어 넘기기',
     button: true,
@@ -783,10 +787,10 @@ class _BookMotionState extends State<BookMotion> with TickerProviderStateMixin {
               padding: const EdgeInsets.all(14),
               child: !opening && direction > 0 && widget.appendsPage
                   ? const Tooltip(
-                      message: '넘기면 새 장이 추가돼요',
+                      message: '마지막 장이에요. 넘기면 책 뒷면이 나와요',
                       child: Icon(
-                        Icons.note_add_outlined,
-                        size: 20,
+                        Icons.turn_left,
+                        size: 16,
                         color: Color(0xff8b7358),
                       ),
                     )

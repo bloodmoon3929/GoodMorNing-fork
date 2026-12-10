@@ -10,6 +10,7 @@ import 'book_motion.dart';
 import 'notebook_model.dart';
 import 'notebook_repository.dart';
 import 'notebook_screen.dart';
+import 'page_guide.dart';
 import 'sticker_memo.dart';
 
 const _samples = [
@@ -139,10 +140,13 @@ class _BrowseNotebooksState extends State<BrowseNotebooks> {
       if (_canBrowse) ...[
         Align(
           alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            onPressed: _model.busy || _choosing ? null : _publish,
-            icon: const Icon(Icons.auto_stories_outlined),
-            label: const Text('내 다이어리 공개하기'),
+          child: GuideTarget(
+            id: 'browse.publish',
+            child: FilledButton.icon(
+              onPressed: _model.busy || _choosing ? null : _publish,
+              icon: const Icon(Icons.auto_stories_outlined),
+              label: const Text('내 다이어리 공개하기'),
+            ),
           ),
         ),
         if (_model.busy) const LinearProgressIndicator(),

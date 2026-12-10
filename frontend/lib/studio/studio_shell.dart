@@ -31,13 +31,21 @@ class StudioShell extends StatelessWidget {
     required this.connected,
     required this.loading,
     required this.nearbyActive,
+    this.onHelp,
+    this.friendAlerts = 0,
     required this.body,
   });
 
   final int tab;
   final ValueChanged<int> onNavigate;
   final VoidCallback onNearby, onAccount, onReconnect, onFriends;
+
+  /// Replays the current screen's first-visit guide.
+  final VoidCallback? onHelp;
   final bool nearbyActive, connected, loading;
+
+  /// New friend requests and guestbook notes, shown as a badge on 친구.
+  final int friendAlerts;
   final String accountLabel;
   final Widget Function(bool wide) body;
 
@@ -92,6 +100,12 @@ class StudioShell extends StatelessWidget {
                   child: const Icon(Icons.radar, color: studioAccent),
                 ),
               ),
+              if (onHelp != null)
+                IconButton(
+                  tooltip: '이 화면 안내 보기',
+                  onPressed: onHelp,
+                  icon: const Icon(Icons.help_outline, color: studioInk),
+                ),
               IconButton(
                 tooltip: accountLabel,
                 onPressed: onAccount,
@@ -149,7 +163,11 @@ class StudioShell extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: ListTile(
-                          leading: const Icon(Icons.people_outline),
+                          leading: Badge.count(
+                            count: friendAlerts,
+                            isLabelVisible: friendAlerts > 0,
+                            child: const Icon(Icons.people_outline),
+                          ),
                           title: const Text('친구'),
                           onTap: onFriends,
                         ),
@@ -210,8 +228,12 @@ class StudioShell extends StatelessWidget {
                     ),
                     label: _tabs[0],
                   ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.people_outline),
+                  NavigationDestination(
+                    icon: Badge.count(
+                      count: friendAlerts,
+                      isLabelVisible: friendAlerts > 0,
+                      child: const Icon(Icons.people_outline),
+                    ),
                     label: '친구',
                   ),
                   NavigationDestination(

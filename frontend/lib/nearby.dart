@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 import 'api.dart';
+import 'studio/page_guide.dart';
 import 'studio/studio_shell.dart';
 import 'collectors/collector_repository.dart';
 import 'collectors/collector_records.dart';
@@ -1173,45 +1174,48 @@ class _NearbyPageState extends State<NearbyPage> {
                 constraints: const BoxConstraints(maxWidth: 520),
                 child: SizedBox(
                   width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: active || controller.starting
-                        ? () {
-                            StudySession.instance.action('radar_stop');
-                            controller.stop();
-                            setState(() {
-                              agreed = false;
-                              selected = null;
-                            });
-                          }
-                        : member == false
-                        ? () => Navigator.pop(context, true)
-                        : member == true && (Api.demo || agreed)
-                        ? () {
-                            setState(() => agreed = false);
-                            StudySession.instance.action('radar_start');
-                            controller.start(
-                              diaryPage: widget.diaryPage,
-                              manual: manual,
-                            );
-                          }
-                        : null,
-                    icon: Icon(
-                      active || controller.starting
-                          ? Icons.location_off_outlined
+                  child: GuideTarget(
+                    id: 'nearby.share',
+                    child: FilledButton.icon(
+                      onPressed: active || controller.starting
+                          ? () {
+                              StudySession.instance.action('radar_stop');
+                              controller.stop();
+                              setState(() {
+                                agreed = false;
+                                selected = null;
+                              });
+                            }
                           : member == false
-                          ? Icons.login
-                          : Icons.radar,
-                    ),
-                    label: Text(
-                      Api.demo
-                          ? (active ? '시연 레이더 끄기' : '시연 레이더 켜기')
-                          : controller.demoOnly
-                          ? '더미 레이더 종료'
-                          : active || controller.starting
-                          ? '위치 공유 끄기'
-                          : member == false
-                          ? '로그인 / 프로필 설정'
-                          : '거리·방향 공유 켜기',
+                          ? () => Navigator.pop(context, true)
+                          : member == true && (Api.demo || agreed)
+                          ? () {
+                              setState(() => agreed = false);
+                              StudySession.instance.action('radar_start');
+                              controller.start(
+                                diaryPage: widget.diaryPage,
+                                manual: manual,
+                              );
+                            }
+                          : null,
+                      icon: Icon(
+                        active || controller.starting
+                            ? Icons.location_off_outlined
+                            : member == false
+                            ? Icons.login
+                            : Icons.radar,
+                      ),
+                      label: Text(
+                        Api.demo
+                            ? (active ? '시연 레이더 끄기' : '시연 레이더 켜기')
+                            : controller.demoOnly
+                            ? '더미 레이더 종료'
+                            : active || controller.starting
+                            ? '위치 공유 끄기'
+                            : member == false
+                            ? '로그인 / 프로필 설정'
+                            : '거리·방향 공유 켜기',
+                      ),
                     ),
                   ),
                 ),
