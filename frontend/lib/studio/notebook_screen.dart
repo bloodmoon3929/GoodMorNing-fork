@@ -573,6 +573,9 @@ class _NotebookScreenState extends State<NotebookScreen> {
   );
 }
 
+/// A polaroid memo fits on the bottom border in one handwritten line.
+const polaroidCaptionLimit = 9;
+
 class _MobileTreasureTray extends StatelessWidget {
   const _MobileTreasureTray({required this.drawer, required this.onClose});
 
@@ -921,7 +924,7 @@ class _PhotoMemo extends StatelessWidget {
     return TextFormField(
       key: ValueKey(row['id'] ?? model.selection),
       initialValue: row['caption'] as String? ?? '',
-      maxLength: 70,
+      maxLength: polaroidCaptionLimit,
       decoration: const InputDecoration(labelText: '폴라로이드 메모', isDense: true),
       onChanged: (value) => model.patch({'caption': value}),
     );
@@ -953,7 +956,7 @@ class _SelectionTools extends StatelessWidget {
                   TextFormField(
                     key: ValueKey(row['id'] ?? model.selection),
                     initialValue: row['caption'] as String? ?? '',
-                    maxLength: 70,
+                    maxLength: polaroidCaptionLimit,
                     decoration: const InputDecoration(labelText: '폴라로이드 메모'),
                     onChanged: (value) => model.patch({'caption': value}),
                   ),

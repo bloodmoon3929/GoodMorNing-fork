@@ -148,4 +148,21 @@ void main() {
       expect(model.neighbour(1)?.key, 'page:2');
     },
   );
+
+  test('the pressed sticker comes to the front of its layer', () async {
+    final model = NotebookViewModel(_Store());
+    addTearDown(model.dispose);
+    await model.open(firstNotebookPage);
+    model.edit();
+    model.add({'name': '뒤'});
+    model.add({'name': '앞'});
+    model.add({'file': 'photo'}, photo: true);
+    expect(model.draft!.items.map((item) => item['name']), ['뒤', '앞']);
+
+    model.select(0);
+    expect(model.draft!.items.map((item) => item['name']), ['앞', '뒤']);
+    expect(model.selected!['name'], '뒤');
+    expect(model.photoSelected, isFalse);
+    expect(model.draft!.photos, hasLength(1));
+  });
 }

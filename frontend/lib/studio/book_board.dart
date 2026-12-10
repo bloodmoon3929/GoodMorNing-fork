@@ -224,7 +224,9 @@ class BookBoard extends StatelessWidget {
                           ? null
                           : {'__gmAsset': item['backendAssetId']});
             return Positioned(
-              key: ValueKey((photo, i, item['id'])),
+              // Keyed by the item, not its position, so bringing it to the
+              // front keeps the drag that is in progress.
+              key: ValueKey((photo, item['id'] ?? i)),
               left: (x * w).clamp(margin, right) - _controlInset,
               top: (y * h).clamp(margin, bottom) - _controlInset,
               width: width + _controlInset * 2,

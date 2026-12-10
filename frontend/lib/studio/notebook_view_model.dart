@@ -292,8 +292,17 @@ class NotebookViewModel extends ChangeNotifier {
     return true;
   }
 
+  /// Selects a placed item and brings it to the front of its layer (photos
+  /// stay under stickers), so the one being pressed is drawn on top.
   void select(int index, {bool photo = false}) {
     if (busy || draft == null) return;
+    final rows = _rows(photo);
+    if (index < 0 || index >= rows.length) return;
+    if (index != rows.length - 1) {
+      rows.add(rows.removeAt(index));
+      draft!.data[photo ? 'diaryLayout' : 'items'] = rows;
+      index = rows.length - 1;
+    }
     selection = index;
     photoSelected = photo;
     notifyListeners();
