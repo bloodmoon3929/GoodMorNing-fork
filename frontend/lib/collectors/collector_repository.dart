@@ -29,10 +29,18 @@ class CollectorRepository {
   Future<List<({CollectorCard card, bool own})>> browse() async =>
       _browseCards(await Api.get('/api/collectors/browse'));
 
+  /// 훔쳐보기's "내 다이어리 공개하기" makes the diary 전체 공개.
   Future<List<({CollectorCard card, bool own})>> publishBrowse(
     String book,
-  ) async =>
-      _browseCards(await Api.post('/api/collectors/browse', {'book': book}));
+  ) async {
+    if (Api.demo) {
+      return _browseCards(
+        await Api.post('/api/collectors/browse', {'book': book}),
+      );
+    }
+    await share(book, 'public');
+    return browse();
+  }
 
   Future<List<({CollectorCard card, bool own})>> withdrawBrowse(
     CollectorCard card,
@@ -47,21 +55,20 @@ class CollectorRepository {
       (card: CollectorCard.fromJson(row as Map), own: row['own'] == true),
   ];
 
-  /// My diaries with whether friends and nearby collectors may see each:
-  /// `[{book, title, friends, radar}]`.
+  /// My diaries and who may see each: `[{book, title, visibility}]` with
+  /// visibility `private`, `friends` or `public`.
   Future<List<Map<String, dynamic>>> sharing() async =>
       List<Map<String, dynamic>>.from(await Api.get('/api/collectors/sharing'));
 
-  /// Shows one diary to friends and/or on the radar, or hides it.
+  /// Sets one diary's visibility: 비공개, 친구에게만 or 전체 공개 (radar,
+  /// friends and 훔쳐보기).
   Future<List<Map<String, dynamic>>> share(
-    String book, {
-    required bool friends,
-    required bool radar,
-  }) async => List<Map<String, dynamic>>.from(
+    String book,
+    String visibility,
+  ) async => List<Map<String, dynamic>>.from(
     await Api.post('/api/collectors/sharing', {
       'book': book,
-      'friends': friends,
-      'radar': radar,
+      'visibility': visibility,
     }),
   );
 

@@ -42,7 +42,7 @@ class StudySession extends ChangeNotifier {
   static final instance = StudySession._();
   static const _tabKey = 'gm-study-current-v1';
   static const _prefix = 'gm-study-v1:';
-  static const tabs = ['safe', 'treasure_box', 'diary', 'browse'];
+  static const tabs = ['safe', 'treasure_box', 'diary', 'browse', 'friends'];
   static const root = 'studio';
   final _routes = <Route<dynamic>>[];
   final _pointers = <int, Offset>{};

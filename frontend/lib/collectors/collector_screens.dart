@@ -271,18 +271,20 @@ Future<void> openCollectorFriends(BuildContext context) => Navigator.push<void>(
   context,
   MaterialPageRoute(
     settings: const RouteSettings(name: 'friends'),
-    builder: (_) => const _CollectorFriends(),
+    builder: (_) => const CollectorFriends(),
   ),
 );
 
-class _CollectorFriends extends StatefulWidget {
-  const _CollectorFriends();
+/// Friend requests and friends; shown as the 친구 tab (with the app's
+/// navigation) or pushed from the account page.
+class CollectorFriends extends StatefulWidget {
+  const CollectorFriends({super.key});
 
   @override
-  State<_CollectorFriends> createState() => _CollectorFriendsState();
+  State<CollectorFriends> createState() => _CollectorFriendsState();
 }
 
-class _CollectorFriendsState extends State<_CollectorFriends> {
+class _CollectorFriendsState extends State<CollectorFriends> {
   late Future<List<Map<String, dynamic>>> _list = _load();
   late final _etri = EtriDemo.forAccount();
 
@@ -324,9 +326,9 @@ class _CollectorFriendsState extends State<_CollectorFriends> {
       actions: [
         if (!Api.demo)
           IconButton(
-            onPressed: () => chooseSharedDiaries(context, radar: false),
+            onPressed: () => chooseDiaryVisibility(context),
             icon: const Icon(Icons.auto_stories_outlined),
-            tooltip: '친구에게 보여 줄 다이어리',
+            tooltip: '다이어리 공개 범위',
           ),
         IconButton(
           onPressed: _refresh,
@@ -398,8 +400,7 @@ class _CollectorFriendsState extends State<_CollectorFriends> {
                                             size: 16,
                                           ),
                                           label: Text(
-                                            diary['title'] as String? ??
-                                                '다이어리',
+                                            diary['title'] as String? ?? '다이어리',
                                           ),
                                         ),
                                       if (row['published'] == true &&

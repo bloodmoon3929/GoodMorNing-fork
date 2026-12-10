@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'collectors/collector_records.dart';
+import 'collectors/collector_repository.dart';
 import 'collectors/collector_screens.dart';
 import 'collectors/friend_alerts.dart';
+import 'collectors/diary_sharing.dart';
 import 'demo/demo_data_page.dart';
 import 'studio/sticker_dialog.dart';
 import 'studio_dialog.dart';
@@ -453,16 +455,45 @@ class _StudioState extends State<Studio> {
   Future<void> newDiary() async {
     StudySession.instance.action('diary_create');
     var value = '';
+    var visibility = 'private';
+    final canShare = !Api.demo && Api.token.startsWith('member.');
     final title = await showStudioDialog<String>(
       context: context,
       screen: 'diary_create',
       builder: (dialog) => AlertDialog(
         title: const Text('새 다이어리'),
-        content: TextField(
-          maxLength: 24,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: '다이어리 이름'),
-          onChanged: (name) => value = name.trim(),
+        content: StatefulBuilder(
+          builder: (context, update) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                maxLength: 24,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: '다이어리 이름'),
+                onChanged: (name) => value = name.trim(),
+              ),
+              if (canShare) ...[
+                const Text('공개 범위'),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final entry in diaryVisibilities.entries)
+                      ButtonSegment(value: entry.key, label: Text(entry.value)),
+                  ],
+                  selected: {visibility},
+                  onSelectionChanged: (choice) =>
+                      update(() => visibility = choice.first),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  diaryVisibilityHelp,
+                  style: TextStyle(fontSize: 12, height: 1.4),
+                ),
+              ],
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -481,6 +512,9 @@ class _StudioState extends State<Studio> {
     if (!mounted || title == null) return;
     try {
       final book = await repository.createBook(title);
+      if (canShare && visibility != 'private') {
+        await const CollectorRepository().share(book, visibility);
+      }
       await loadBooks();
       await openDiary(book);
     } catch (error) {
@@ -681,6 +715,9 @@ class _StudioState extends State<Studio> {
     await load();
   }
 
+  /// The 친구 screen, shown inside the app frame like the other tabs.
+  static const friendsTab = 4;
+
   void navigate(int value) => setState(() => tab = value);
 
   Future<void> showFriends() async {
@@ -696,7 +733,8 @@ class _StudioState extends State<Studio> {
           );
         } else {
           friendAlerts.markRequestsSeen();
-          await openCollectorFriends(context);
+          // A tab, so the app's navigation stays on screen.
+          navigate(friendsTab);
         }
         friendAlerts.check();
       } else {
@@ -850,6 +888,7 @@ class _StudioState extends State<Studio> {
           onClose: () => setState(() => bookOpen = false),
           onAssets: () => navigate(1),
         ),
+        friendsTab => const CollectorFriends(),
         _ => BrowseNotebooks(wide: wide),
       },
     );
@@ -860,6 +899,7 @@ class _StudioState extends State<Studio> {
     0 => 'home',
     1 => 'treasure',
     2 => bookOpen ? 'diary.open' : 'diary',
+    friendsTab => 'friends',
     _ => 'browse',
   };
 

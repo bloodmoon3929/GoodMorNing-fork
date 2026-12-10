@@ -806,7 +806,7 @@ class _NearbyPageState extends State<NearbyPage> {
                     title: const Text('서로 켠 동안만 보여요'),
                     content: const SingleChildScrollView(
                       child: Text(
-                        '고른 공유 시간 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 같은 구간의 수집가는 묶어서 보여요. \"레이더에 보여 줄 다이어리\"로 고른 다이어리와 닉네임은 서로 공유 중일 때만 보여요(친구에게 보여 줄 다이어리는 친구 화면에서 따로 골라요). 좌표나 정확한 거리는 공개하지 않아요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버의 임시 위치 테이블에서 처리해요. 다른 앱·탭 이동, 로그아웃, 고른 시간이 지나면 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. 이동 이력은 보관하지 않아요.',
+                        '고른 공유 시간 동안 서로 공유 중인 사용자에게 대략적인 거리 구간·8방향·인원수가 표시돼요. 같은 구간의 수집가는 묶어서 보여요. 전체 공개로 정한 다이어리와 닉네임은 서로 공유 중일 때만 근처 수집가에게 보여요(다이어리 공개 범위에서 다이어리마다 정해요). 좌표나 정확한 거리는 공개하지 않아요.\n\n화면 위는 북쪽이며 휴대폰이 향한 방향과는 달라요. GPS 오차나 가까운 거리 때문에 방향을 알기 어려우면 거리만 보여요.\n\n위치는 약 100m 단위로 줄여 서버의 임시 위치 테이블에서 처리해요. 다른 앱·탭 이동, 로그아웃, 고른 시간이 지나면 꺼져요. 끄기 요청이 전달되지 않으면 마지막 갱신 뒤 90초까지 표시될 수 있어요. 이동 이력은 보관하지 않아요.',
                       ),
                     ),
                     actions: [
@@ -905,7 +905,7 @@ class _NearbyPageState extends State<NearbyPage> {
                     ],
                   ),
                   Text(
-                    '${controller.duration == 0 ? '앱을 켜 둔 동안' : '이번 ${NearbyController.durationLabel(controller.duration)} 동안'} 내 대략적인 거리·방향과 레이더에 보여 줄 다이어리가 공유 중인 사람들에게 표시돼요. 앱을 벗어나면 꺼지고 임시 위치는 종료되거나 만료되면 지워져요.',
+                    '${controller.duration == 0 ? '앱을 켜 둔 동안' : '이번 ${NearbyController.durationLabel(controller.duration)} 동안'} 내 대략적인 거리·방향과 전체 공개 다이어리가 공유 중인 사람들에게 표시돼요. 앱을 벗어나면 꺼지고 임시 위치는 종료되거나 만료되면 지워져요.',
                     style: const TextStyle(
                       fontSize: 13,
                       height: 1.6,
@@ -916,10 +916,9 @@ class _NearbyPageState extends State<NearbyPage> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: OutlinedButton.icon(
-                        onPressed: () =>
-                            chooseSharedDiaries(context, radar: true),
+                        onPressed: () => chooseDiaryVisibility(context),
                         icon: const Icon(Icons.auto_stories_outlined, size: 18),
-                        label: const Text('레이더에 보여 줄 다이어리'),
+                        label: const Text('다이어리 공개 범위'),
                       ),
                     ),
                   CheckboxListTile(
@@ -1099,10 +1098,9 @@ class _NearbyPageState extends State<NearbyPage> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: OutlinedButton.icon(
-                      onPressed: () =>
-                          chooseSharedDiaries(context, radar: true),
+                      onPressed: () => chooseDiaryVisibility(context),
                       icon: const Icon(Icons.auto_stories_outlined, size: 18),
-                      label: const Text('레이더에 보여 줄 다이어리'),
+                      label: const Text('다이어리 공개 범위'),
                     ),
                   ),
               ],

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::constant::{CollectorPath, FriendshipStatus, PageItemField, RelationState, ResponseField, SocialField};
 use crate::model::{ChatMessage, Collector, Diary, FriendRecord, GuestbookEntry, SnapshotRow, VisitRecord};
 use crate::repository::SharingRow;
+use crate::service::collector_service::DiaryVisibility;
 use crate::service::asset_presenter::formatTimestamp;
 use crate::service::diary_access::{OpenedDiary, browseReaderId, sharedReaderId};
 
@@ -35,10 +36,12 @@ pub fn presentFriendDiaries(diaries: &[(Uuid, String)]) -> Value {
     Value::Array(diaries)
 }
 
-/// `{book, title, friends, radar}` of one of the member's diaries.
-pub fn presentSharing((diaryId, firstDiary, title, toFriends, onRadar): &SharingRow) -> Value {
+/// `{book, title, visibility}` of one of the member's diaries.
+pub fn presentSharing(row: &SharingRow) -> Value {
+    let (diaryId, firstDiary, title, toFriends, onRadar, onBrowse) = row;
     let book = Diary::new(*diaryId, title.clone(), *firstDiary).getBookIdentifier();
-    json!({"book": book, ResponseField::Title.getText(): title, "friends": toFriends, "radar": onRadar})
+    let visibility = DiaryVisibility::describe(*toFriends, *onRadar || *onBrowse);
+    json!({"book": book, ResponseField::Title.getText(): title, "visibility": visibility.getText()})
 }
 
 pub fn presentPublication(pageKey: Option<&str>) -> Value {

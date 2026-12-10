@@ -112,8 +112,11 @@ impl<'state> CollectorService<'state> {
         Ok(Vec::new())
     }
 
+    /// Takes the owner's diary off 훔쳐보기 and, as 전체 공개 ends, off the
+    /// radar and friends too (비공개). Others' diaries are untouched.
     pub async fn withdrawBrowse(&self, diaryId: Uuid) -> ApiResult<Value> {
         self.shares().withdrawBrowse(diaryId, self.getUserId()).await?;
+        self.shares().unshareDiary(diaryId, self.getUserId()).await?;
         self.listBrowse().await
     }
 
@@ -132,19 +135,20 @@ impl<'state> CollectorService<'state> {
         Ok((diary.getDiaryId(), pageNumber, snapshot))
     }
 
-    /// `[{book, title, friends, radar}]`: each of the member's diaries and
-    /// whether friends and nearby collectors (radar) may see it.
+    /// `[{book, title, visibility}]`: each of the member's diaries and who
+    /// may see it (`private`, `friends`, `public`).
     pub async fn listSharing(&self) -> ApiResult<Value> {
         DiaryRepository::new(self.appState.getDatabasePool()).ensureFirstDiary(self.getUserId()).await?;
         let rows = self.shares().listSharing(self.getUserId()).await?;
         Ok(Value::Array(rows.iter().map(presentSharing).collect()))
     }
 
-    /// Chooses separately whether one diary is shown to friends and on the
-    /// radar; showing it freezes the whole diary as it is now.
-    pub async fn updateSharing(&self, bookId: &str, audiences: (bool, bool)) -> ApiResult<Value> {
+    /// Sets one diary's visibility; showing it freezes the whole diary as it
+    /// is now. 전체 공개 shows it to friends, on the radar and in 훔쳐보기.
+    pub async fn updateSharing(&self, bookId: &str, visibilityText: &str) -> ApiResult<Value> {
+        let visibility = DiaryVisibility::parse(visibilityText).ok_or(ApiError::rejectInput(ErrorMessage::FormInvalid))?;
         let (reference, diary) = self.findSharingDiary(bookId).await?;
-        self.applySharing(reference, &diary, audiences).await?;
+        self.applyVisibility(reference, &diary, visibility).await?;
         self.listSharing().await
     }
 
@@ -152,10 +156,11 @@ impl<'state> CollectorService<'state> {
     pub async fn refreshSharing(&self, bookId: &str) -> ApiResult<Value> {
         let (reference, diary) = self.findSharingDiary(bookId).await?;
         let rows = self.shares().listSharing(self.getUserId()).await?;
-        let current = rows.iter().find(|row| row.0 == diary.getDiaryId()).map_or((false, false), |row| (row.3, row.4));
-        let shown = current.0 || current.1;
+        let row = rows.iter().find(|row| row.0 == diary.getDiaryId());
+        let visibility = row.map_or(DiaryVisibility::Private, |row| DiaryVisibility::describe(row.3, row.4 || row.5));
+        let shown = visibility != DiaryVisibility::Private;
         if shown {
-            self.applySharing(reference, &diary, current).await?;
+            self.applyVisibility(reference, &diary, visibility).await?;
         }
         Ok(json!({"refreshed": shown}))
     }
@@ -167,13 +172,25 @@ impl<'state> CollectorService<'state> {
         Ok((reference, diary))
     }
 
-    async fn applySharing(&self, reference: BookReference, diary: &Diary, (toFriends, onRadar): (bool, bool)) -> ApiResult<()> {
-        if !toFriends && !onRadar {
-            self.shares().unshareDiary(diary.getDiaryId()).await?;
+    async fn applyVisibility(&self, reference: BookReference, diary: &Diary, visibility: DiaryVisibility) -> ApiResult<()> {
+        let diaryId = diary.getDiaryId();
+        if visibility == DiaryVisibility::Private {
+            self.shares().unshareDiary(diaryId, self.getUserId()).await?;
+            self.shares().withdrawBrowse(diaryId, self.getUserId()).await?;
             return Ok(());
         }
         let snapshot = self.snapshotBook(reference, diary).await?;
-        self.shares().shareDiary(diary.getDiaryId(), (toFriends, onRadar), &snapshot).await?;
+        let public = visibility == DiaryVisibility::Public;
+        self.shares().shareDiary(diaryId, (true, public), &snapshot).await?;
+        self.applyBrowse(diaryId, public, &snapshot).await
+    }
+
+    async fn applyBrowse(&self, diaryId: Uuid, public: bool, snapshot: &DiarySnapshot) -> ApiResult<()> {
+        if public {
+            self.shares().publishBrowse(diaryId, snapshot).await?;
+            return Ok(());
+        }
+        self.shares().withdrawBrowse(diaryId, self.getUserId()).await?;
         Ok(())
     }
 
@@ -354,4 +371,33 @@ fn parseDiaryPageKey(pageKey: &str) -> ApiResult<(BookReference, i32)> {
 fn cleanGoodsTitle(goodsTitle: Option<String>) -> Option<String> {
     let trimmed = goodsTitle?.trim().chars().take(SocialLimit::GoodsTitleCharacters.getCount()).collect::<String>();
     Some(trimmed).filter(|title| !title.is_empty())
+}
+
+/// Who may see a diary, chosen per diary like a social post: only the
+/// owner, accepted friends, or everyone (radar, friends and 훔쳐보기).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiaryVisibility {
+    Private,
+    Friends,
+    Public,
+}
+
+impl DiaryVisibility {
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Private, Self::Friends, Self::Public].into_iter().find(|visibility| visibility.getText() == text)
+    }
+
+    pub const fn getText(self) -> &'static str {
+        match self {
+            Self::Private => "private",
+            Self::Friends => "friends",
+            Self::Public => "public",
+        }
+    }
+
+    /// From the stored audiences: shown to everyone wins over friends.
+    pub fn describe(toFriends: bool, toEveryone: bool) -> Self {
+        [(toEveryone, Self::Public), (toFriends, Self::Friends)]
+            .into_iter().find(|(shown, _)| *shown).map_or(Self::Private, |(_, visibility)| visibility)
+    }
 }

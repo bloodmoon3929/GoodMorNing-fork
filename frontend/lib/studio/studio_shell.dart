@@ -172,6 +172,12 @@ class StudioShell extends StatelessWidget {
                             ),
                           ),
                           title: const Text('친구'),
+                          selected: tab == 4,
+                          selectedColor: studioAccent,
+                          selectedTileColor: studioSelection,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                           onTap: onFriends,
                         ),
                       ),
@@ -203,7 +209,7 @@ class StudioShell extends StatelessWidget {
                 height: 62,
                 backgroundColor: Colors.white,
                 indicatorColor: studioSelection,
-                selectedIndex: const [2, 0, 1, 4][tab],
+                selectedIndex: const [2, 0, 1, 4, 3][tab],
                 onDestinationSelected: (index) {
                   if (index == 3) {
                     onFriends();

@@ -196,8 +196,9 @@ class _NotebookScreenState extends State<NotebookScreen> {
       });
     }
     if (_mobileDrawerOpen) _toggleMobileDrawer();
-    // Show the whole diary so the new item can be seen in place.
-    _setFocus(true);
+    // Show the whole diary so a new sticker can be seen in place; a polaroid
+    // keeps the layout so its memo can be written right away.
+    if (!photo) _setFocus(true);
   }
 
   Widget _droppablePage(Widget page) => Builder(

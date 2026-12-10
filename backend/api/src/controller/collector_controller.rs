@@ -35,8 +35,7 @@ struct BrowsePublicationRequest {
 #[serde(deny_unknown_fields)]
 struct SharingRequest {
     book: String,
-    friends: bool,
-    radar: bool,
+    visibility: String,
 }
 
 #[derive(Deserialize)]
@@ -63,7 +62,7 @@ pub async fn listSharing(State(appState): State<AppState>, caller: CollectorMemb
 pub async fn updateSharing(State(appState): State<AppState>, caller: CollectorMember, rawBody: Bytes) -> ApiResult<Json<Value>> {
     let request: SharingRequest = parseJsonBody(&rawBody, ErrorMessage::InvalidDiaryAddress)?;
     let service = CollectorService::new(&appState, caller.getMember());
-    Ok(Json(service.updateSharing(&request.book, (request.friends, request.radar)).await?))
+    Ok(Json(service.updateSharing(&request.book, &request.visibility).await?))
 }
 
 pub async fn refreshSharing(State(appState): State<AppState>, caller: CollectorMember, rawBody: Bytes) -> ApiResult<Json<Value>> {

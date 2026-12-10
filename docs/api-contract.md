@@ -119,8 +119,8 @@ Rust API(`backend/api`)가 지켜야 하는 요청·응답 형식입니다. 기�
 | 경로 | 응답·오류 |
 |---|---|
 | `GET /api/nearby/collectors` | 근처 수집가가 레이더에 보여 주는 다이어리마다 카드 하나, 최대 60개 `[{id:public_id, name, title?, reader_id:"share-<diary uuid>"}]` |
-| `GET /api/collectors/sharing` | 내 다이어리마다 `[{book, title, friends, radar}]` (친구·레이더 공개 여부) |
-| `POST /api/collectors/sharing {book, friends, radar}` | 다이어리 하나를 친구·레이더에 따로 보여 주거나 숨긴 뒤 위 목록. 보여 줄 때 다이어리 전체를 그 시점 내용으로 공개하고, 다른 다이어리는 그대로 둡니다. 내 다이어리가 아니면 404 |
+| `GET /api/collectors/sharing` | 내 다이어리마다 `[{book, title, visibility}]`. visibility는 `private`(비공개, 새 다이어리 기본) · `friends`(친구에게만) · `public`(전체 공개: 친구·레이더·훔쳐보기) |
+| `POST /api/collectors/sharing {book, visibility}` | 다이어리 하나의 공개 범위를 바꾼 뒤 위 목록. 공개할 때 다이어리 전체를 그 시점 내용으로 공개하고, 다른 다이어리는 그대로 둡니다. 모르는 값은 422, 내 다이어리가 아니면 404 |
 | `POST /api/collectors/sharing/refresh {book}` | 공개 중인 다이어리를 지금 내용으로 다시 공개 `{refreshed}`. 앱은 장을 게시할 때 부릅니다 |
 | `GET/POST /api/collectors/publication {page}` | `{page}`. 장이 없으면 404 `편집 화면에서 장을 먼저 게시해 주세요.` 내용이 없으면 422 `공개할 사진이나 스티커가 있는 장을 선택해 주세요.` |
 | `GET /api/collectors/browse` | 훔쳐보기 공개 목록 최대 100권. 각 항목은 `{id:public_id, reader_id, name, title, own}`. 내 공개 항목을 먼저 표시합니다. |

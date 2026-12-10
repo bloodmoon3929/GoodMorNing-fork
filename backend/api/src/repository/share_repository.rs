@@ -12,9 +12,9 @@ type ShareRow = (Uuid, Uuid, bool, bool, Value);
 type BrowseShareRow = (Uuid, Uuid, String, Uuid, Uuid, Value);
 type SharedDiaryRow = (Uuid, Uuid, String, Uuid, Uuid, bool, bool, Value);
 
-/// One of the member's diaries with whether it is shown to friends and on
-/// the radar: `(diary id, first diary, title, friends, radar)`.
-pub type SharingRow = (Uuid, bool, String, bool, bool);
+/// One of the member's diaries with where it is shown:
+/// `(diary id, first diary, title, friends, radar, 훔쳐보기)`.
+pub type SharingRow = (Uuid, bool, String, bool, bool, bool);
 
 pub struct ShareRepository<'pool> {
     databasePool: &'pool PgPool,
@@ -73,7 +73,8 @@ impl<'pool> ShareRepository<'pool> {
         sqlx::query_as(
             "SELECT d.id, d.is_first, d.title,
                  COALESCE(s.to_friends AND s.snapshot IS NOT NULL, false),
-                 COALESCE(s.on_radar AND s.snapshot IS NOT NULL, false)
+                 COALESCE(s.on_radar AND s.snapshot IS NOT NULL, false),
+                 COALESCE(s.on_browse AND s.browse_snapshot IS NOT NULL, false)
              FROM diaries d LEFT JOIN diary_shares s ON s.diary_id = d.id
              WHERE d.owner_id = $1 ORDER BY d.is_first DESC, d.position, d.created_at",
         )
@@ -94,13 +95,14 @@ impl<'pool> ShareRepository<'pool> {
         Ok(())
     }
 
-    /// Hides one diary from friends and the radar (훔쳐보기 is separate).
-    pub async fn unshareDiary(&self, diaryId: Uuid) -> Result<(), sqlx::Error> {
+    /// Hides one of the owner's diaries from friends and the radar
+    /// (훔쳐보기 is withdrawn separately).
+    pub async fn unshareDiary(&self, diaryId: Uuid, ownerId: Uuid) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "UPDATE diary_shares SET to_friends = false, on_radar = false, snapshot = NULL, page_no = NULL,
-                 updated_at = now() WHERE diary_id = $1",
+            "UPDATE diary_shares s SET to_friends = false, on_radar = false, snapshot = NULL, page_no = NULL,
+                 updated_at = now() FROM diaries d WHERE d.id = s.diary_id AND s.diary_id = $1 AND d.owner_id = $2",
         )
-        .bind(diaryId).execute(self.databasePool).await?;
+        .bind(diaryId).bind(ownerId).execute(self.databasePool).await?;
         Ok(())
     }
 
